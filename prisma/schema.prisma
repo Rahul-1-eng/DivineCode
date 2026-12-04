@@ -557,6 +557,7 @@ model ContestStanding {
   @@index([participantId])
   @@index([score])
   @@index([contestId, rank])
+  @@index([contestId, rank, participantId])
   @@index([contestId, solved, penalty])
 }
 
