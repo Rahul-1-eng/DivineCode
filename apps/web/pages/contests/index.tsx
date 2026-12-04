@@ -10,6 +10,8 @@ import { motion } from 'framer-motion';
 import { fetchApi, fetchApiWithRetry, guestDemosEnabled, phase0RecoveryEnabled } from '../../lib/api';
 import ContextLoader, { ServerWakingBanner } from '../../components/ContextLoader';
 
+const contestHistoryEnabled = process.env.NEXT_PUBLIC_CONTEST_HISTORY_ENABLED === 'true';
+
 function getDynamicStatus(contest: any) {
   const start = new Date(contest.startTime).getTime();
   const end = start + (contest.durationMinutes * 60000);
@@ -106,6 +108,7 @@ export default function ContestsList() {
           DivineCode Arena
         </a>
         <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+          {contestHistoryEnabled && session && <a href="/contests/history" style={primaryBtn}>My history</a>}
           <a href="/contests/create" style={primaryBtn}>+ Create Mashup</a>
           <div style={{ background: 'var(--bg-panel-solid)', padding: '8px 16px', borderRadius: 20, color: 'var(--text-main)', border: '1px solid var(--border-color)', fontSize: 14, fontWeight: 'bold' }}>
             {session?.user?.name || 'Guest'}

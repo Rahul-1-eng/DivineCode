@@ -26,6 +26,7 @@ import {
   parseContestClarificationAnswer,
   parseContestClarificationQuestion
 } from '../modules/contests/contestAnnouncement';
+import { contestHistoryQuerySchema, serializeContestHistory } from '../modules/contests/contestHistory';
 import { scrapeProblemFromUrl } from '../modules/external-sync/problemScraper'; 
 import { generateToughTestCases } from '../modules/ai/aiService';
 import { ContestStatus } from '@prisma/client';
@@ -269,6 +270,49 @@ export function mountV2Routes(app: Express, io: Server) {
       mailContestRegistered(viewer.email, { id: contest.id, title: contest.title, startTime: contest.startTime });
     }
     res.json(sanitizeContestForViewer(contest!, viewer));
+  }));
+
+  router.get('/contests/history', asyncRoute(async (req, res) => {
+    if (process.env.CONTEST_HISTORY_ENABLED !== 'true') {
+      return res.status(404).json({ error: 'Contest history is disabled' });
+    }
+    const viewer = await resolvedViewerFromRequest(req);
+    if (!viewer.userId) return res.status(401).json({ error: 'Sign in to view your contest history.' });
+    const parsed = contestHistoryQuerySchema.safeParse(req.query);
+    if (!parsed.success) return res.status(400).json({ error: 'Invalid contest history cursor or page size.' });
+
+    const contests = await prisma.contest.findMany({
+      where: {
+        status: ContestStatus.ENDED,
+        participants: { some: { userId: viewer.userId, isOfficial: true } }
+      },
+      orderBy: [{ startTime: 'desc' }, { id: 'desc' }],
+      ...(parsed.data.cursor ? { cursor: { id: parsed.data.cursor }, skip: 1 } : {}),
+      take: parsed.data.limit + 1,
+      select: {
+        id: true,
+        title: true,
+        startTime: true,
+        durationMinutes: true,
+        type: true,
+        isRated: true,
+        participants: {
+          where: { userId: viewer.userId, isOfficial: true },
+          take: 1,
+          select: {
+            score: true,
+            ratingBefore: true,
+            ratingAfter: true,
+            contestGlickoRatingBefore: true,
+            contestGlickoRatingAfter: true,
+            standing: { select: { rank: true, score: true, solved: true } }
+          }
+        }
+      }
+    });
+    const result = serializeContestHistory(contests, parsed.data.limit);
+    if (result.nextCursor) res.setHeader('X-Next-Cursor', result.nextCursor);
+    return res.json(result);
   }));
 
   router.get('/contests/:id/rating-preview', asyncRoute(async (req, res) => {
