@@ -134,7 +134,7 @@ describe('duel socket reconnect grace', () => {
     const duplicateConnection = createSocket('duplicate-socket', 'user-1');
     connectHandler?.(duplicateConnection as unknown as Socket);
     await duplicateConnection.trigger('duel:resume', { roomId });
-    expect(duplicateConnection.emitted.find(({ event }) => event === 'duel:error')?.payload.message)
+    expect(duplicateConnection.emitted.find(({ event }) => event === 'duel:resumeError')?.payload.message)
       .toBe('This player is already connected to the duel.');
     expect(duplicateConnection.joinedRooms).toHaveLength(0);
 
@@ -144,7 +144,7 @@ describe('duel socket reconnect grace', () => {
     const wrongAccount = createSocket('wrong-account-socket', 'user-3');
     connectHandler?.(wrongAccount as unknown as Socket);
     await wrongAccount.trigger('duel:resume', { roomId });
-    expect(wrongAccount.emitted.find(({ event }) => event === 'duel:error')?.payload.message)
+    expect(wrongAccount.emitted.find(({ event }) => event === 'duel:resumeError')?.payload.message)
       .toBe('This duel is no longer available to resume.');
     expect(wrongAccount.joinedRooms).toHaveLength(0);
 

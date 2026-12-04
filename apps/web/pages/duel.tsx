@@ -26,7 +26,6 @@ export default function DuelPage() {
   const router = useRouter();
   const { data: session } = useSession();
   const socketRef = useRef<Socket | null>(null);
-  const stateRoomIdRef = useRef<string | null>(null);
 
   const [socketAuthReady, setSocketAuthReady] = useState(false);
   const [socketToken, setSocketToken] = useState<string | null>(null);
@@ -36,7 +35,10 @@ export default function DuelPage() {
   
   const [question, setQuestion] = useState<any>(null);
   const [players, setPlayers] = useState<any[]>([]);
-  const [roomId, setRoomId] = useState<string | null>(null);
+  const [roomId, setRoomId] = useState<string | null>(() =>
+    typeof window !== 'undefined' ? window.sessionStorage.getItem('activeDuelRoomId') : null
+  );
+  const stateRoomIdRef = useRef<string | null>(roomId);
   const [finished, setFinished] = useState(false);
   const [joined, setJoined] = useState(false);
   const [botMode, setBotMode] = useState(false);
@@ -111,6 +113,11 @@ export default function DuelPage() {
     });
     socket.on('disconnect', () => { setConnected(false); setStatus('Disconnected from duel server.'); });
     socket.on('duel:resumed', () => setStatus('Reconnected to your active duel.'));
+    socket.on('duel:resumeError', () => {
+      stateRoomIdRef.current = null;
+      window.sessionStorage.removeItem('activeDuelRoomId');
+      setRoomId(null);
+    });
     socket.on('duel:connection', (data) => {
       if (!data.online) setStatus(`Opponent disconnected. They have ${data.graceSeconds} seconds to reconnect.`);
     });
@@ -132,6 +139,8 @@ export default function DuelPage() {
     socket.on('duel:start', (data) => { 
       setBotMode(false);
       setRoomId(data.roomId); 
+      stateRoomIdRef.current = data.roomId;
+      window.sessionStorage.setItem('activeDuelRoomId', data.roomId);
       setPlayers(data.players); 
       setDuelMode('playing');
       setStatus('Duel started!'); 
@@ -141,6 +150,9 @@ export default function DuelPage() {
     socket.on('duel:state', (state) => { 
       setBotMode(false);
       setRoomId(state.roomId); 
+      stateRoomIdRef.current = state.finished ? null : state.roomId;
+      if (state.finished) window.sessionStorage.removeItem('activeDuelRoomId');
+      else window.sessionStorage.setItem('activeDuelRoomId', state.roomId);
       setPlayers(state.players); 
       setFinished(state.finished); 
       
@@ -230,7 +242,6 @@ export default function DuelPage() {
     };
   }, [socketAuthReady, socketToken]);
 
-  useEffect(() => { stateRoomIdRef.current = roomId; }, [roomId]);
   useEffect(() => { messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages]);
 
   function answer(index: number) {
@@ -284,6 +295,8 @@ export default function DuelPage() {
     setBotQuestionIndex(0);
     setJoined(false);
     setRoomId('local-bot');
+    stateRoomIdRef.current = null;
+    window.sessionStorage.removeItem('activeDuelRoomId');
     setPlayers([
       { id: 'local-player', name: session?.user?.name || 'You', score: 0 },
       { id: 'local-bot-player', name: 'Bot', score: 0 }

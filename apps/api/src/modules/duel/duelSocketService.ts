@@ -431,9 +431,11 @@ export function setupDuelSockets(io: Server) {
   io.on('connection', (socket: Socket) => {
 
     socket.on('duel:resume', async (payload: unknown) => {
-      if (process.env.DUEL_RECONNECT_GRACE_ENABLED !== 'true') return;
+      if (process.env.DUEL_RECONNECT_GRACE_ENABLED !== 'true') {
+        return socket.emit('duel:resumeError', { message: 'Duel reconnection is disabled.' });
+      }
       const parsed = resumePayloadSchema.safeParse(payload);
-      if (!parsed.success) return socket.emit('duel:error', { message: 'Invalid duel resume request.' });
+      if (!parsed.success) return socket.emit('duel:resumeError', { message: 'Invalid duel resume request.' });
       try {
         const identity = verifyDuelSocketIdentity(socket.handshake.auth?.token);
         if (!identity) throw new Error('Sign in to resume this duel.');
@@ -456,7 +458,7 @@ export function setupDuelSockets(io: Server) {
         socket.emit('duel:resumed', { roomId: state.roomId });
         emitState(state.roomId);
       } catch (error) {
-        socket.emit('duel:error', { message: error instanceof Error ? error.message : 'Could not resume duel.' });
+        socket.emit('duel:resumeError', { message: error instanceof Error ? error.message : 'Could not resume duel.' });
       }
     });
     
