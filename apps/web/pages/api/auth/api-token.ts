@@ -6,10 +6,19 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { getToken } from 'next-auth/jwt';
 import jwt from 'jsonwebtoken';
+import { getSigningSecret } from '../../../lib/signingSecret';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+  let apiSecret: string;
+  try {
+    apiSecret = getSigningSecret();
+  } catch (error) {
+    console.error('NEXTAUTH_SECRET is not configured for production.', error);
+    return res.status(500).json({ error: 'Authentication is not configured.' });
+  }
+
   // 1. Get the secure NextAuth JWT from the HttpOnly cookie
-  const sessionToken = await getToken({ req, secret: process.env.NEXTAUTH_SECRET });
+  const sessionToken = await getToken({ req, secret: apiSecret });
 
   if (!sessionToken) {
     return res.status(401).json({ error: 'Unauthorized. No active session.' });
@@ -17,13 +26,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   // 2. Mint a standard JWT for the Express API to verify
   // Make sure NEXTAUTH_SECRET is identical in BOTH Vercel and Render .env files
-  const apiSecret = process.env.NEXTAUTH_SECRET || 'divinecode-local-dev-secret';
   const apiBase = req.headers.host ? `http://${req.headers.host}` : undefined;
-  
-  if (!apiSecret) {
-    console.error("NEXTAUTH_SECRET is missing. Cannot sign token.");
-    return res.status(500).json({ error: 'Internal Server Error' });
-  }
 
 const apiToken = jwt.sign(
     { 

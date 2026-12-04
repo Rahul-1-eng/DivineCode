@@ -28,6 +28,7 @@ import { activityMonitor } from './modules/moderation/activityMonitor';
 import { createHealthRouter } from './routes/healthRoutes';
 import { getJudgeQueue } from './queues/queues';
 import { canJoinSubmissionRoom } from './modules/judge/submissionRoomAccess';
+import { getSigningSecret } from './config/signingSecret';
 
 declare global {
   namespace Express {
@@ -38,6 +39,7 @@ declare global {
 }
 
 const app = express();
+getSigningSecret();
 
 // Render/Vercel sit behind a reverse proxy; without this express-rate-limit v7
 // rejects requests carrying X-Forwarded-For and every client shares one IP bucket.
@@ -92,7 +94,7 @@ app.use((req: Request, res: Response, next: NextFunction) => {
   if (authHeader && authHeader.startsWith('Bearer ')) {
     const token = authHeader.split(' ')[1];
     try {
-      const signingSecret = process.env.NEXTAUTH_SECRET || 'divinecode-local-dev-secret';
+      const signingSecret = getSigningSecret();
       const decoded = jwt.verify(token, signingSecret) as jwt.JwtPayload;
       req.user = decoded; 
       req.headers['x-user-email'] = decoded.email;
@@ -186,7 +188,7 @@ io.on('connection', (socket) => {
     try {
       identity = jwt.verify(
         token,
-        process.env.NEXTAUTH_SECRET || 'divinecode-local-dev-secret'
+        getSigningSecret()
       ) as jwt.JwtPayload;
     } catch {
       return;

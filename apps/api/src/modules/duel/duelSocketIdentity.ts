@@ -1,4 +1,5 @@
 import jwt from 'jsonwebtoken';
+import { getSigningSecret } from '../../config/signingSecret';
 
 export type DuelSocketIdentity = {
   id?: string;
@@ -15,7 +16,7 @@ export function verifyDuelSocketIdentity(token: unknown): DuelSocketIdentity | n
   try {
     claims = jwt.verify(
       token,
-      process.env.NEXTAUTH_SECRET || 'divinecode-local-dev-secret'
+      getSigningSecret()
     ) as jwt.JwtPayload;
   } catch {
     throw new Error('Duel socket authentication expired or invalid');
