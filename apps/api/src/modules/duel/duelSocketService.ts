@@ -10,7 +10,7 @@ import { prisma } from '../../prisma/client';
 import { normalizeDuelDisplayName, verifyDuelSocketIdentity } from './duelSocketIdentity';
 import { calculateDuelEloChanges } from '../ratings/duelElo';
 
-type Player = { id: string; userId?: string; name: string; email?: string; socket: Socket; score: number; attempts: number; rating: number };
+type Player = { id: string; userId?: string; name: string; email?: string; socket: Socket; score: number; attempts: number; rating: number; reconnectTimeout?: NodeJS.Timeout };
 type QueuedPlayer = Player & { queuedAt: number };
 type DuelState = {
   roomId: string;
@@ -34,6 +34,7 @@ const customMatchPayloadSchema = matchmakingPayloadSchema.extend({
 const joinCustomPayloadSchema = matchmakingPayloadSchema.extend({
   roomCode: z.string().trim().length(6)
 });
+const resumePayloadSchema = z.object({ roomId: z.string().min(1).max(128) });
 
 export function setupDuelSockets(io: Server) {
   let matchmakingQueue: QueuedPlayer[] = [];
@@ -41,6 +42,21 @@ export function setupDuelSockets(io: Server) {
   const activeRooms = new Map<string, DuelState>();
   const resolvingPlayers = new Set<string>();
   let matchmakingInProgress = false;
+
+  async function resolveAccount(identity: { id?: string; email?: string }) {
+    const userById = identity.id
+      ? await prisma.user.findUnique({
+        where: { id: identity.id },
+        select: { id: true, email: true, username: true, name: true, duelRating: true }
+      })
+      : null;
+    return userById || (identity.email
+      ? await prisma.user.findUnique({
+        where: { email: identity.email },
+        select: { id: true, email: true, username: true, name: true, duelRating: true }
+      })
+      : null);
+  }
 
   async function resolvePlayer(socket: Socket, requestedName: unknown): Promise<Player> {
     const identity = verifyDuelSocketIdentity(socket.handshake.auth?.token);
@@ -56,18 +72,7 @@ export function setupDuelSockets(io: Server) {
       };
     }
 
-    const userById = identity.id
-      ? await prisma.user.findUnique({
-        where: { id: identity.id },
-        select: { id: true, email: true, username: true, name: true, duelRating: true }
-      })
-      : null;
-    const user = userById || (identity.email
-        ? await prisma.user.findUnique({
-          where: { email: identity.email },
-          select: { id: true, email: true, username: true, name: true, duelRating: true }
-        })
-        : null);
+    const user = await resolveAccount(identity);
     if (!user) throw new Error('Duel account could not be verified. Sign in again and retry.');
 
     return {
@@ -124,7 +129,13 @@ export function setupDuelSockets(io: Server) {
     if (!state) return;
 
     const currentQ = state.questions[state.currentQuestionIndex];
-    const safePlayers = state.players.map(p => ({ id: p.id, name: p.name, score: p.score, attempts: p.attempts }));
+    const safePlayers = state.players.map(p => ({
+      id: p.id,
+      name: p.name,
+      score: p.score,
+      attempts: p.attempts,
+      online: p.socket.connected
+    }));
 
     io.to(roomId).emit('duel:state', {
       roomId: state.roomId,
@@ -153,6 +164,12 @@ export function setupDuelSockets(io: Server) {
       state.finished = true;
       try {
         await saveDuelResults(state);
+        if (process.env.DUEL_PERSISTED_RESULTS_ENABLED !== 'true') {
+          const cleanup = setTimeout(() => {
+            if (activeRooms.get(state.roomId) === state) activeRooms.delete(state.roomId);
+          }, 5 * 60 * 1000);
+          cleanup.unref();
+        }
       } catch (error) {
         console.error(`[Duel] Could not persist results for ${roomId}:`, error);
         io.to(roomId).emit('duel:error', { message: 'Duel results could not be saved yet. Please contact support.' });
@@ -389,7 +406,59 @@ export function setupDuelSockets(io: Server) {
     return state.resultSavePromise;
   }
 
+  async function finishForDisconnectedPlayer(state: DuelState, player: Player) {
+    if (state.finished) return;
+    state.finished = true;
+    if (state.timeoutId) clearTimeout(state.timeoutId);
+    state.players.forEach((active) => {
+      if (active.reconnectTimeout) clearTimeout(active.reconnectTimeout);
+    });
+    player.score = -9999;
+    io.to(state.roomId).emit('duel:feedback', {
+      playerName: 'System',
+      correct: false,
+      concept: 'Opponent disconnected. The match has ended.'
+    });
+    emitState(state.roomId);
+    try {
+      await saveDuelResults(state);
+    } catch (error) {
+      console.error(`[Duel] Could not persist disconnected match ${state.roomId}:`, error);
+      io.to(state.roomId).emit('duel:error', { message: 'Duel results could not be saved yet. Please contact support.' });
+    }
+  }
+
   io.on('connection', (socket: Socket) => {
+
+    socket.on('duel:resume', async (payload: unknown) => {
+      if (process.env.DUEL_RECONNECT_GRACE_ENABLED !== 'true') return;
+      const parsed = resumePayloadSchema.safeParse(payload);
+      if (!parsed.success) return socket.emit('duel:error', { message: 'Invalid duel resume request.' });
+      try {
+        const identity = verifyDuelSocketIdentity(socket.handshake.auth?.token);
+        if (!identity) throw new Error('Sign in to resume this duel.');
+        const user = await resolveAccount(identity);
+        if (!user) throw new Error('Duel account could not be verified. Sign in again and retry.');
+        const state = activeRooms.get(parsed.data.roomId);
+        const player = state?.players.find((active) => active.userId === user.id);
+        if (!state || state.finished || !player) {
+          throw new Error('This duel is no longer available to resume.');
+        }
+        if (player.socket.connected && player.id !== socket.id) {
+          throw new Error('This player is already connected to the duel.');
+        }
+
+        if (player.reconnectTimeout) clearTimeout(player.reconnectTimeout);
+        player.reconnectTimeout = undefined;
+        player.id = socket.id;
+        player.socket = socket;
+        await socket.join(state.roomId);
+        socket.emit('duel:resumed', { roomId: state.roomId });
+        emitState(state.roomId);
+      } catch (error) {
+        socket.emit('duel:error', { message: error instanceof Error ? error.message : 'Could not resume duel.' });
+      }
+    });
     
     socket.on('duel:join', async (payload: unknown) => {
       const parsed = matchmakingPayloadSchema.safeParse(payload);
@@ -580,20 +649,25 @@ export function setupDuelSockets(io: Server) {
       
       for (const [roomId, state] of activeRooms.entries()) {
         if (state.players.some(p => p.id === socket.id) && !state.finished) {
-          state.finished = true;
-          if (state.timeoutId) clearTimeout(state.timeoutId);
-          
-          // Penalize disconnected players heavily so they lose cleanly and the state is persisted.
           const disconnectedPlayer = state.players.find(p => p.id === socket.id);
-          if (disconnectedPlayer) disconnectedPlayer.score = -9999;
+          if (!disconnectedPlayer) continue;
 
-          io.to(roomId).emit('duel:feedback', { playerName: 'System', correct: false, concept: 'Opponent disconnected. You win!' });
-          emitState(roomId);
-          void saveDuelResults(state).catch((error) => {
-            console.error(`[Duel] Could not persist disconnected match ${roomId}:`, error);
-            io.to(roomId).emit('duel:error', { message: 'Duel results could not be saved yet. Please contact support.' });
-          });
-          activeRooms.delete(roomId);
+          if (process.env.DUEL_RECONNECT_GRACE_ENABLED === 'true' && disconnectedPlayer.userId) {
+            const disconnectedSocketId = socket.id;
+            disconnectedPlayer.reconnectTimeout = setTimeout(() => {
+              if (disconnectedPlayer.id === disconnectedSocketId && !state.finished) {
+                void finishForDisconnectedPlayer(state, disconnectedPlayer);
+              }
+            }, 20000);
+            disconnectedPlayer.reconnectTimeout.unref();
+            io.to(roomId).emit('duel:connection', {
+              playerId: disconnectedPlayer.id,
+              online: false,
+              graceSeconds: 20
+            });
+          } else {
+            void finishForDisconnectedPlayer(state, disconnectedPlayer);
+          }
         }
       }
     });

@@ -61,6 +61,8 @@ Contest Glicko-2 is an independent rating track gated by `CONTEST_GLICKO2_ENABLE
 
 The duel socket server now resolves account identity from the signed API bridge JWT; client-provided email fields are ignored. Guests can still play but receive no account rating or persisted account reward. Custom duel questions must be approved and inputs are bounded. `DUEL_PERSISTED_RESULTS_ENABLED=true` opts into durable `DuelMatch`/`DuelPlayer` records and transactional duel-rating rewards with a unique room ID; when off, the existing global-rating reward flow remains. Matchmaking and active game state are still process-local, so the Redis Socket.IO adapter does not by itself provide cross-instance matchmaking or reconnect recovery.
 
+`DUEL_RECONNECT_GRACE_ENABLED=true` adds a 20-second reconnect window for authenticated players. A returning socket must present the signed account token and match the active room's user ID; disconnecting beyond the grace period forfeits as before. This is same-process transient recovery, not durable state restoration across restarts or full page reloads.
+
 ### AI interview and scorecard
 
 1. The candidate creates a coin-gated session through `apps/api/src/routes/recruiterRoutes.ts`; candidate profile/resume data informs round openings.

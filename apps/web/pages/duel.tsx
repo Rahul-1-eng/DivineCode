@@ -26,6 +26,7 @@ export default function DuelPage() {
   const router = useRouter();
   const { data: session } = useSession();
   const socketRef = useRef<Socket | null>(null);
+  const stateRoomIdRef = useRef<string | null>(null);
 
   const [socketAuthReady, setSocketAuthReady] = useState(false);
   const [socketToken, setSocketToken] = useState<string | null>(null);
@@ -103,8 +104,16 @@ export default function DuelPage() {
     });
     socketRef.current = socket;
     
-    socket.on('connect', () => { setConnected(true); setStatus('Connected. Ready for matchmaking.'); });
+    socket.on('connect', () => {
+      setConnected(true);
+      setStatus('Connected. Ready for matchmaking.');
+      if (stateRoomIdRef.current) socket.emit('duel:resume', { roomId: stateRoomIdRef.current });
+    });
     socket.on('disconnect', () => { setConnected(false); setStatus('Disconnected from duel server.'); });
+    socket.on('duel:resumed', () => setStatus('Reconnected to your active duel.'));
+    socket.on('duel:connection', (data) => {
+      if (!data.online) setStatus(`Opponent disconnected. They have ${data.graceSeconds} seconds to reconnect.`);
+    });
     
     socket.on('duel:waiting', (data) => setStatus(data.message || 'Waiting for opponent...'));
     
@@ -221,7 +230,6 @@ export default function DuelPage() {
     };
   }, [socketAuthReady, socketToken]);
 
-  const stateRoomIdRef = useRef(roomId);
   useEffect(() => { stateRoomIdRef.current = roomId; }, [roomId]);
   useEffect(() => { messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages]);
 
