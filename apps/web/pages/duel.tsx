@@ -9,7 +9,7 @@ import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/router';
 import { io, Socket } from 'socket.io-client';
 import { motion, AnimatePresence } from 'framer-motion';
-import { fetchApi, guestDemosEnabled } from '../lib/api';
+import { fetchApi, getApiSocketToken, guestDemosEnabled } from '../lib/api';
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:4000';
 const SOCKET_URL = process.env.NEXT_PUBLIC_SOCKET_URL || API_BASE_URL;
@@ -27,6 +27,8 @@ export default function DuelPage() {
   const { data: session } = useSession();
   const socketRef = useRef<Socket | null>(null);
 
+  const [socketAuthReady, setSocketAuthReady] = useState(false);
+  const [socketToken, setSocketToken] = useState<string | null>(null);
   const [connected, setConnected] = useState(false);
   const [status, setStatus] = useState('Connect and enter the arena.');
   const [duelMode, setDuelMode] = useState<DuelMode>('menu');
@@ -81,7 +83,24 @@ export default function DuelPage() {
   };
 
   useEffect(() => {
-    const socket = io(SOCKET_URL, { transports: ['websocket', 'polling'], reconnection: true, reconnectionDelayMax: 5000, timeout: 10000 });
+    let active = true;
+    getApiSocketToken().then((token) => {
+      if (!active) return;
+      setSocketToken(token);
+      setSocketAuthReady(true);
+    });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (!socketAuthReady) return;
+    const socket = io(SOCKET_URL, {
+      auth: socketToken ? { token: socketToken } : {},
+      transports: ['websocket', 'polling'],
+      reconnection: true,
+      reconnectionDelayMax: 5000,
+      timeout: 10000
+    });
     socketRef.current = socket;
     
     socket.on('connect', () => { setConnected(true); setStatus('Connected. Ready for matchmaking.'); });
@@ -200,7 +219,7 @@ export default function DuelPage() {
         cleanupAudioElement(id);
       });
     };
-  }, []);
+  }, [socketAuthReady, socketToken]);
 
   const stateRoomIdRef = useRef(roomId);
   useEffect(() => { stateRoomIdRef.current = roomId; }, [roomId]);

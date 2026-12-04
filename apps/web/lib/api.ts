@@ -52,6 +52,10 @@ async function getApiToken(): Promise<string | null> {
   return null;
 }
 
+export async function getApiSocketToken(): Promise<string | null> {
+  return getApiToken();
+}
+
 export function getApiBaseUrlForClient(hostname?: string | null): string {
   return getApiBaseUrl(hostname);
 }

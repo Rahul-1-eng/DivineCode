@@ -10,6 +10,7 @@ import { getSharedRedisConnection } from '../../queues/redis';
 import { invalidateLeaderboardCache } from './leaderboardCache';
 import { claimContestRewards } from './contestRewardClaim';
 import { calculateGlicko2Ratings } from './glicko2';
+import { calculateDuelEloChanges } from './duelElo';
 
 async function clearLeaderboardCacheAfterRatingChange() {
   if (process.env.LEADERBOARD_CACHE_ENABLED !== 'true') return;
@@ -232,13 +233,6 @@ export async function processContestRewards(contestId: string) {
 // ==========================================
 
 /**
- * Calculates the expected win probability of Player A against Player B using standard logistics distribution.
- */
-function getExpectedScore(ratingA: number, ratingB: number): number {
-  return 1 / (1 + Math.pow(10, (ratingB - ratingA) / 400));
-}
-
-/**
  * Executes a locked transaction block updating Elo ratings and coin allocations for two players post 1v1 Duel.
  */
 export async function processDuelEloUpdate(winnerId: string, loserId: string, duelId: string) {
@@ -251,14 +245,10 @@ export async function processDuelEloUpdate(winnerId: string, loserId: string, du
     const ratingWinner = winner.duelRating || 1200;
     const ratingLoser = loser.duelRating || 1200;
 
-    const expectedWinner = getExpectedScore(ratingWinner, ratingLoser);
-    const expectedLoser = getExpectedScore(ratingLoser, ratingWinner);
-
-    const newRatingWinner = Math.round(ratingWinner + K_FACTOR * (1 - expectedWinner));
-    const newRatingLoser = Math.round(ratingLoser + K_FACTOR * (0 - expectedLoser));
-
-    const winnerDelta = newRatingWinner - ratingWinner;
-    const loserDelta = newRatingLoser - ratingLoser;
+    const { playerA: winnerChange, playerB: loserChange } =
+      calculateDuelEloChanges(ratingWinner, ratingLoser, 1);
+    const { new: newRatingWinner, delta: winnerDelta } = winnerChange;
+    const { new: newRatingLoser, delta: loserDelta } = loserChange;
 
     await prisma.$transaction([
       // Apply Winner Upside
