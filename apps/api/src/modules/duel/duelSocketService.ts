@@ -461,7 +461,7 @@ export function setupDuelSockets(io: Server) {
         socket.emit('duel:resumeError', { message: error instanceof Error ? error.message : 'Could not resume duel.' });
       }
     });
-    
+
     socket.on('duel:join', async (payload: unknown) => {
       const parsed = matchmakingPayloadSchema.safeParse(payload);
       if (!parsed.success) return socket.emit('duel:error', { message: 'Invalid matchmaking request.' });
