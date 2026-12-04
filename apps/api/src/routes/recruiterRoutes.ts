@@ -14,6 +14,7 @@ import { processRecruiterTurn, generateRoundOpening, generateSessionReport, pars
 import { recruiterTurnInputSchema, recruiterTurnRequestIdSchema, sessionReportSchema } from '../modules/ai/interviewSchemas';
 import { calculateInterviewRoundScorecard } from '../modules/ai/interviewScorecard';
 import { consumeInterviewTurnQuota, InterviewTurnRateLimitError } from '../modules/ai/interviewTurnRateLimit';
+import { acquireInterviewTurnLock, releaseInterviewTurnLock } from '../modules/ai/interviewTurnIdempotency';
 import { getSharedRedisConnection } from '../queues/redis';
 import { executeSubmission } from '../modules/judge/judge0Service';
 import { createRazorpayOrder, verifyRazorpaySignature, razorpayEnabled, razorpayKeyId } from '../modules/payments/razorpayService';
@@ -1479,6 +1480,7 @@ recruiterRouter.get('/sessions/:id/report', async (req, res) => {
 // 4. State Machine: Process Interview Turn
 // -----------------------------------------------------------------------------
 recruiterRouter.post('/sessions/:id/rounds/:roundId/turn', async (req, res) => {
+  let idempotencyLock: { userId: string; roundId: string; requestId: string; token: string } | undefined;
   try {
     const viewer = await resolvedViewerFromRequest(req, true);
     if (!viewer.email) return res.status(401).json({ error: 'Unauthorized' });
@@ -1569,6 +1571,34 @@ recruiterRouter.post('/sessions/:id/rounds/:roundId/turn', async (req, res) => {
         select: { replayResponse: true }
       });
       if (replay?.replayResponse) return res.json(replay.replayResponse);
+
+      const token = crypto.randomUUID();
+      let acquired: boolean;
+      try {
+        acquired = await acquireInterviewTurnLock(
+          getSharedRedisConnection(),
+          user.id,
+          round.id,
+          requestId,
+          token
+        );
+      } catch (error) {
+        console.error('[Interview Turn Idempotency Error]', error);
+        return res.status(503).json({ error: 'Interview retry protection is temporarily unavailable. Please retry shortly.' });
+      }
+      if (!acquired) {
+        return res.status(409).json({
+          error: 'This interview turn is already being processed. Retry shortly with the same request ID.',
+          retryable: true
+        });
+      }
+      idempotencyLock = { userId: user.id, roundId: round.id, requestId, token };
+
+      const concurrentReplay = await prisma.interviewTurn.findFirst({
+        where: { roundId: round.id, role: 'CANDIDATE', requestId },
+        select: { replayResponse: true }
+      });
+      if (concurrentReplay?.replayResponse) return res.json(concurrentReplay.replayResponse);
     }
 
     if (interviewTurnRateLimitEnabled) {
@@ -1740,5 +1770,19 @@ recruiterRouter.post('/sessions/:id/rounds/:roundId/turn', async (req, res) => {
     }
     console.error("[Interview Turn Pipeline Error]", err);
     res.status(500).json({ error: 'Telemetry processing failed.' });
+  } finally {
+    if (idempotencyLock) {
+      try {
+        await releaseInterviewTurnLock(
+          getSharedRedisConnection(),
+          idempotencyLock.userId,
+          idempotencyLock.roundId,
+          idempotencyLock.requestId,
+          idempotencyLock.token
+        );
+      } catch (error) {
+        console.warn('[Interview Turn Idempotency] Could not release reservation; it will expire automatically:', error);
+      }
+    }
   }
 });
