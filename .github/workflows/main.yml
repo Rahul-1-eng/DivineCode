@@ -38,7 +38,7 @@ jobs:
         cache: 'npm' # Automatically caches node_modules for faster builds
 
     - name: Install Monorepo Dependencies
-      run: npm install
+      run: npm ci
 
     - name: Generate Prisma Client
       working-directory: ./
