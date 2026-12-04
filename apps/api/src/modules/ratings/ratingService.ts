@@ -13,7 +13,10 @@ import { calculateGlicko2Ratings } from './glicko2';
 import { calculateDuelEloChanges } from './duelElo';
 
 async function clearLeaderboardCacheAfterRatingChange() {
-  if (process.env.LEADERBOARD_CACHE_ENABLED !== 'true') return;
+  if (
+    process.env.LEADERBOARD_CACHE_ENABLED !== 'true' &&
+    process.env.LEADERBOARD_SORTED_SET_ENABLED !== 'true'
+  ) return;
   try {
     await invalidateLeaderboardCache(getSharedRedisConnection());
   } catch (error) {

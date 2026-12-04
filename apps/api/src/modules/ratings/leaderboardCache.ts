@@ -1,3 +1,5 @@
+import { GLOBAL_LEADERBOARD_INDEX_KEY } from './leaderboardSortedSet';
+
 const CACHE_KEYS = ['divinecode:leaderboard:global:v1', 'divinecode:leaderboard:top:v1'];
 const CACHE_TTL_SECONDS = 30;
 
@@ -22,10 +24,11 @@ export async function writeLeaderboardCache(
 }
 
 export async function invalidateLeaderboardCache(redis: LeaderboardCacheClient): Promise<void> {
-  await redis.del(...CACHE_KEYS);
+  await redis.del(...CACHE_KEYS, GLOBAL_LEADERBOARD_INDEX_KEY);
 }
 
 export const LEADERBOARD_CACHE_KEYS = {
   global: CACHE_KEYS[0],
-  top: CACHE_KEYS[1]
+  top: CACHE_KEYS[1],
+  sortedSet: GLOBAL_LEADERBOARD_INDEX_KEY
 } as const;

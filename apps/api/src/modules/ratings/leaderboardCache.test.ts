@@ -22,9 +22,13 @@ describe('leaderboard cache', () => {
     );
   });
 
-  it('invalidates the page and homepage leaderboard snapshots together', async () => {
+  it('invalidates page, homepage, and sorted-set leaderboard snapshots together', async () => {
     const redis = { del: jest.fn().mockResolvedValue(2) } as any;
     await invalidateLeaderboardCache(redis);
-    expect(redis.del).toHaveBeenCalledWith(LEADERBOARD_CACHE_KEYS.global, LEADERBOARD_CACHE_KEYS.top);
+    expect(redis.del).toHaveBeenCalledWith(
+      LEADERBOARD_CACHE_KEYS.global,
+      LEADERBOARD_CACHE_KEYS.top,
+      LEADERBOARD_CACHE_KEYS.sortedSet
+    );
   });
 });

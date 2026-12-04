@@ -12,6 +12,10 @@ import {
   readLeaderboardCache,
   writeLeaderboardCache
 } from '../modules/ratings/leaderboardCache';
+import {
+  readGlobalLeaderboardIndexPage,
+  replaceGlobalLeaderboardIndex
+} from '../modules/ratings/leaderboardSortedSet';
 
 export const leaderboardRouter = Router();
 
@@ -100,6 +104,58 @@ leaderboardRouter.get('/', async (req, res) => {
     );
     if (!pagination) {
       return res.status(400).json({ error: 'Invalid leaderboard cursor or limit.' });
+    }
+
+    if (paginationEnabled && process.env.LEADERBOARD_SORTED_SET_ENABLED === 'true') {
+      try {
+        const indexRedis = getSharedRedisConnection();
+        let indexCount = await indexRedis.zcard(LEADERBOARD_CACHE_KEYS.sortedSet);
+        if (indexCount === 0) {
+          const indexRows = await prisma.user.findMany({
+            select: { id: true, rating: true },
+            orderBy: [{ rating: 'desc' }, { id: 'asc' }]
+          });
+          await replaceGlobalLeaderboardIndex(indexRedis, indexRows);
+          indexCount = indexRows.length;
+        }
+
+        if (indexCount > 0) {
+          const indexedPage = await readGlobalLeaderboardIndexPage(
+            indexRedis,
+            pagination.cursor,
+            pagination.limit
+          );
+          if (indexedPage.invalidCursor) {
+            return res.status(400).json({ error: 'Invalid leaderboard cursor.' });
+          }
+          const usersById = await prisma.user.findMany({
+            where: { id: { in: indexedPage.ids } },
+            select: {
+              id: true,
+              username: true,
+              name: true,
+              rating: true,
+              coins: true,
+              _count: {
+                select: {
+                  submissions: { where: { verdict: 'ACCEPTED' } },
+                  contestParticipants: true
+                }
+              }
+            }
+          });
+          if (usersById.length === indexedPage.ids.length) {
+            const usersByIdMap = new Map(usersById.map((user) => [user.id, user]));
+            const page = indexedPage.ids.map((userId) => usersByIdMap.get(userId)!);
+            if (indexedPage.nextCursor) res.setHeader('X-Next-Cursor', indexedPage.nextCursor);
+            return res.json(page);
+          }
+          console.warn('[Leaderboard sorted set] Index referenced missing users; falling back to database ordering.');
+          await indexRedis.del(LEADERBOARD_CACHE_KEYS.sortedSet);
+        }
+      } catch (indexError) {
+        console.warn('[Leaderboard sorted set] Read failed; querying database:', indexError);
+      }
     }
 
     if (redis && !req.query.limit) {
