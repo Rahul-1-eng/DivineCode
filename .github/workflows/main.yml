@@ -25,20 +25,20 @@ jobs:
 
     strategy:
       matrix:
-        node-version: [18.x, 20.x]
+        node-version: [22.x, 24.x]
 
     steps:
     - name: Checkout Repository
-      uses: actions/checkout@v3
+      uses: actions/checkout@v7
 
     - name: Setup Node.js ${{ matrix.node-version }}
-      uses: actions/setup-node@v3
+      uses: actions/setup-node@v7
       with:
         node-version: ${{ matrix.node-version }}
         cache: 'npm' # Automatically caches node_modules for faster builds
 
     - name: Install Monorepo Dependencies
-      run: npm install
+      run: npm ci
 
     - name: Generate Prisma Client
       working-directory: ./
@@ -54,7 +54,6 @@ jobs:
 
     - name: Verify BullMQ Worker Build
       working-directory: ./apps/api
-      # 👉 FIX: Explicitly point the worker to the temporary Redis container we spun up above
       env:
         REDIS_URL: redis://localhost:6379
-run: node --check dist/workers/index.js && echo "Worker compiled and verified successfully."
+      run: node --check dist/workers/runner.js && node --check dist/workers/index.js

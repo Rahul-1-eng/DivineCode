@@ -2,7 +2,10 @@
 import { Express, NextFunction, Request, Response, Router } from 'express';
 import { Server } from 'socket.io';
 import { prisma } from '../prisma/client';
-import { enqueueJudgeSubmission } from '../queues/queues';
+import { enqueueJudgeSubmission, getJudgeSubmissionJobState } from '../queues/queues';
+import { isJudgeSubmissionInFlight, isJudgeSubmissionTerminal } from '../queues/judgeJobState';
+import { consumeSubmissionQuota, SubmissionRateLimitError } from '../modules/judge/submissionRateLimit';
+import { getSharedRedisConnection } from '../queues/redis';
 import { canManageContest, sanitizeContestForViewer, viewerFromRequest } from '../modules/contests/contestRules';
 import { recruiterRouter } from './recruiterRoutes';
 import { randomUUID } from 'crypto';
@@ -10,17 +13,27 @@ import {
   createContestV2, listContestsV2, loadContestForViewer, reorderContestProblemV2, 
   addContestProblemV2, removeContestProblemV2, replaceContestProblemV2, registerForContestV2, approveParticipant,
   createTeamForContest, joinTeamWithInviteCode, requestToJoinTeam,
-  updateContestSettingsV2, deleteContestV2, extendContestV2, getContestSubmissionsV2, overrideSubmissionPoints
+  updateContestSettingsV2, deleteContestV2, extendContestV2, getContestSubmissionsV2, overrideSubmissionPoints,
+  setContestScoreboardFreeze
 } from '../modules/contests/contestService';
 import { syncCodeforcesContest } from '../modules/external-sync/codeforcesSyncService';
 import { createQueuedContestSubmission, unlockHiddenTestCase } from '../modules/contests/submissionService';
 import { judgeQueuedSubmission, executeSubmission } from '../modules/judge/judge0Service';
 import { recomputeContestStandings } from '../modules/standings/standingService';
 import { processContestRewards } from '../modules/ratings/ratingService';
+import { previewGlicko2Placement } from '../modules/ratings/glicko2';
+import {
+  parseContestAnnouncementInput,
+  parseContestClarificationAnswer,
+  parseContestClarificationQuestion
+} from '../modules/contests/contestAnnouncement';
+import { contestHistoryQuerySchema, serializeContestHistory } from '../modules/contests/contestHistory';
+import { contestRanklistQuerySchema, serializeContestRanklist } from '../modules/contests/contestRanklist';
 import { scrapeProblemFromUrl } from '../modules/external-sync/problemScraper'; 
 import { generateToughTestCases } from '../modules/ai/aiService';
 import { ContestStatus } from '@prisma/client';
 import axios from 'axios';
+import { z } from 'zod';
 import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
@@ -158,6 +171,7 @@ async function requireJudgeAccess(submissionId: string, req: Request) {
 
 export function mountV2Routes(app: Express, io: Server) {
   const router = Router();
+  const contestAnnouncementsEnabled = process.env.CONTEST_ANNOUNCEMENTS_ENABLED === 'true';
 
   router.get('/proxy/live-contests', asyncRoute(async (req, res) => {
     try {
@@ -258,6 +272,328 @@ export function mountV2Routes(app: Express, io: Server) {
       mailContestRegistered(viewer.email, { id: contest.id, title: contest.title, startTime: contest.startTime });
     }
     res.json(sanitizeContestForViewer(contest!, viewer));
+  }));
+
+  router.post('/contests/:id/scoreboard/freeze', asyncRoute(async (req, res) => {
+    if (process.env.CONTEST_SCOREBOARD_CONTROLS_ENABLED !== 'true') {
+      return res.status(404).json({ error: 'Manual scoreboard controls are disabled.' });
+    }
+    const viewer = await requireContestOwner(req);
+    const result = await setContestScoreboardFreeze(req.params.id, true, viewer.userId);
+    return res.json({ success: true, ...result });
+  }));
+
+  router.post('/contests/:id/scoreboard/unfreeze', asyncRoute(async (req, res) => {
+    if (process.env.CONTEST_SCOREBOARD_CONTROLS_ENABLED !== 'true') {
+      return res.status(404).json({ error: 'Manual scoreboard controls are disabled.' });
+    }
+    const viewer = await requireContestOwner(req);
+    const result = await setContestScoreboardFreeze(req.params.id, false, viewer.userId);
+    return res.json({ success: true, ...result });
+  }));
+
+  router.get('/contests/history', asyncRoute(async (req, res) => {
+    if (process.env.CONTEST_HISTORY_ENABLED !== 'true') {
+      return res.status(404).json({ error: 'Contest history is disabled' });
+    }
+    const viewer = await resolvedViewerFromRequest(req);
+    if (!viewer.userId) return res.status(401).json({ error: 'Sign in to view your contest history.' });
+    const parsed = contestHistoryQuerySchema.safeParse(req.query);
+    if (!parsed.success) return res.status(400).json({ error: 'Invalid contest history cursor or page size.' });
+
+    const contests = await prisma.contest.findMany({
+      where: {
+        status: ContestStatus.ENDED,
+        participants: { some: { userId: viewer.userId, isOfficial: true } }
+      },
+      orderBy: [{ startTime: 'desc' }, { id: 'desc' }],
+      ...(parsed.data.cursor ? { cursor: { id: parsed.data.cursor }, skip: 1 } : {}),
+      take: parsed.data.limit + 1,
+      select: {
+        id: true,
+        title: true,
+        startTime: true,
+        durationMinutes: true,
+        type: true,
+        isRated: true,
+        participants: {
+          where: { userId: viewer.userId, isOfficial: true },
+          take: 1,
+          select: {
+            score: true,
+            ratingBefore: true,
+            ratingAfter: true,
+            contestGlickoRatingBefore: true,
+            contestGlickoRatingAfter: true,
+            standing: { select: { rank: true, score: true, solved: true } }
+          }
+        }
+      }
+    });
+    const result = serializeContestHistory(contests, parsed.data.limit);
+    if (result.nextCursor) res.setHeader('X-Next-Cursor', result.nextCursor);
+    return res.json(result);
+  }));
+
+  router.get('/contests/:id/ranklist', asyncRoute(async (req, res) => {
+    if (process.env.CONTEST_RANKLIST_ENABLED !== 'true') {
+      return res.status(404).json({ error: 'Contest ranklists are disabled' });
+    }
+    const parsed = contestRanklistQuerySchema.safeParse(req.query);
+    if (!parsed.success) return res.status(400).json({ error: 'Invalid ranklist cursor or page size.' });
+    const contest = await prisma.contest.findUnique({
+      where: { id: req.params.id },
+      select: {
+        id: true,
+        title: true,
+        startTime: true,
+        durationMinutes: true,
+        type: true,
+        isRated: true,
+        status: true
+      }
+    });
+    if (!contest) return res.status(404).json({ error: 'Contest not found' });
+    if (contest.status !== ContestStatus.ENDED) {
+      return res.status(409).json({ error: 'The public ranklist is available after the contest is finalized.' });
+    }
+    if (parsed.data.cursor) {
+      const cursorStanding = await prisma.contestStanding.findFirst({
+        where: {
+          participantId: parsed.data.cursor,
+          contestId: contest.id,
+          participant: { isOfficial: true }
+        },
+        select: { participantId: true }
+      });
+      if (!cursorStanding) return res.status(400).json({ error: 'Invalid ranklist cursor.' });
+    }
+
+    const rows = await prisma.contestStanding.findMany({
+      where: { contestId: contest.id, participant: { isOfficial: true } },
+      orderBy: [{ rank: 'asc' }, { participantId: 'asc' }],
+      ...(parsed.data.cursor ? { cursor: { participantId: parsed.data.cursor }, skip: 1 } : {}),
+      take: parsed.data.limit + 1,
+      select: {
+        participantId: true,
+        rank: true,
+        score: true,
+        solved: true,
+        penalty: true,
+        participant: {
+          select: {
+            displayName: true,
+            teamName: true,
+            ratingBefore: true,
+            ratingAfter: true,
+            contestGlickoRatingBefore: true,
+            contestGlickoRatingAfter: true
+          }
+        }
+      }
+    });
+    const result = serializeContestRanklist(contest, rows, parsed.data.limit);
+    if (result.nextCursor) res.setHeader('X-Next-Cursor', result.nextCursor);
+    return res.json(result);
+  }));
+
+  router.get('/contests/:id/rating-preview', asyncRoute(async (req, res) => {
+    if (process.env.CONTEST_GLICKO2_ENABLED !== 'true' || process.env.CONTEST_GLICKO2_PREVIEW_ENABLED !== 'true') {
+      return res.status(404).json({ error: 'Contest rating previews are disabled' });
+    }
+
+    const viewer = await resolvedViewerFromRequest(req);
+    if (!viewer.userId) return res.status(401).json({ error: 'Unauthorized' });
+    const parsedRank = z.coerce.number().int().min(1).max(10000).safeParse(req.query.predictedRank);
+    if (!parsedRank.success) return res.status(400).json({ error: 'Choose a valid predicted finishing rank.' });
+
+    const contest = await prisma.contest.findUnique({
+      where: { id: req.params.id },
+      select: {
+        id: true,
+        isRated: true,
+        status: true,
+        startTime: true,
+        participants: {
+          where: { isOfficial: true, userId: { not: null } },
+          select: {
+            userId: true,
+            teamId: true,
+            user: {
+              select: {
+                id: true,
+                contestGlickoRating: true,
+                contestGlickoDeviation: true,
+                contestGlickoVolatility: true
+              }
+            }
+          }
+        }
+      }
+    });
+    if (!contest) return res.status(404).json({ error: 'Contest not found' });
+    if (!contest.isRated || contest.status !== ContestStatus.SCHEDULED || contest.startTime <= new Date()) {
+      return res.status(409).json({ error: 'Rating previews are available only before a scheduled rated contest.' });
+    }
+    if (contest.participants.some((participant) => participant.teamId)) {
+      return res.status(409).json({ error: 'Rating previews are not available for team contests yet.' });
+    }
+
+    const userParticipant = contest.participants.find((participant) => participant.userId === viewer.userId);
+    if (!userParticipant?.user) return res.status(403).json({ error: 'Official contest registration is required.' });
+    const participantCount = contest.participants.length;
+    if (parsedRank.data > participantCount) {
+      return res.status(400).json({ error: 'Predicted rank cannot exceed the current official participant count.' });
+    }
+
+    const entries = contest.participants.flatMap((participant) => participant.user ? [{
+      userId: participant.user.id,
+      rating: participant.user.contestGlickoRating,
+      deviation: participant.user.contestGlickoDeviation,
+      volatility: participant.user.contestGlickoVolatility,
+      rank: participant.user.id === viewer.userId ? parsedRank.data : participantCount
+    }] : []);
+    const update = previewGlicko2Placement(entries, viewer.userId, parsedRank.data);
+    return res.json({
+      success: true,
+      preview: {
+        ratingBefore: update.ratingBefore,
+        estimatedRatingAfter: update.ratingAfter,
+        estimatedChange: update.ratingAfter - update.ratingBefore,
+        deviationBefore: update.deviationBefore,
+        estimatedDeviationAfter: update.deviationAfter,
+        predictedRank: parsedRank.data,
+        participantCount,
+        assumptions: 'Other official participants are ordered by current contest rating; actual ranks, ties, withdrawals, and team results will change the official update.'
+      }
+    });
+  }));
+
+  router.get('/contests/:id/announcements', asyncRoute(async (req, res) => {
+    if (!contestAnnouncementsEnabled) return res.status(404).json({ error: 'Contest announcements are disabled' });
+    if (!req.user || typeof req.user === 'string' || typeof req.user.id !== 'string') return res.status(401).json({ error: 'Unauthorized' });
+    const viewer = await resolvedViewerFromRequest(req);
+    if (!viewer.userId) return res.status(401).json({ error: 'Unauthorized' });
+
+    const contest = await prisma.contest.findUnique({
+      where: { id: req.params.id },
+      include: { createdBy: true, participants: { select: { userId: true } } }
+    });
+    if (!contest) return res.status(404).json({ error: 'Contest not found' });
+    const isOwner = canManageContest(contest, viewer);
+    const isParticipant = contest.participants.some(participant => participant.userId === viewer.userId);
+    if (!isOwner && !isParticipant) return res.status(403).json({ error: 'Contest registration required' });
+
+    const announcements = await prisma.contestAnnouncement.findMany({
+      where: { contestId: contest.id },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: 50,
+      select: {
+        id: true,
+        title: true,
+        message: true,
+        createdAt: true,
+        author: { select: { name: true, username: true } }
+      }
+    });
+    const clarifications = await prisma.contestClarification.findMany({
+      where: {
+        contestId: contest.id,
+        ...(isOwner ? {} : { OR: [{ answeredAt: { not: null } }, { askedById: viewer.userId }] })
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: 50,
+      select: {
+        id: true,
+        question: true,
+        answer: true,
+        createdAt: true,
+        answeredAt: true,
+        askedBy: { select: { name: true, username: true } },
+        answeredBy: { select: { name: true, username: true } }
+      }
+    });
+    res.json({ announcements, clarifications });
+  }));
+
+  router.post('/contests/:id/announcements', asyncRoute(async (req, res) => {
+    if (!contestAnnouncementsEnabled) return res.status(404).json({ error: 'Contest announcements are disabled' });
+    if (!req.user || typeof req.user === 'string' || typeof req.user.id !== 'string') return res.status(401).json({ error: 'Unauthorized' });
+    const viewer = await requireContestOwner(req);
+    if (!viewer.userId) return res.status(401).json({ error: 'Unauthorized' });
+    const parsedInput = parseContestAnnouncementInput(req.body);
+    if (!parsedInput.success) return res.status(400).json({ error: 'Announcement title or message is invalid' });
+
+    const announcement = await prisma.contestAnnouncement.create({
+      data: { ...parsedInput.data, contestId: req.params.id, authorId: viewer.userId },
+      select: {
+        id: true,
+        title: true,
+        message: true,
+        createdAt: true,
+        author: { select: { name: true, username: true } }
+      }
+    });
+    res.status(201).json({ announcement });
+  }));
+
+  router.post('/contests/:id/clarifications', asyncRoute(async (req, res) => {
+    if (!contestAnnouncementsEnabled) return res.status(404).json({ error: 'Contest communications are disabled' });
+    if (!req.user || typeof req.user === 'string' || typeof req.user.id !== 'string') return res.status(401).json({ error: 'Unauthorized' });
+    const viewer = await resolvedViewerFromRequest(req);
+    if (!viewer.userId) return res.status(401).json({ error: 'Unauthorized' });
+    const parsedInput = parseContestClarificationQuestion(req.body);
+    if (!parsedInput.success) return res.status(400).json({ error: 'Clarification question is invalid' });
+
+    const contest = await prisma.contest.findUnique({
+      where: { id: req.params.id },
+      include: { createdBy: true, participants: { select: { userId: true } } }
+    });
+    if (!contest) return res.status(404).json({ error: 'Contest not found' });
+    const isParticipant = contest.participants.some(participant => participant.userId === viewer.userId);
+    if (!canManageContest(contest, viewer) && !isParticipant) return res.status(403).json({ error: 'Contest registration required' });
+
+    const clarification = await prisma.contestClarification.create({
+      data: { ...parsedInput.data, contestId: contest.id, askedById: viewer.userId },
+      select: {
+        id: true,
+        question: true,
+        answer: true,
+        createdAt: true,
+        answeredAt: true,
+        askedBy: { select: { name: true, username: true } },
+        answeredBy: { select: { name: true, username: true } }
+      }
+    });
+    res.status(201).json({ clarification });
+  }));
+
+  router.post('/contests/:id/clarifications/:clarificationId/answer', asyncRoute(async (req, res) => {
+    if (!contestAnnouncementsEnabled) return res.status(404).json({ error: 'Contest communications are disabled' });
+    if (!req.user || typeof req.user === 'string' || typeof req.user.id !== 'string') return res.status(401).json({ error: 'Unauthorized' });
+    const viewer = await requireContestOwner(req);
+    if (!viewer.userId) return res.status(401).json({ error: 'Unauthorized' });
+    const parsedInput = parseContestClarificationAnswer(req.body);
+    if (!parsedInput.success) return res.status(400).json({ error: 'Clarification answer is invalid' });
+
+    const updated = await prisma.contestClarification.updateMany({
+      where: { id: req.params.clarificationId, contestId: req.params.id, answeredAt: null },
+      data: { ...parsedInput.data, answeredById: viewer.userId, answeredAt: new Date() }
+    });
+    if (updated.count !== 1) return res.status(409).json({ error: 'Clarification is unavailable or already answered' });
+    const clarification = await prisma.contestClarification.findUnique({
+      where: { id: req.params.clarificationId },
+      select: {
+        id: true,
+        question: true,
+        answer: true,
+        createdAt: true,
+        answeredAt: true,
+        askedBy: { select: { name: true, username: true } },
+        answeredBy: { select: { name: true, username: true } }
+      }
+    });
+    res.json({ clarification });
   }));
   
   router.post('/contests/:id/participants/:participantId/approve', asyncRoute(async (req, res) => {
@@ -557,7 +893,7 @@ export function mountV2Routes(app: Express, io: Server) {
         data: { status: ContestStatus.ENDED } 
     });
     
-    await recomputeContestStandings(req.params.id);
+    await recomputeContestStandings(req.params.id, { forceRefresh: true });
     const rewards = await processContestRewards(req.params.id);
     const updatedContest = await loadContestForViewer(req.params.id);
     req.app.get('io')?.to(`contest:${req.params.id}`).emit('standings:update', { contestId: req.params.id });
@@ -751,11 +1087,51 @@ export function mountV2Routes(app: Express, io: Server) {
 
   router.post('/contests/:id/submissions', asyncRoute(async (req, res) => {
     const viewer = await resolvedViewerFromRequest(req);
+    const asyncSubmissionsEnabled = process.env.ASYNC_SUBMISSIONS_ENABLED === 'true';
+    if (asyncSubmissionsEnabled) {
+      if (!viewer.userId) return res.status(401).json({ error: 'Sign in before submitting.' });
+      const configuredLimit = Number(process.env.SUBMISSION_RATE_LIMIT_PER_MINUTE || 10);
+      const limit = Number.isInteger(configuredLimit) && configuredLimit > 0 ? configuredLimit : 10;
+      try {
+        await consumeSubmissionQuota(getSharedRedisConnection(), viewer.userId, limit);
+      } catch (error) {
+        if (error instanceof SubmissionRateLimitError) return res.status(429).json({ error: error.message });
+        console.error('[Submissions] Rate limiter unavailable:', error);
+        return res.status(503).json({ error: 'Submission protection is temporarily unavailable. Please retry.' });
+      }
+    }
+
     const submission = await createQueuedContestSubmission({
       contestId: req.params.id, contestProblemId: String(req.body.contestProblemId || req.body.problemId || ''),
       viewer: viewer, language: req.body.language, code: req.body.code
     });
-    res.status(201).json(submission);
+
+    if (!('id' in submission)) return res.status(201).json(submission);
+
+    if (asyncSubmissionsEnabled) {
+      try {
+        const job = await enqueueJudgeSubmission(submission.id);
+        return res.status(201).json({ ...submission, queued: true, jobId: job.id });
+      } catch (error) {
+        // Keep the existing synchronous /judge?wait=true fallback available to older and current clients.
+        console.error(`[Submissions] Queue unavailable for ${submission.id}; using synchronous fallback:`, error);
+      }
+    }
+
+    return res.status(201).json(submission);
+  }));
+
+  router.get('/submissions/:id/status', asyncRoute(async (req, res) => {
+    if (process.env.ASYNC_SUBMISSIONS_ENABLED !== 'true') return res.sendStatus(404);
+    const viewer = await resolvedViewerFromRequest(req);
+    const submission = await prisma.submission.findUnique({
+      where: { id: req.params.id },
+      include: { testResults: { orderBy: { index: 'asc' } } }
+    });
+
+    if (!submission) return res.status(404).json({ error: 'Submission not found' });
+    if (!viewer.userId || viewer.userId !== submission.userId) return res.status(403).json({ error: 'Forbidden' });
+    return res.json({ ok: true, submission, testResults: submission.testResults });
   }));
 
   router.post('/submissions/:id/judge', asyncRoute(async (req, res) => {
@@ -765,6 +1141,42 @@ export function mountV2Routes(app: Express, io: Server) {
       const job = await enqueueJudgeSubmission(req.params.id);
       res.status(202).json({ ok: true, queued: true, job });
       return;
+    }
+
+    const persistedSubmission = await prisma.submission.findUnique({
+      where: { id: req.params.id },
+      include: { testResults: { orderBy: { index: 'asc' } } }
+    });
+    if (persistedSubmission && isJudgeSubmissionTerminal(persistedSubmission.status)) {
+      return res.json({
+        ok: true,
+        submission: persistedSubmission,
+        standings: null,
+        testResults: persistedSubmission.testResults
+      });
+    }
+
+    const state = await getJudgeSubmissionJobState(req.params.id);
+    if (isJudgeSubmissionInFlight(state)) {
+      const deadline = Date.now() + 20000;
+      let submission = null;
+      while (Date.now() < deadline) {
+        submission = await prisma.submission.findUnique({
+          where: { id: req.params.id },
+          include: { testResults: { orderBy: { index: 'asc' } } }
+        });
+        if (!submission || submission.status === 'FINISHED' || submission.status === 'FAILED') break;
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
+      if (!submission) return res.status(404).json({ error: 'Submission not found' });
+      const isTerminal = submission.status === 'FINISHED' || submission.status === 'FAILED';
+      return res.status(isTerminal ? 200 : 202).json({
+        ok: true,
+        queued: !isTerminal,
+        submission,
+        standings: null,
+        testResults: submission.testResults
+      });
     }
 
     const result = await judgeQueuedSubmission(req.params.id);

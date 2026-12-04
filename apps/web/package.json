@@ -24,7 +24,6 @@
     "react-syntax-highlighter": "^16.1.1",
     "refractor": "^5.0.0",
     "socket.io-client": "^4.8.3",
-    "three": "^0.184.0",
     "y-monaco": "^0.1.6",
     "y-webrtc": "^10.3.0",
     "yjs": "^13.6.31"
@@ -35,7 +34,6 @@
     "@types/react": "^18.3.3",
     "@types/react-dom": "^18.3.0",
     "@types/react-syntax-highlighter": "^15.5.13",
-    "@types/three": "^0.184.1",
     "typescript": "^5.5.3"
   }
 }

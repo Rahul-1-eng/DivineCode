@@ -11,6 +11,9 @@ import { normalizeCodeForAST, calculateStructuralSimilarity } from '../utils/pla
 import { sendMail, emailHealth, adminEmail } from '../modules/email/emailService';
 import { clearBanCache } from '../modules/moderation/banGuard';
 import { getMonitorSnapshot } from '../modules/moderation/activityMonitor';
+import { createSimilarityReviewUpdate, parseSimilarityReviewStatus } from '../modules/moderation/similarityReview';
+import { calculateWinnowedSimilarity } from '../utils/winnowingSimilarity';
+import { SimilarityReviewStatus } from '@prisma/client';
 
 export const adminRouter = Router();
 
@@ -252,6 +255,92 @@ adminRouter.get('/contests/recent', async (req, res) => {
 });
 
 // 🚀 Execute Plagiarism Batch Scan
+adminRouter.get('/plagiarism/signals/:contestId', async (req, res) => {
+  if (process.env.SIMILARITY_REVIEW_ENABLED !== 'true') {
+    return res.status(404).json({ error: 'Similarity review is disabled.' });
+  }
+
+  const requestedStatus = req.query.status === undefined
+    ? SimilarityReviewStatus.PENDING
+    : parseSimilarityReviewStatus(req.query.status);
+  if (!requestedStatus) {
+    return res.status(400).json({ error: 'Invalid similarity review status.' });
+  }
+
+  try {
+    const signals = await prisma.submissionSimilaritySignal.findMany({
+      where: { contestId: req.params.contestId, reviewStatus: requestedStatus },
+      include: {
+        submissionA: {
+          select: {
+            id: true,
+            code: true,
+            user: { select: { username: true, email: true } },
+            contestProblem: { select: { titleSnapshot: true } }
+          }
+        },
+        submissionB: {
+          select: {
+            id: true,
+            code: true,
+            user: { select: { username: true, email: true } },
+            contestProblem: { select: { titleSnapshot: true } }
+          }
+        }
+      },
+      orderBy: [{ score: 'desc' }, { createdAt: 'desc' }],
+      take: 100
+    });
+
+    return res.json({
+      success: true,
+      pairs: signals.map((signal) => ({
+        signalId: signal.id,
+        reviewStatus: signal.reviewStatus,
+        reviewedAt: signal.reviewedAt,
+        problemTitle: signal.submissionA.contestProblem?.titleSnapshot ||
+          signal.submissionB.contestProblem?.titleSnapshot ||
+          'Unknown Problem',
+        userA: signal.submissionA.user.username || signal.submissionA.user.email,
+        userB: signal.submissionB.user.username || signal.submissionB.user.email,
+        similarity: signal.score,
+        codeA: signal.submissionA.code,
+        codeB: signal.submissionB.code
+      })),
+      storedSignalCount: await prisma.submissionSimilaritySignal.count({
+        where: { contestId: req.params.contestId }
+      })
+    });
+  } catch (error) {
+    console.error('[Similarity review] Failed to load saved signals:', error);
+    return res.status(500).json({ error: 'Failed to load saved review signals.' });
+  }
+});
+
+adminRouter.patch('/plagiarism/signals/:signalId', async (req, res) => {
+  if (process.env.SIMILARITY_REVIEW_ENABLED !== 'true') {
+    return res.status(404).json({ error: 'Similarity review is disabled.' });
+  }
+
+  const reviewStatus = parseSimilarityReviewStatus(req.body?.reviewStatus);
+  if (!reviewStatus) {
+    return res.status(400).json({ error: 'Invalid similarity review status.' });
+  }
+
+  try {
+    const viewer = await resolvedViewerFromRequest(req);
+    const updated = await prisma.submissionSimilaritySignal.update({
+      where: { id: req.params.signalId },
+      data: createSimilarityReviewUpdate(reviewStatus, viewer.userId),
+      select: { id: true, reviewStatus: true, reviewedAt: true }
+    });
+    return res.json({ success: true, signal: updated });
+  } catch (error) {
+    console.error('[Similarity review] Failed to update signal:', error);
+    return res.status(500).json({ error: 'Failed to update review status.' });
+  }
+});
+
 adminRouter.get('/plagiarism/scan/:contestId', async (req, res) => {
   try {
     const { contestId } = req.params;
@@ -275,6 +364,8 @@ adminRouter.get('/plagiarism/scan/:contestId', async (req, res) => {
     }
 
     const suspiciousPairs = [];
+    const similaritySignals = [];
+    const winnowingEnabled = process.env.SIMILARITY_REVIEW_ENABLED === 'true';
 
     for (const pid in grouped) {
       const subs = grouped[pid];
@@ -282,14 +373,29 @@ adminRouter.get('/plagiarism/scan/:contestId', async (req, res) => {
         for (let j = i + 1; j < subs.length; j++) {
           if (subs[i].user?.email === subs[j].user?.email) continue; 
 
-          const codeA = normalizeCodeForAST(subs[i].code);
-          const codeB = normalizeCodeForAST(subs[j].code);
-          
-          if (codeA.length < 20 || codeB.length < 20) continue; 
-
-          const similarity = calculateStructuralSimilarity(codeA, codeB);
+          const codeA = subs[i].code;
+          const codeB = subs[j].code;
+          let similarity: number;
+          if (winnowingEnabled) {
+            similarity = calculateWinnowedSimilarity(codeA, codeB);
+          } else {
+            const normalizedA = normalizeCodeForAST(codeA);
+            const normalizedB = normalizeCodeForAST(codeB);
+            if (normalizedA.length < 20 || normalizedB.length < 20) continue;
+            similarity = calculateStructuralSimilarity(normalizedA, normalizedB);
+          }
           
           if (similarity > 0.85) { 
+            if (winnowingEnabled) {
+              const [submissionAId, submissionBId] = [subs[i].id, subs[j].id].sort();
+              similaritySignals.push({
+                contestId,
+                submissionAId,
+                submissionBId,
+                score: Math.round(similarity * 100),
+                algorithm: 'winnowing-v1'
+              });
+            }
             suspiciousPairs.push({
               problemTitle: subs[i].contestProblem?.titleSnapshot || 'Unknown Problem',
               userA: subs[i].user?.username || subs[i].user?.email,
@@ -303,9 +409,19 @@ adminRouter.get('/plagiarism/scan/:contestId', async (req, res) => {
       }
     }
 
-    suspiciousPairs.sort((a, b) => b.similarity - a.similarity);
+    if (similaritySignals.length > 0) {
+      await prisma.submissionSimilaritySignal.createMany({
+        data: similaritySignals,
+        skipDuplicates: true
+      });
+    }
 
-    return res.json({ success: true, pairs: suspiciousPairs });
+    suspiciousPairs.sort((a, b) => b.similarity - a.similarity);
+    const storedSignalCount = winnowingEnabled
+      ? await prisma.submissionSimilaritySignal.count({ where: { contestId, algorithm: 'winnowing-v1' } })
+      : null;
+
+    return res.json({ success: true, pairs: suspiciousPairs, storedSignalCount });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }

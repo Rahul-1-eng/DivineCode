@@ -8,6 +8,7 @@ import { CSSProperties, useEffect, useState } from 'react';
 import { useRouter } from 'next/router';
 import { useSession } from 'next-auth/react';
 import toast, { Toaster } from 'react-hot-toast';
+import { openSubmissionSocket, waitForSubmissionStatus } from '../lib/api';
 
 export async function getServerSideProps() { return { props: {} }; }
 
@@ -102,18 +103,28 @@ export default function SubmitPage() {
       });
       const data = await res.json();
       if (res.ok) {
-         // Prevent infinite fetch
-         const controller = new AbortController();
-         const timeoutId = setTimeout(() => controller.abort(), 25000);
-
-         const judge = await fetch(`${API_V2_BASE_URL}/submissions/${data.id}/judge?wait=true`, { 
-            method: 'POST', 
-            headers: viewerHeaders(session),
-            signal: controller.signal
-         });
-         clearTimeout(timeoutId);
-
-         const jData = await judge.json();
+         let jData;
+         if (data.queued === true) {
+           const socket = await openSubmissionSocket(data.id);
+           try {
+             jData = await waitForSubmissionStatus(data.id, { socket });
+           } finally {
+             socket?.disconnect();
+           }
+         } else {
+           const controller = new AbortController();
+           const timeoutId = setTimeout(() => controller.abort(), 25000);
+           try {
+             const judge = await fetch(`${API_V2_BASE_URL}/submissions/${data.id}/judge?wait=true`, {
+               method: 'POST',
+               headers: viewerHeaders(session),
+               signal: controller.signal
+             });
+             jData = await judge.json();
+           } finally {
+             clearTimeout(timeoutId);
+           }
+         }
          
          const finalVerdict = jData.submission.verdict;
          setVerdict({ verdict: finalVerdict, message: jData.submission.judgeMessage, testResults: jData.testResults });

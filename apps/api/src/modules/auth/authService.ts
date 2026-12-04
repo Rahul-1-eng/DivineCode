@@ -6,6 +6,7 @@
 import bcrypt from 'bcryptjs';
 import crypto from 'crypto';
 import { prisma } from '../../prisma/client';
+import { getSigningSecret } from '../../config/signingSecret';
 import jwt from "jsonwebtoken";
 import { sendMail, mailPhoneOtp } from '../email/emailService';
 
@@ -60,7 +61,7 @@ export async function loginUser({ handle, password }: any) {
     throw new Error(`This account is blocked${existingUser.banReason ? `: ${existingUser.banReason}` : ''}. Restriction lifts on ${existingUser.bannedUntil.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST.`);
   }
 
-  const signingSecret = process.env.NEXTAUTH_SECRET || 'divinecode-local-dev-secret';
+  const signingSecret = getSigningSecret();
   const token = jwt.sign(
   {
     id: existingUser.id,

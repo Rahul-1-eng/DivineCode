@@ -25,6 +25,10 @@ import { upsertGoogleUser } from './storage';
 import { loginUser } from './modules/auth/authService';
 import { banGuard } from './modules/moderation/banGuard';
 import { activityMonitor } from './modules/moderation/activityMonitor';
+import { createHealthRouter } from './routes/healthRoutes';
+import { getJudgeQueue } from './queues/queues';
+import { canJoinSubmissionRoom } from './modules/judge/submissionRoomAccess';
+import { getSigningSecret } from './config/signingSecret';
 
 declare global {
   namespace Express {
@@ -35,6 +39,7 @@ declare global {
 }
 
 const app = express();
+getSigningSecret();
 
 // Render/Vercel sit behind a reverse proxy; without this express-rate-limit v7
 // rejects requests carrying X-Forwarded-For and every client shares one IP bucket.
@@ -89,7 +94,7 @@ app.use((req: Request, res: Response, next: NextFunction) => {
   if (authHeader && authHeader.startsWith('Bearer ')) {
     const token = authHeader.split(' ')[1];
     try {
-      const signingSecret = process.env.NEXTAUTH_SECRET || 'divinecode-local-dev-secret';
+      const signingSecret = getSigningSecret();
       const decoded = jwt.verify(token, signingSecret) as jwt.JwtPayload;
       req.user = decoded; 
       req.headers['x-user-email'] = decoded.email;
@@ -121,6 +126,20 @@ const io = new Server(server, {
 const pubClient = new Redis(process.env.REDIS_URL || 'redis://localhost:6379');
 const subClient = pubClient.duplicate();
 io.adapter(createAdapter(pubClient, subClient));
+
+app.use(createHealthRouter({
+  database: async () => { await prisma.$queryRaw`SELECT 1`; },
+  redis: async () => { await pubClient.ping(); },
+  queue: async () => {
+    const counts = await getJudgeQueue().getJobCounts('waiting', 'active', 'delayed', 'failed');
+    return {
+      waiting: counts.waiting || 0,
+      active: counts.active || 0,
+      delayed: counts.delayed || 0,
+      failed: counts.failed || 0
+    };
+  }
+}, process.env.HEALTH_ENDPOINT_ENABLED !== 'false'));
 
 app.set('io', io);
 
@@ -157,6 +176,49 @@ io.on('connection', (socket) => {
   // Broadcast code updates to all peers in the room except the sender
   socket.on('local-code-update', (data: { roomId: string; code: string }) => {
     socket.to(`workspace:${data.roomId}`).emit('remote-code-update', data.code);
+  });
+
+  socket.on('joinSubmission', async (submissionId: unknown) => {
+    if (process.env.SUBMISSION_SOCKET_EVENTS_ENABLED !== 'true') return;
+    if (typeof submissionId !== 'string' || submissionId.length < 1 || submissionId.length > 128) return;
+
+    const token = socket.handshake.auth?.token;
+    if (typeof token !== 'string' || !token) return;
+    let identity: jwt.JwtPayload;
+    try {
+      identity = jwt.verify(
+        token,
+        getSigningSecret()
+      ) as jwt.JwtPayload;
+    } catch {
+      return;
+    }
+
+    try {
+      const submission = await prisma.submission.findUnique({
+        where: { id: submissionId },
+        select: {
+          id: true,
+          userId: true,
+          status: true,
+          user: { select: { email: true } }
+        }
+      });
+      if (!submission || !canJoinSubmissionRoom({
+        id: typeof identity.id === 'string' ? identity.id : typeof identity.sub === 'string' ? identity.sub : undefined,
+        email: typeof identity.email === 'string' ? identity.email : undefined
+      }, {
+        userId: submission.userId,
+        email: submission.user?.email || null
+      })) return;
+
+      await socket.join(`submission:${submission.id}`);
+      if (submission.status === 'FINISHED' || submission.status === 'FAILED') {
+        socket.emit('submission:judged', submission);
+      }
+    } catch (error) {
+      console.error('[Submission socket] Could not join submission room:', error);
+    }
   });
 
   // DivineLive rooms

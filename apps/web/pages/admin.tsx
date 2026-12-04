@@ -31,7 +31,10 @@ export default function AdminDashboard() {
   const [scanContestId, setScanContestId] = useState('');
   const [scanning, setScanning] = useState(false);
   const [plagiarismPairs, setPlagiarismPairs] = useState<any[] | null>(null);
+  const [storedSignalCount, setStoredSignalCount] = useState<number | null>(null);
   const [selectedPair, setSelectedPair] = useState<any>(null);
+  const [similarityReviewError, setSimilarityReviewError] = useState('');
+  const [similarityReviewFilter, setSimilarityReviewFilter] = useState<'PENDING' | 'REVIEWED' | 'DISMISSED'>('PENDING');
 
   // Live Monitoring + Moderation State — the Monitoring tab is the single
   // place where the admin watches what every user is doing and blocks them.
@@ -193,15 +196,48 @@ const handleApproveQuestion = async (questionId: string) => {
     if (!scanContestId) return;
     setScanning(true);
     setPlagiarismPairs(null);
+    setSimilarityReviewError('');
     try {
       const res = await fetchApi(`/api/v2/admin/plagiarism/scan/${scanContestId}`);
       if (res.success) {
         setPlagiarismPairs(res.pairs);
+        setStoredSignalCount(typeof res.storedSignalCount === 'number' ? res.storedSignalCount : null);
+        if (typeof res.storedSignalCount === 'number') {
+          const saved = await fetchApi(
+            `/api/v2/admin/plagiarism/signals/${scanContestId}?status=${similarityReviewFilter}`
+          );
+          if (saved.success) setPlagiarismPairs(saved.pairs);
+        }
       }
     } catch (err) {
-      console.error("Scan failed", err);
+      setSimilarityReviewError(err instanceof Error ? err.message : 'Similarity scan failed.');
     } finally {
       setScanning(false);
+    }
+  };
+  const loadSavedSignals = async () => {
+    if (!scanContestId) return;
+    setSimilarityReviewError('');
+    try {
+      const saved = await fetchApi(`/api/v2/admin/plagiarism/signals/${scanContestId}`);
+      setPlagiarismPairs(saved.pairs);
+      setStoredSignalCount(saved.storedSignalCount);
+    } catch (err) {
+      setSimilarityReviewError(err instanceof Error ? err.message : 'Could not load saved review signals.');
+    }
+  };
+  const updateSimilarityReview = async (signalId: string, reviewStatus: 'PENDING' | 'REVIEWED' | 'DISMISSED') => {
+    setSimilarityReviewError('');
+    try {
+      await fetchApi(`/api/v2/admin/plagiarism/signals/${signalId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ reviewStatus })
+      });
+      setPlagiarismPairs((pairs) => pairs?.map((pair) =>
+        pair.signalId === signalId ? { ...pair, reviewStatus } : pair
+      ) || null);
+    } catch (err) {
+      setSimilarityReviewError(err instanceof Error ? err.message : 'Could not save the review decision.');
     }
   };
 
@@ -372,36 +408,68 @@ const handleApproveQuestion = async (questionId: string) => {
                     ))}
                   </select>
                 </div>
-                <button 
-                  onClick={runPlagiarismScan} 
-                  disabled={scanning || !scanContestId}
-                  style={{ alignSelf: 'flex-end', background: 'linear-gradient(135deg, #f87171, #ef4444)', color: '#fff', border: 'none', padding: '14px 30px', borderRadius: 8, fontWeight: 'bold', cursor: 'pointer', fontSize: 15, whiteSpace: 'nowrap' }}
-                >
-                  {scanning ? '⚙️ Analyzing AST Trees...' : '🔍 Execute Deep Scan'}
-                </button>
+                <div style={{ display: 'flex', gap: 8, alignSelf: 'flex-end', flexWrap: 'wrap' }}>
+                  <button
+                    onClick={runPlagiarismScan}
+                    disabled={scanning || !scanContestId}
+                    style={{ background: 'linear-gradient(135deg, #f87171, #ef4444)', color: '#fff', border: 'none', padding: '14px 22px', borderRadius: 8, fontWeight: 'bold', cursor: 'pointer', fontSize: 15, whiteSpace: 'nowrap' }}
+                  >
+                    {scanning ? '⚙️ Comparing submission patterns…' : '🔍 Scan for review signals'}
+                  </button>
+                  <button
+                    onClick={loadSavedSignals}
+                    disabled={scanning || !scanContestId}
+                    style={{ background: '#1e293b', color: '#cbd5e1', border: '1px solid #334155', padding: '14px 18px', borderRadius: 8, fontWeight: 'bold', cursor: 'pointer', fontSize: 14, whiteSpace: 'nowrap' }}
+                  >
+                    Load {similarityReviewFilter.toLowerCase()} signals
+                  </button>
+                </div>
               </div>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#94a3b8', fontSize: 13, margin: '-16px 0 20px' }}>
+                Review filter
+                <select
+                  value={similarityReviewFilter}
+                  onChange={(event) => setSimilarityReviewFilter(event.target.value as 'PENDING' | 'REVIEWED' | 'DISMISSED')}
+                  style={{ background: '#1e293b', color: '#e2e8f0', border: '1px solid #334155', borderRadius: 6, padding: '6px 8px' }}
+                >
+                  <option value="PENDING">Pending</option>
+                  <option value="REVIEWED">Reviewed</option>
+                  <option value="DISMISSED">Dismissed</option>
+                </select>
+              </label>
+              {similarityReviewError && <p role="alert" style={{ color: '#fca5a5', margin: '-16px 0 20px' }}>{similarityReviewError}</p>}
+              <p style={{ color: '#94a3b8', fontSize: 13, lineHeight: 1.6, margin: '-14px 0 24px' }}>
+                Similarity is a heuristic review signal, not proof of copying. Shared templates and common algorithms can produce false positives; inspect the code and context before taking any action. This scan reports pairs above an 85% threshold and does not automatically penalize participants.
+              </p>
+              {storedSignalCount !== null && (
+                <p style={{ color: '#94a3b8', fontSize: 12, margin: '-16px 0 18px' }} role="status">
+                  {storedSignalCount} candidate score{storedSignalCount === 1 ? '' : 's'} stored for this contest.
+                </p>
+              )}
 
               {plagiarismPairs !== null && (
                 <div style={{ background: 'rgba(2, 6, 23, 0.5)', borderRadius: 12, border: '1px solid #1e293b', overflow: 'hidden' }}>
                   <table style={{ width: '100%', textAlign: 'left', borderCollapse: 'collapse' }}>
                     <thead>
                       <tr style={{ color: '#64748b', fontSize: 12, textTransform: 'uppercase', background: 'rgba(2, 6, 23, 0.8)' }}>
-                        <th style={{ padding: '16px 24px' }}>Match %</th>
+                        <th style={{ padding: '16px 24px' }}>Similarity signal</th>
                         <th style={{ padding: '16px 24px' }}>Problem Title</th>
                         <th style={{ padding: '16px 24px' }}>Coder 1</th>
                         <th style={{ padding: '16px 24px' }}>Coder 2</th>
+                        <th style={{ padding: '16px 24px' }}>Review status</th>
                         <th style={{ padding: '16px 24px', textAlign: 'right' }}>Actions</th>
                       </tr>
                     </thead>
                     <tbody>
                       {plagiarismPairs.length === 0 ? (
-                        <tr><td colSpan={5} style={{ padding: 40, textAlign: 'center', color: '#4ade80', fontWeight: 'bold' }}>Scan Complete. Zero structural similarities detected. Arena is clean. ✅</td></tr>
+                        <tr><td colSpan={6} style={{ padding: 40, textAlign: 'center', color: '#94a3b8' }}>No saved signals match this filter. An empty scan is not proof that submissions are independent.</td></tr>
                       ) : plagiarismPairs.map((pair, i) => (
                         <tr key={i} style={{ borderTop: '1px solid #1e293b', background: i % 2 === 0 ? 'transparent' : 'rgba(255,255,255,0.01)' }}>
                           <td style={{ padding: '16px 24px', color: '#f87171', fontWeight: 'bold', fontSize: 16 }}>{pair.similarity}%</td>
                           <td style={{ padding: '16px 24px', color: '#eef2ff' }}>{pair.problemTitle}</td>
                           <td style={{ padding: '16px 24px', color: '#38bdf8' }}>@{pair.userA}</td>
                           <td style={{ padding: '16px 24px', color: '#38bdf8' }}>@{pair.userB}</td>
+                          <td style={{ padding: '16px 24px', color: pair.reviewStatus === 'DISMISSED' ? '#94a3b8' : '#fbbf24' }}>{pair.reviewStatus || 'Not stored'}</td>
                           <td style={{ padding: '16px 24px', textAlign: 'right' }}>
                             <button 
                               onClick={() => setSelectedPair(pair)}
@@ -409,6 +477,21 @@ const handleApproveQuestion = async (questionId: string) => {
                             >
                               Inspect Code
                             </button>
+                            {pair.signalId && pair.reviewStatus === 'PENDING' && (
+                              <div style={{ display: 'flex', gap: 6, justifyContent: 'flex-end', marginTop: 8 }}>
+                                <button onClick={() => updateSimilarityReview(pair.signalId, 'REVIEWED')} style={{ background: '#14532d', color: '#dcfce7', border: '1px solid #166534', padding: '5px 8px', borderRadius: 5, cursor: 'pointer' }}>
+                                  Reviewed
+                                </button>
+                                <button onClick={() => updateSimilarityReview(pair.signalId, 'DISMISSED')} style={{ background: '#334155', color: '#cbd5e1', border: '1px solid #475569', padding: '5px 8px', borderRadius: 5, cursor: 'pointer' }}>
+                                  Dismiss signal
+                                </button>
+                              </div>
+                            )}
+                            {pair.signalId && pair.reviewStatus !== 'PENDING' && (
+                              <button onClick={() => updateSimilarityReview(pair.signalId, 'PENDING')} style={{ background: '#1e293b', color: '#cbd5e1', border: '1px solid #475569', padding: '5px 8px', borderRadius: 5, cursor: 'pointer', marginTop: 8 }}>
+                                Reopen
+                              </button>
+                            )}
                           </td>
                         </tr>
                       ))}

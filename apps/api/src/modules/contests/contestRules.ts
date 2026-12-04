@@ -225,7 +225,10 @@ export function sanitizeContestForViewer(contest: any, viewer: ViewerContext, no
     role: p.role || 'PARTICIPANT',
     isOfficial: Boolean(p.isOfficial),
     ratingBefore: p.ratingBefore || null,
-    ratingAfter: contestHasEnded(contest, now) || canManage ? p.ratingAfter : null
+    ratingAfter: contestHasEnded(contest, now) || canManage ? p.ratingAfter : null,
+    contestGlickoRatingBefore: p.contestGlickoRatingBefore ?? null,
+    contestGlickoRatingAfter: contestHasEnded(contest, now) || canManage ? p.contestGlickoRatingAfter ?? null : null,
+    contestGlickoDeviationAfter: contestHasEnded(contest, now) || canManage ? p.contestGlickoDeviationAfter ?? null : null
   }));
 
   return {
@@ -238,6 +241,7 @@ export function sanitizeContestForViewer(contest: any, viewer: ViewerContext, no
     startTime: contest.startTime,
     endTime: contestEndTime(contest),
     freezeTime: contest.freezeTime,
+    scoreboardFrozen: canManage && contest.scoreboardFreezeOverride === true,
     durationMinutes: contest.durationMinutes || 120,
     isRated: Boolean(contest.isRated),
     allowLateJoin: Boolean(contest.allowLateJoin),

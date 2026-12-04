@@ -13,7 +13,7 @@
 
 ### Real-Time Algorithmic Training, AI Interviews & a Live Recruiter Marketplace
 
-> A production-grade, full-stack platform that takes a developer from daily DSA practice to rated contests, AI-driven mock interviews, and finally a **paid 1:1 live video interview with a real human recruiter** — all in one place.
+> A full-stack platform that takes a developer from daily DSA practice to rated contests, AI-driven mock interviews, and finally a **paid 1:1 live video interview with a real human recruiter** — all in one place.
 
 ---
 
@@ -68,19 +68,21 @@ Go live camera-on from the Community Hub to discuss contest problems. Anyone onl
 - **Collaborative coding rooms** built on Monaco Editor with live code synchronization across users — kept consistent across server instances via Redis Pub/Sub
 - **Codeforces integration** through a backend proxy layer (CORS-free, normalized responses, custom mashup contests)
 
-### 🛡️ AST-Inspired Plagiarism Detection
+### 🛡️ Code Similarity Review Signals
 
-Heavy analysis is offloaded to BullMQ workers:
+Accepted submissions can be compared in a BullMQ worker, and an admin can run a contest-scoped comparison:
 
 ```text
-Submission → Queue → Worker → Normalization → N-Gram Jaccard Similarity → Verdict
+Submission → Queue → Worker → Identifier-normalized token 3-gram Jaccard similarity → Candidate signal
 ```
 
-Code is normalized (comments stripped, strings/numbers canonicalized, whitespace erased) before structural comparison — so renamed variables, reformatting, and light edits don't evade detection.
+This is not AST analysis and does not establish copying, intent, or misconduct. The heuristic strips comments, canonicalizes strings and numbers, removes whitespace, tokenizes code, normalizes identifiers, and compares token 3-gram sets. It can miss substantial rewrites and can overstate similarity for shared templates, required syntax, short solutions, or independently written standard algorithms. The current batch scanner uses an 85% threshold to surface candidate pairs; the score is a triage signal for an administrator to inspect, not a verdict. The signal does not automatically punish, disqualify, or change ratings.
+
+When `SIMILARITY_REVIEW_ENABLED=true`, the admin scanner uses token normalization plus a winnowing fingerprint comparison and persists candidate pair scores for review. Admins can mark a signal reviewed, dismiss it, or return it to pending; these states do not apply penalties. The previous heuristic remains available when the flag is off. The implementation does not collect tab-switch, paste, or timing signals and has no AST parser or full language grammar. No similarity score should be presented as proof. Any consequential decision requires independent human review and additional evidence.
 
 ### ⚡ In-Browser Judge
 
-Multi-language code execution (C++, C, Python, Java, JavaScript) with public/hidden test cases, verdicts, and AI-generated hints and complexity analysis. Submissions flow through a BullMQ queue so the API event loop never blocks. Bonus: one-click export of public test cases to the **CPH VS Code extension**.
+Multi-language code execution (C++, C, Python, Java, JavaScript) with public/hidden test cases, verdicts, and AI-generated hints and complexity analysis. An opt-in BullMQ submission path (`ASYNC_SUBMISSIONS_ENABLED=true`) keeps judge execution off the request path; the existing synchronous path remains the default fallback. The execution provider is Wandbox, not an isolated in-house sandbox. Bonus: one-click export of public test cases to the **CPH VS Code extension**.
 
 ### 📬 Email Pipeline & Notifications
 
@@ -93,6 +95,8 @@ Installable progressive web app with a service worker (next-pwa).
 ---
 
 ## 🏗️ System Architecture
+
+See [`docs/architecture.md`](docs/architecture.md) for verified request flows, worker topology, current feature-flag defaults, scaling limits, and an interview-ready code tour. It distinguishes implemented behavior from planned work.
 
 ```mermaid
 graph TD
@@ -126,9 +130,9 @@ The Socket.IO layer uses the **Redis adapter**, so rooms and events stay consist
 
 | Category | Technologies |
 |-----------|-------------|
-| Frontend | Next.js 14, React 18, TypeScript, Monaco Editor, Framer Motion, Three.js |
+| Frontend | Next.js 14, React 18, TypeScript, Monaco Editor, Framer Motion |
 | Backend | Node.js, Express, TypeScript |
-| Realtime | Socket.IO + Redis adapter, Yjs / y-webrtc |
+| Realtime | Socket.IO + Redis adapter; Yjs / y-webrtc for collaborative contest coding |
 | Database | PostgreSQL + Prisma ORM |
 | Queues | BullMQ on Redis |
 | Auth | NextAuth (Google OAuth) bridged to a JWT-secured API |
@@ -143,9 +147,9 @@ The Socket.IO layer uses the **Redis adapter**, so rooms and events stay consist
 
 ## 🔥 Engineering Highlights
 
-- **Distributed WebSocket infrastructure** — Redis-backed Socket.IO keeps duels, live rooms, collaborative editors, and notifications synchronized across horizontally scaled API nodes.
-- **Event-loop protection** — judging, plagiarism analysis, rewards, and contest finalization all run in BullMQ workers, never in request handlers.
-- **Resilient AI routing** — every AI feature transparently fails over between Claude and Gemini on rate limits or outages, with caching to control cost.
+- **Distributed WebSocket infrastructure** — Redis-backed Socket.IO keeps duels, live rooms, and notifications synchronized across horizontally scaled API nodes; the team contest editor uses Yjs / WebRTC collaboration.
+- **Background processing** — when the configured worker service is running, BullMQ handles judging, plagiarism analysis, rewards, and contest finalization. The legacy synchronous judge route remains available as a fallback.
+- **Resilient AI routing** — the recruiter interview engine can fall back between configured Claude and Gemini providers; other AI features may use a single configured provider. Interview turn and report payloads are runtime-validated before persistence.
 - **Payment integrity** — Razorpay signatures are verified server-side with HMAC before any booking confirms; the manual-UPI path has a human-in-the-loop UTR verification flow for regions/users without gateway access.
 - **Security posture** — per-route rate limiting on AI endpoints, role-based admin moderation, JWT verification middleware, and an env-driven CORS allowlist behind a trusted reverse proxy.
 
@@ -157,7 +161,7 @@ Reviewing for an internship or SWE role? A five-minute tour:
 
 1. Open the [live app](https://divine-code-web.vercel.app/) and sign in with Google.
 2. Solve a practice problem — run code in-browser and ask the AI for a hint.
-3. Launch the **AI Recruiter** (`/recruiter`) — every account gets 3 free interview sessions.
+3. Launch the **AI Recruiter** (`/recruiter`) — review the current coin requirement and any available discounts in the entitlement panel before starting.
 4. Browse the **human recruiter marketplace** (`/recruiter/book`) to see the booking + payment flow.
 5. Visit the **Community Hub** and peek into a DivineLive room.
 6. Start a **duel** or join a collaborative coding room in a second tab to watch the real-time sync.

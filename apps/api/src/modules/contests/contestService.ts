@@ -10,6 +10,8 @@ import { recomputeContestStandings } from '../standings/standingService';
 import { scrapeProblemFromUrl } from '../external-sync/problemScraper';
 import { generateToughTestCases } from '../ai/aiService';
 import { processContestRewards } from '../ratings/ratingService';
+import { getSharedRedisConnection } from '../../queues/redis';
+import { orderContestStandingsFromSortedSet } from '../standings/contestStandingsSortedSet';
 
 export type MemberInput = { 
   username?: string; 
@@ -211,7 +213,7 @@ async function createContestProblemRow(tx: Prisma.TransactionClient, input: { co
 
 export async function loadContestForViewer(contestId: string) {
   try {
-    return await prisma.contest.findUnique({
+    const contest = await prisma.contest.findUnique({
       where: { id: contestId },
       include: {
         createdBy: true,
@@ -221,6 +223,18 @@ export async function loadContestForViewer(contestId: string) {
         teams: { include: { participants: true } }
       }
     });
+    if (contest && process.env.CONTEST_STANDINGS_SORTED_SET_ENABLED === 'true') {
+      try {
+        contest.standings = await orderContestStandingsFromSortedSet(
+          getSharedRedisConnection(),
+          contestId,
+          contest.standings
+        );
+      } catch (error) {
+        console.warn('[Contest standings] Sorted-set read failed; using database order:', error);
+      }
+    }
+    return contest;
   } catch (error) { throw error; }
 }
 
@@ -442,6 +456,61 @@ export async function updateContestSettingsV2(contestId: string, input: { title?
     await tx.auditLog.create({ data: { actorId: await resolveAuditActorId(tx, actorId), contestId, action: 'CONTEST_SETTINGS_UPDATE', entityType: 'Contest', entityId: contestId, before: contest as any, after: updated as any } });
   });
   return loadContestForViewer(contestId);
+}
+
+export async function setContestScoreboardFreeze(contestId: string, freeze: boolean, actorId?: string) {
+  const contest = await prisma.contest.findUnique({ where: { id: contestId } });
+  if (!contest) throw new Error('Contest not found');
+  if (contest.status !== ContestStatus.RUNNING || contest.endTime <= new Date()) {
+    throw new Error('Scoreboard controls are only available while the contest is running.');
+  }
+  if (freeze && contest.scoreboardFreezeOverride === true) {
+    throw new Error('The scoreboard is already manually frozen.');
+  }
+  if (!freeze && contest.scoreboardFreezeOverride !== true) {
+    throw new Error('The scoreboard is not manually frozen.');
+  }
+
+  const changedAt = new Date();
+  await prisma.$transaction(async (tx) => {
+    const updated = await tx.contest.updateMany({
+      where: {
+        id: contestId,
+        status: ContestStatus.RUNNING,
+        updatedAt: contest.updatedAt,
+        scoreboardFreezeOverride: contest.scoreboardFreezeOverride,
+        scoreboardFrozenAt: contest.scoreboardFrozenAt
+      },
+      data: {
+        scoreboardFreezeOverride: freeze,
+        scoreboardFrozenAt: freeze ? changedAt : null
+      }
+    });
+    if (updated.count !== 1) {
+      throw new Error('Contest settings changed concurrently; refresh and try again.');
+    }
+
+    await tx.auditLog.create({
+      data: {
+        actorId: await resolveAuditActorId(tx, actorId),
+        contestId,
+        action: freeze ? 'CONTEST_SCOREBOARD_FREEZE' : 'CONTEST_SCOREBOARD_UNFREEZE',
+        entityType: 'Contest',
+        entityId: contestId,
+        before: {
+          scoreboardFreezeOverride: contest.scoreboardFreezeOverride,
+          scoreboardFrozenAt: contest.scoreboardFrozenAt
+        },
+        after: {
+          scoreboardFreezeOverride: freeze,
+          scoreboardFrozenAt: freeze ? changedAt : null
+        }
+      }
+    });
+  });
+
+  await recomputeContestStandings(contestId, { forceRefresh: true });
+  return { scoreboardFrozen: freeze };
 }
 
 export async function reorderContestProblemV2(contestId: string, contestProblemId: string, direction: 'UP' | 'DOWN', actorId?: string) {
@@ -905,7 +974,7 @@ export async function endContestV2(contestId: string, actorId?: string) {
   });
 
   // 2. Finalize the mathematical standings calculations safely, resolving deadlocks
-  await recomputeContestStandings(contestId);
+  await recomputeContestStandings(contestId, { forceRefresh: true });
 
   // 3. Process and persist Rating Updates and Coins securely via the dedicated Rating engine module
   await processContestRewards(contestId);

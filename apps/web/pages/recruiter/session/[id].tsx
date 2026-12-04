@@ -7,15 +7,28 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/router';
+import dynamic from 'next/dynamic';
 import { motion, AnimatePresence } from 'framer-motion';
 import toast, { Toaster } from 'react-hot-toast';
 import { fetchApi } from '../../../lib/api';
 import { speakText, stopSpeaking, primeVoices } from '../../../lib/voice';
-// Note: Adjust this import based on your specific Monaco/Code editor wrapper location
-import Editor from '@monaco-editor/react';
+
+const Editor = dynamic(() => import('@monaco-editor/react'), {
+  ssr: false,
+  loading: () => <div style={{ padding: 20, color: 'var(--text-muted)' }}>Loading interview editor...</div>
+});
 
 // Backend treats this exact placeholder as "no code written yet" — keep them in sync.
 const CODE_PLACEHOLDER = '// Initialize solution architecture here...\n';
+const interviewTurnIdempotencyEnabled = process.env.NEXT_PUBLIC_AI_INTERVIEW_TURN_IDEMPOTENCY_ENABLED === 'true';
+
+function createInterviewTurnRequestId() {
+  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, character => {
+    const random = Math.floor(Math.random() * 16);
+    return (character === 'x' ? random : (random & 0x3) | 0x8).toString(16);
+  });
+}
 
 interface TranscriptEntry {
   role: 'interviewer' | 'candidate' | 'system';
@@ -182,6 +195,7 @@ export default function LiveInterviewSandbox() {
   const sessionRef = useRef<any>(null);
   const codeRef = useRef(code);
   const transmitRef = useRef<(text: string, isRetry?: boolean) => void>(() => {});
+  const pendingRequestIdRef = useRef<string | null>(null);
   useEffect(() => { sessionRef.current = session; }, [session]);
   useEffect(() => { codeRef.current = code; }, [code]);
 
@@ -198,6 +212,7 @@ export default function LiveInterviewSandbox() {
       setSession(s);
       setViewer({ admin: !!res.viewerIsAdmin, recruiter: !!res.viewerIsRecruiter, owner: res.viewerIsOwner !== false });
       setPendingAnswer(null);
+      pendingRequestIdRef.current = null;
       if (s.status === 'PASSED' || s.status === 'FAILED') setVerdict(s.status);
 
       // Hydrate the transcript from the active round's persisted turns
@@ -279,6 +294,7 @@ export default function LiveInterviewSandbox() {
   // Advance the state machine: close the given round, open the next one.
   // Shared by the natural conclude path and the admin force-advance permit.
   const applyNextRound = (closedRoundId: string, passed: boolean | null, next: any) => {
+    pendingRequestIdRef.current = null;
     setSession((prev: any) => ({
       ...prev,
       currentRound: next.order,
@@ -351,6 +367,9 @@ export default function LiveInterviewSandbox() {
 
     const activeRound = activeRoundOf(s);
     if (!activeRound || s.status !== 'IN_PROGRESS') return;
+    if (interviewTurnIdempotencyEnabled && !isRetry) {
+      pendingRequestIdRef.current = createInterviewTurnRequestId();
+    }
 
     // Append to local log immediately for latency masking (retries are already logged)
     if (!isRetry) setTranscript(prev => [...prev, { role: 'candidate', text }]);
@@ -369,10 +388,18 @@ export default function LiveInterviewSandbox() {
     try {
       const res = await fetchApi(`/api/v2/recruiter/sessions/${s.id}/rounds/${activeRound.id}/turn`, {
         method: 'POST',
-        body: JSON.stringify({ userResponse: text, codeSnapshot: codeRef.current, executionResult })
+        body: JSON.stringify({
+          userResponse: text,
+          codeSnapshot: codeRef.current,
+          executionResult,
+          ...(interviewTurnIdempotencyEnabled && pendingRequestIdRef.current
+            ? { requestId: pendingRequestIdRef.current }
+            : {})
+        })
       });
 
       setIsThinking(false);
+      pendingRequestIdRef.current = null;
       setTranscript(prev => [...prev, { role: 'interviewer', text: res.reply }]);
       synthesizeNeuralVoice(res.reply);
 
@@ -389,12 +416,14 @@ export default function LiveInterviewSandbox() {
       setIsThinking(false);
 
       if (err?.status === 409) {
+        pendingRequestIdRef.current = null;
         // Round/session state moved on under us — resync from the server
         toast.error('The interview state changed. Resyncing…');
         loadSession();
         return;
       }
       if (err?.status === 400) {
+        pendingRequestIdRef.current = null;
         toast.error(err.message || 'Your answer could not be processed.');
         return;
       }

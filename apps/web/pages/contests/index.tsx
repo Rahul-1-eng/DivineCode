@@ -4,12 +4,13 @@
  * @description Page-level experience and view logic.
  */
 
-import { CSSProperties, useEffect, useState } from 'react';
+import { CSSProperties, useCallback, useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
-import { useRouter } from 'next/router';
 import { motion } from 'framer-motion';
-import { fetchApi } from '../../lib/api';
-import ContextLoader from '../../components/ContextLoader';
+import { fetchApi, fetchApiWithRetry, guestDemosEnabled, phase0RecoveryEnabled } from '../../lib/api';
+import ContextLoader, { ServerWakingBanner } from '../../components/ContextLoader';
+
+const contestHistoryEnabled = process.env.NEXT_PUBLIC_CONTEST_HISTORY_ENABLED === 'true';
 
 function getDynamicStatus(contest: any) {
   const start = new Date(contest.startTime).getTime();
@@ -22,24 +23,47 @@ function getDynamicStatus(contest: any) {
 
 export default function ContestsList() {
   const { data: session, status } = useSession();
-  const router = useRouter();
   const [contests, setContests] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const [serverWaking, setServerWaking] = useState(false);
   const [, setClockTick] = useState(0);
+
+  const loadContests = useCallback(async () => {
+    setLoading(true);
+    setLoadError('');
+    setServerWaking(false);
+    try {
+      const request = phase0RecoveryEnabled() ? fetchApiWithRetry : fetchApi;
+      const data = await request('/api/v2/contests', { requireAuth: !!session });
+      if (Array.isArray(data)) {
+        setContests(data);
+      } else {
+        setLoadError('The contest service returned an unexpected response. Retry, or explore the read-only sample contest.');
+      }
+    } catch (err) {
+      console.error('Failed to load contests:', err);
+      setLoadError('The contest service is unavailable right now. Retry, or explore the read-only sample contest.');
+    } finally {
+      setLoading(false);
+      setServerWaking(false);
+    }
+  }, [session]);
 
   useEffect(() => {
     if (status === 'loading') return;
 
-    fetchApi('/api/v2/contests', { requireAuth: !!session })
-      .then(data => {
-        if (Array.isArray(data)) setContests(data);
-        setLoading(false);
-      })
-      .catch((err) => {
-        console.error("Failed to load contests:", err);
-        setLoading(false);
-      });
-  }, [session, status]);
+    let active = true;
+    const wakingTimer = window.setTimeout(() => {
+      if (active) setServerWaking(true);
+    }, 3000);
+    loadContests().finally(() => window.clearTimeout(wakingTimer));
+    return () => {
+      active = false;
+      window.clearTimeout(wakingTimer);
+    };
+  }, [loadContests, status, loadAttempt]);
 
   // Re-evaluate Live/Scheduled/Ended badges every 30s so a contest flips to
   // "Live" the moment its start time passes — no refresh needed.
@@ -53,10 +77,11 @@ export default function ContestsList() {
   const ended = contests.filter(c => getDynamicStatus(c) === 'ENDED');
 
   const ContestCard = ({ contest }: { contest: any }) => (
-    <motion.div 
+    <motion.a
+      href={`/contests/${encodeURIComponent(contest.id)}`}
+      aria-label={`Open contest: ${contest.title}`}
       whileHover={{ scale: 1.02, borderColor: 'var(--accent-primary)' }}
-      onClick={() => router.push(`/contests/${contest.id}`)}
-      style={cardStyle}
+      style={{ ...cardStyle, display: 'block', textDecoration: 'none' }}
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
         <h3 style={{ margin: 0, color: 'var(--text-main)', fontSize: 20 }}>{contest.title}</h3>
@@ -72,7 +97,7 @@ export default function ContestsList() {
         <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>👥 {contest.membersCount || 0} Players</span>
         <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>📝 {contest.problemsCount || 0} Problems</span>
       </div>
-    </motion.div>
+    </motion.a>
   );
 
   return (
@@ -83,6 +108,7 @@ export default function ContestsList() {
           DivineCode Arena
         </a>
         <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+          {contestHistoryEnabled && session && <a href="/contests/history" style={primaryBtn}>My history</a>}
           <a href="/contests/create" style={primaryBtn}>+ Create Mashup</a>
           <div style={{ background: 'var(--bg-panel-solid)', padding: '8px 16px', borderRadius: 20, color: 'var(--text-main)', border: '1px solid var(--border-color)', fontSize: 14, fontWeight: 'bold' }}>
             {session?.user?.name || 'Guest'}
@@ -94,10 +120,18 @@ export default function ContestsList() {
         <div style={{ padding: 'clamp(20px, 4vw, 40px) 0', borderBottom: '1px solid var(--border-color)', marginBottom: 40 }}>
           <h1 style={{ fontSize: 'clamp(32px, 6vw, 48px)', margin: '0 0 16px 0', color: 'var(--text-main)' }}>Verified Arena</h1>
           <p style={{ color: 'var(--text-muted)', fontSize: 'clamp(14px, 2.5vw, 18px)', maxWidth: 600, lineHeight: 1.6 }}>
-            Compete in Codeforces-style synchronized mashups with live standings, AI moderation, and anti-cheat verification.
+            Compete in synchronized coding contests with live standings and reviewable similarity signals.
           </p>
         </div>
 
+        {phase0RecoveryEnabled() && <ServerWakingBanner visible={loading && serverWaking} onRetry={() => setLoadAttempt(attempt => attempt + 1)} />}
+        {loadError && phase0RecoveryEnabled() && (
+          <div role="alert" style={{ marginBottom: 20, padding: 18, borderRadius: 14, border: '1px solid rgba(248, 113, 113, 0.4)', background: 'rgba(248, 113, 113, 0.08)', color: 'var(--text-main)' }}>
+            <p style={{ margin: '0 0 12px', color: 'var(--text-muted)' }}>{loadError}</p>
+            <button type="button" onClick={() => setLoadAttempt(attempt => attempt + 1)} style={{ ...primaryBtn, border: 0, cursor: 'pointer' }}>Retry contests</button>
+            {guestDemosEnabled() && <a href="/contests/demo" style={{ ...primaryBtn, marginLeft: 10 }}>View sample contest</a>}
+          </div>
+        )}
         {loading ? (
           <ContextLoader context="contest" />
         ) : (
@@ -135,6 +169,7 @@ export default function ContestsList() {
                 <h3 style={{ color: 'var(--text-main)', fontSize: 24, margin: '0 0 10px 0' }}>No Contests Found</h3>
                 <p style={{ color: 'var(--text-muted)', marginBottom: 20 }}>There are currently no active or scheduled mashups in the arena.</p>
                 <a href="/contests/create" style={primaryBtn}>Create the first one</a>
+                {guestDemosEnabled() && <a href="/contests/demo" style={{ ...primaryBtn, marginLeft: 10 }}>Try the sample contest</a>}
               </div>
             )}
 

@@ -9,13 +9,40 @@ import { prisma } from '../prisma/client';
 // Import the secure JWT verifier
 import { resolvedViewerFromRequest } from '../modules/contests/contestRules';
 import { broadcastCommunityUpload } from '../modules/email/emailService';
+import { getSharedRedisConnection } from '../queues/redis';
+import {
+  invalidateCommunityProblemCache,
+  readCommunityProblemCache,
+  writeCommunityProblemCache
+} from '../modules/problems/communityProblemCache';
 
 export const communityRouter = Router();
+
+async function invalidateCommunityProblemsIfEnabled() {
+  if (process.env.PROBLEM_LIST_CACHE_ENABLED !== 'true') return;
+  try {
+    await invalidateCommunityProblemCache(getSharedRedisConnection());
+  } catch (error) {
+    console.warn('[Community problem cache] Invalidation failed:', error);
+  }
+}
 
 // GET /api/v2/community/problems
 communityRouter.get('/problems', async (req, res) => {
   console.log("[Community Hub]: Request received for /problems"); 
   try {
+    const redis = process.env.PROBLEM_LIST_CACHE_ENABLED === 'true'
+      ? getSharedRedisConnection()
+      : null;
+    if (redis) {
+      try {
+        const cached = await readCommunityProblemCache<unknown[]>(redis);
+        if (cached) return res.json(cached);
+      } catch (cacheError) {
+        console.warn('[Community problem cache] Read failed; querying database:', cacheError);
+      }
+    }
+
     const communityProblems = await prisma.problem.findMany({
       where: {
         isCommunity: true,
@@ -25,6 +52,14 @@ communityRouter.get('/problems', async (req, res) => {
       orderBy: { createdAt: 'desc' },
       take: 50
     });
+
+    if (redis) {
+      try {
+        await writeCommunityProblemCache(redis, communityProblems);
+      } catch (cacheError) {
+        console.warn('[Community problem cache] Write failed:', cacheError);
+      }
+    }
     
     res.json(communityProblems);
   } catch (error) {
@@ -86,6 +121,7 @@ communityRouter.post('/upload', async (req, res) => {
         isRead: false
       }
     });
+    await invalidateCommunityProblemsIfEnabled();
 
     const io = req.app.get('io');
     if (io) {
@@ -139,6 +175,7 @@ communityRouter.put('/problems/:id', async (req, res) => {
       },
       include: { author: true }
     });
+    await invalidateCommunityProblemsIfEnabled();
 
     const io = req.app.get('io');
     if (io) {
@@ -177,6 +214,7 @@ communityRouter.delete('/problems/:id', async (req, res) => {
     await prisma.problem.delete({
       where: { id: problemId }
     });
+    await invalidateCommunityProblemsIfEnabled();
 
     const io = req.app.get('io');
     if (io) {

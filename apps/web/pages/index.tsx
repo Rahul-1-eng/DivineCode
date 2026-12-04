@@ -14,6 +14,7 @@ import { io } from 'socket.io-client';
 import { useTheme } from 'next-themes';
 import NotificationBell from '../components/NotificationBell';
 import { fetchApi } from '../lib/api';
+import { getLiveContestSummaries, LiveContestSummary } from '../lib/homeContests';
 
 const AnimatedBackground = dynamic(() => import('../components/AnimatedBackground'), { ssr: false });
 const ActivityHeatmap = dynamic(() => import('../components/ActivityHeatmap'), { ssr: false });
@@ -21,21 +22,27 @@ const ActivityHeatmap = dynamic(() => import('../components/ActivityHeatmap'), {
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:4000';
 
 const features = [
-  { 
-    title: 'Live AI Recruiter', 
-    href: '/recruiter', 
-    icon: '🎯', 
-    text: 'Premium 3-round FAANG mock interview. Face-to-face video, live code execution, and real-time behavioral grilling.' 
-  },
-  { title: 'Verified Contests', href: '/contests', icon: '🏆', text: 'Codeforces-style gym rooms with live sync, cross-checks, and automatic Elo tracking.' },
-  { title: 'Interview Tracks', href: '/interview', icon: '💼', text: 'Practice curated multi-format technical tracks with visual assessment metrics.' },
-  { title: 'Create Mashups', href: '/contests/create', icon: '⚡', text: 'Instant problem pool lookup, handles aggregation, and cheat protection filters.' },
-  { title: 'Duel Arena', href: '/duel', icon: '⚔️', text: 'Engage in real-time 1v1 speed debugging and MCQ battles on a live global clock.' },
-  { title: 'AI Avatar Practice', href: '/practice', icon: '🤖', text: 'IDE environment equipped with interactive multi-tier hint engines and complexity analyzers.' },
-  { title: 'Real Recruiter Sessions', href: '/recruiter/book', icon: '🧑‍💼', text: 'Book paid 1:1 mock interviews with verified human recruiters. Pay via UPI, get verified, get grilled.' },
-  { title: 'Community Tutorials', href: '/community', icon: '🎬', text: 'Video walkthroughs and editorials posted by the community, with instant global notifications.' },
-  { title: 'Execution Judge', href: '/judge', icon: '⚙️', text: 'Sandboxed distributed multi-language compiler with native Codeforces platform telemetry.' }
+  { title: 'Live AI Recruiter', href: '/recruiter', icon: '🎯', text: 'Practice structured interview rounds and review feedback on your performance.' },
+  { title: 'Verified Contests', href: '/contests', icon: '🏆', text: 'Join coding contests, solve curated problems, and follow live standings.' },
+  { title: 'Interview Tracks', href: '/interview', icon: '💼', text: 'Practice curated multi-format technical interview tracks.' },
+  { title: 'Create Mashups', href: '/contests/create', icon: '⚡', text: 'Build custom contests from coding problems for your team or community.' },
+  { title: 'Duel Arena', href: '/duel', icon: '⚔️', text: 'Challenge another coder or practice with a bot in quick problem-solving rounds.' },
+  { title: 'AI Avatar Practice', href: '/practice', icon: '🤖', text: 'Work through coding problems with hints and complexity analysis tools.' },
+  { title: 'Real Recruiter Sessions', href: '/recruiter/book', icon: '🧑‍💼', text: 'Explore paid one-to-one mock interview sessions with human recruiters.' },
+  { title: 'Community Tutorials', href: '/community', icon: '🎬', text: 'Explore programming walkthroughs and explanations shared by the community.' },
+  { title: 'Execution Judge', href: '/judge', icon: '⚙️', text: 'Run code snippets and check solutions in supported programming languages.' }
 ];
+
+const flagshipFeatureOrder = ['Verified Contests', 'Duel Arena', 'Live AI Recruiter'];
+const prioritizedFeatures = process.env.NEXT_PUBLIC_HOME_FLAGSHIP_HIERARCHY_ENABLED === 'false'
+  ? features
+  : [...features].sort((a, b) => {
+    const rank = (title: string) => {
+      const position = flagshipFeatureOrder.indexOf(title);
+      return position < 0 ? flagshipFeatureOrder.length : position;
+    };
+    return rank(a.title) - rank(b.title);
+  });
 
 const SUGGESTED_QUESTIONS = [
   "How many free AI interviews do I get?",
@@ -86,6 +93,7 @@ export default function Home() {
   const [heatmapData, setHeatmapData] = useState<any[]>([]);
   const [heatmapLoading, setHeatmapLoading] = useState(false);
   const [topUsers, setTopUsers] = useState<any[]>([]);
+  const [liveContests, setLiveContests] = useState<LiveContestSummary[]>([]);
   const router = useRouter();
 
   const [isChatOpen, setIsChatOpen] = useState(false);
@@ -117,6 +125,7 @@ const navLinks = [
 
   useEffect(() => {
     setMounted(true);
+    let active = true;
     fetch(`${API_BASE_URL}/api/v2/proxy/live-contests`)
       .then(res => res.json())
       .then(data => {
@@ -137,11 +146,22 @@ const navLinks = [
         setLiveEvents(["🌐 System: Operating in standalone mode."]);
       });
 
+    if (process.env.NEXT_PUBLIC_HOME_LIVE_CONTESTS_ENABLED === 'true') {
+      fetchApi('/api/v2/contests', { requireAuth: false })
+        .then((data) => {
+          if (active) setLiveContests(getLiveContestSummaries(data));
+        })
+        .catch((error) => console.warn('[Home] Live contest strip unavailable:', error));
+    }
+
     const socket = io(API_BASE_URL, { transports: ['websocket', 'polling'], reconnection: true, reconnectionDelayMax: 5000, timeout: 10000 });
     socket.on('global_ticker', (newEvent: string) => {
       setLiveEvents(prev => [newEvent, ...prev].slice(0, 10));
     });
-    return () => { socket.disconnect(); };
+    return () => {
+      active = false;
+      socket.disconnect();
+    };
   }, []);
 
   useEffect(() => {
@@ -345,7 +365,7 @@ const navLinks = [
             <NotificationBell />
 
             {mounted && (
-              <button onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} style={{ background: 'var(--button-ghost-bg)', border: '1px solid var(--button-ghost-border)', borderRadius: '50%', width: 36, height: 36, cursor: 'pointer', display: 'grid', placeItems: 'center', fontSize: 16 }}>
+              <button aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`} onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} style={{ background: 'var(--button-ghost-bg)', border: '1px solid var(--button-ghost-border)', borderRadius: '50%', width: 36, height: 36, cursor: 'pointer', display: 'grid', placeItems: 'center', fontSize: 16 }}>
                 {theme === 'dark' ? '☀️' : '🌙'}
               </button>
             )}
@@ -387,6 +407,17 @@ const navLinks = [
             </div>
           </div>
         </div>
+
+        {liveContests.length > 0 && (
+          <section aria-label="Contests live now" style={{ maxWidth: 1200, margin: '0 auto 24px', padding: '16px 20px', borderRadius: 16, border: '1px solid rgba(248,113,113,.35)', background: 'var(--bg-panel)', display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
+            <strong style={{ color: '#f87171', whiteSpace: 'nowrap' }}>Live now</strong>
+            {liveContests.map((contest) => (
+              <a key={contest.id} href={`/contests/${encodeURIComponent(contest.id)}`} style={{ color: 'var(--text-main)', textDecoration: 'underline', textUnderlineOffset: 3 }}>
+                {contest.title}
+              </a>
+            ))}
+          </section>
+        )}
 
         <motion.section initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.4 }} style={{ maxWidth: 1200, margin: '0 auto' }}>
           <div className="glass-panel" style={{ padding: 'clamp(20px, 5vw, 48px)', borderRadius: 32, boxShadow: '0 40px 120px rgba(0,0,0,0.1)' }}>
@@ -469,12 +500,12 @@ const navLinks = [
         </motion.section>
 
         <motion.section initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.6 }} style={{ maxWidth: 1200, margin: '48px auto 0', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(clamp(250px, 100%, 360px), 1fr))', gap: 'clamp(16px, 2vw, 24px)' }}>
-          {features.map((f) => (
-            <div key={f.title} className="feature-card glass-panel" style={{ padding: 'clamp(16px, 4vw, 32px)', borderRadius: 24, cursor: 'pointer', transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)' }} onClick={() => router.push(f.href)} onMouseEnter={e => { e.currentTarget.style.transform = 'translateY(-4px)'; e.currentTarget.style.borderColor = 'var(--accent-primary)'; }} onMouseLeave={e => { e.currentTarget.style.transform = 'none'; e.currentTarget.style.borderColor = 'var(--border-color)'; }}>
+          {prioritizedFeatures.map((f) => (
+            <a key={f.title} href={f.href} className="feature-card glass-panel" style={{ display: 'block', padding: 'clamp(16px, 4vw, 32px)', borderRadius: 24, cursor: 'pointer', color: 'inherit', textDecoration: 'none', transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)' }} onMouseEnter={e => { e.currentTarget.style.transform = 'translateY(-4px)'; e.currentTarget.style.borderColor = 'var(--accent-primary)'; }} onMouseLeave={e => { e.currentTarget.style.transform = 'none'; e.currentTarget.style.borderColor = 'var(--border-color)'; }}>
               <div style={{ fontSize: 'clamp(24px, 5vw, 36px)', marginBottom: 16 }}>{f.icon}</div>
               <h3 style={{ margin: '0 0 8px', fontSize: 'clamp(14px, 2.5vw, 18px)', color: 'var(--text-main)', fontWeight: 700 }}>{f.title}</h3>
               <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: 'clamp(12px, 2vw, 14px)', lineHeight: 1.5 }}>{f.text}</p>
-            </div>
+            </a>
           ))}
         </motion.section>
       </motion.main>
@@ -488,7 +519,7 @@ const navLinks = [
                   <div style={{ width: 28, height: 28, background: 'var(--bg-main)', borderRadius: '50%', display: 'grid', placeItems: 'center', fontSize: 16 }}>🤖</div>
                   <strong style={{ color: 'var(--text-main)', fontSize: 'clamp(12px, 2vw, 14px)' }}>Divine AI</strong>
                 </div>
-                <button onClick={() => setIsChatOpen(false)} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', fontSize: 20, cursor: 'pointer', padding: 0 }}>×</button>
+                <button aria-label="Close support chat" onClick={() => setIsChatOpen(false)} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', fontSize: 20, cursor: 'pointer', padding: 0 }}>×</button>
               </div>
               
               <div style={{ flex: 1, padding: 12, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -523,7 +554,13 @@ const navLinks = [
                   📷<input type="file" accept="image/*" style={{ display: 'none' }} onChange={handleImageUpload} />
                 </label>
                 <input value={chatInput} onChange={e => setChatInput(e.target.value)} onKeyDown={e => e.key === 'Enter' && handleSendSupportMessage()} placeholder="Ask..." style={{ flex: 1, background: 'var(--bg-card)', border: '1px solid var(--border-color)', color: 'var(--text-main)', borderRadius: 6, padding: '6px 10px', outline: 'none', fontSize: 'clamp(11px, 2vw, 12px)' }} />
-                <button onClick={handleSendSupportMessage} style={{ background: 'var(--accent-primary)', color: '#000', border: 'none', width: 32, height: 32, borderRadius: 6, cursor: 'pointer', fontWeight: 'bold', fontSize: 16 }}>↑</button>
+                <button
+                  aria-label="Send support message"
+                  onClick={handleSendSupportMessage}
+                  style={{ background: 'var(--accent-primary)', color: '#000', border: 'none', width: 32, height: 32, borderRadius: 6, cursor: 'pointer', fontWeight: 'bold', fontSize: 16 }}
+                >
+                  ↑
+                </button>
               </div>
             </motion.div>
           )}
@@ -534,7 +571,7 @@ const navLinks = [
              <div className="glass-panel" style={{ padding: '8px 12px', borderRadius: '12px 12px 0 12px', color: 'var(--text-main)', boxShadow: '0 10px 25px rgba(0,0,0,0.1)', fontSize: 'clamp(10px, 2vw, 12px)', border: '1px solid var(--accent-glow)', maxWidth: '120px' }}>
                Hi! Ask me anything!
              </div>
-             <button onClick={() => setIsChatOpen(true)} style={{ width: 54, height: 54, borderRadius: '50%', background: 'linear-gradient(135deg, #38bdf8, #818cf8)', display: 'flex', justifyContent: 'center', alignItems: 'center', fontSize: 28, boxShadow: '0 10px 25px var(--accent-glow)', border: '2px solid var(--bg-panel-solid)', cursor: 'pointer', flexShrink: 0, padding: 0 }}>
+             <button aria-label="Open support chat" onClick={() => setIsChatOpen(true)} style={{ width: 54, height: 54, borderRadius: '50%', background: 'linear-gradient(135deg, #38bdf8, #818cf8)', display: 'flex', justifyContent: 'center', alignItems: 'center', fontSize: 28, boxShadow: '0 10px 25px var(--accent-glow)', border: '2px solid var(--bg-panel-solid)', cursor: 'pointer', flexShrink: 0, padding: 0 }}>
                🤖
              </button>
            </motion.div>

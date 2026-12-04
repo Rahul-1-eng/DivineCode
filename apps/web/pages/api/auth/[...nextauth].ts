@@ -8,6 +8,7 @@ import NextAuth from 'next-auth';
 import GoogleProvider from 'next-auth/providers/google';
 import CredentialsProvider from 'next-auth/providers/credentials';
 import { getApiBaseUrlForClient } from '../../../lib/api';
+import { getSigningSecret } from '../../../lib/signingSecret';
 
 export default async function auth(req: NextApiRequest, res: NextApiResponse) {
   const authOptions: any = {
@@ -57,7 +58,7 @@ export default async function auth(req: NextApiRequest, res: NextApiResponse) {
         }
       })
     ],
-    secret: process.env.NEXTAUTH_SECRET || 'divinecode-local-dev-secret',
+    secret: getSigningSecret(),
     trustHost: true,
     session: { strategy: 'jwt' },
     callbacks: {

@@ -1,8 +1,8 @@
 /**
  * @file coinRoutes.ts
  * @author Rahul
- * @description Coin wallet top-ups (₹10 → 50 🪙 anchor) so users can keep doing
- * AI interviews after their 3 free trials. Same dual payment rail as recruiter
+ * @description Coin wallet top-ups (₹10 → 50 🪙 anchor) for coin-gated
+ * AI interviews. Same dual payment rail as recruiter
  * bookings — Razorpay (instant, signature-verified) or manual UPI + UTR with
  * admin verification — plus admin-minted coupon codes and lucky-day discounts.
  */

@@ -10,6 +10,8 @@ import { useSession } from 'next-auth/react';
 import { fetchApi } from '../../../lib/api';
 import FeedbackModal from '../../../components/FeedbackModal';
 
+const contestRanklistEnabled = process.env.NEXT_PUBLIC_CONTEST_RANKLIST_ENABLED === 'true';
+
 // --- Structural Interfaces ---
 interface ContestResultPayload {
   contestId: string;
@@ -152,6 +154,14 @@ export default function ContestResolutionDashboard() {
         </div>
 
         <div style={{ textAlign: 'center', marginTop: 40 }}>
+          {contestRanklistEnabled && (
+            <button
+              onClick={() => router.push(`/contests/${encodeURIComponent(String(id))}/ranklist`)}
+              style={{ ...STYLES.secondaryBtn, marginRight: 10 }}
+            >
+              View Public Ranklist
+            </button>
+          )}
           <button onClick={() => router.push('/profile')} style={STYLES.secondaryBtn}>View Global Trajectory</button>
         </div>
 
