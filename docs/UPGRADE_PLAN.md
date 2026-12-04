@@ -156,6 +156,7 @@ The route inventory below is from `apps/web/pages`. Page-specific quality, acces
 ### Phase 8 — partial, implementation remains
 
 - **Added (CI):** `.github/workflows/ci.yml` runs Prisma Client generation/schema validation, API and web TypeScript checks, the API Jest suite, and the web production build on pull requests and pushes to `main`. It uses a placeholder database URL only and does not connect to a real database or Redis.
+- **CI correction:** Fixed the existing main workflow's worker verification step indentation so GitHub Actions parses and executes the job; the check now syntax-validates both the worker runner and worker module.
 - **Added (secret handling):** API startup and web/API JWT signing now fail closed in production when `NEXTAUTH_SECRET` is absent or blank. The local development fallback remains available outside production; the web and API must use the same configured secret.
 - **Validation:** Signing-secret tests and duel socket identity tests pass; API and web typechecks pass; full API Jest suite passes (31 suites, 101 tests); and the web production build passes. No live deployment was used to verify secret configuration.
 - **Remaining:** Security hardening, database-backed integration/Testcontainers, browser end-to-end coverage, Sentry/OpenTelemetry, structured logs/metrics, threat model/ADRs, and controlled sandbox/load validation remain outstanding. This CI workflow is a foundation, not completion of Phase 8.

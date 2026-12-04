@@ -54,7 +54,6 @@ jobs:
 
     - name: Verify BullMQ Worker Build
       working-directory: ./apps/api
-      # 👉 FIX: Explicitly point the worker to the temporary Redis container we spun up above
       env:
         REDIS_URL: redis://localhost:6379
-run: node --check dist/workers/index.js && echo "Worker compiled and verified successfully."
+      run: node --check dist/workers/runner.js && node --check dist/workers/index.js
