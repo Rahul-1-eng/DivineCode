@@ -8,6 +8,7 @@ import { SubmissionSource, SubmissionStatus, Verdict, ContestStatus } from '@pri
 import { prisma } from '../../prisma/client';
 import { getSharedRedisConnection } from '../../queues/redis';
 import { isSubmissionAfterFreeze } from './standingRules';
+import { contestStandingsSortedSetKey, writeContestStandingsSortedSet } from './contestStandingsSortedSet';
 
 const redis = getSharedRedisConnection();
 const PENALTY_PER_WRONG_ATTEMPT = 50;
@@ -39,6 +40,9 @@ export async function recomputeContestStandings(
 if (options.forceRefresh) {
   try {
     await redis.del(cacheKey);
+    if (process.env.CONTEST_STANDINGS_SORTED_SET_ENABLED === 'true') {
+      await redis.del(contestStandingsSortedSetKey(contestId));
+    }
   } catch (err) {
     console.error('[STANDINGS] Redis invalidation failed:', err);
   }
@@ -49,7 +53,15 @@ if (!options.forceRefresh) {
     const cached = await redis.get(cacheKey);
     if (cached) {
       console.log(`[STANDINGS] Cache hit for contest ${contestId}`);
-      return JSON.parse(cached);
+      const cachedRows = JSON.parse(cached);
+      if (process.env.CONTEST_STANDINGS_SORTED_SET_ENABLED === 'true') {
+        try {
+          await writeContestStandingsSortedSet(redis, contestId, cachedRows);
+        } catch (err) {
+          console.error('[STANDINGS] Redis sorted-set refresh failed:', err);
+        }
+      }
+      return cachedRows;
     }
   } catch (err) {
     console.error('[STANDINGS] Redis read failed:', err);
@@ -202,6 +214,13 @@ const resultRows = await prisma.$transaction(async (tx) => {
     await redis.set(cacheKey, JSON.stringify(resultRows), 'EX', 60);
   } catch (redisErr) {
     console.error("Redis Cache write failed:", redisErr);
+  }
+  if (process.env.CONTEST_STANDINGS_SORTED_SET_ENABLED === 'true') {
+    try {
+      await writeContestStandingsSortedSet(redis, contestId, resultRows);
+    } catch (redisErr) {
+      console.error('[STANDINGS] Redis sorted-set write failed:', redisErr);
+    }
   }
 
   return resultRows;

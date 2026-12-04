@@ -10,6 +10,8 @@ import { recomputeContestStandings } from '../standings/standingService';
 import { scrapeProblemFromUrl } from '../external-sync/problemScraper';
 import { generateToughTestCases } from '../ai/aiService';
 import { processContestRewards } from '../ratings/ratingService';
+import { getSharedRedisConnection } from '../../queues/redis';
+import { orderContestStandingsFromSortedSet } from '../standings/contestStandingsSortedSet';
 
 export type MemberInput = { 
   username?: string; 
@@ -211,7 +213,7 @@ async function createContestProblemRow(tx: Prisma.TransactionClient, input: { co
 
 export async function loadContestForViewer(contestId: string) {
   try {
-    return await prisma.contest.findUnique({
+    const contest = await prisma.contest.findUnique({
       where: { id: contestId },
       include: {
         createdBy: true,
@@ -221,6 +223,18 @@ export async function loadContestForViewer(contestId: string) {
         teams: { include: { participants: true } }
       }
     });
+    if (contest && process.env.CONTEST_STANDINGS_SORTED_SET_ENABLED === 'true') {
+      try {
+        contest.standings = await orderContestStandingsFromSortedSet(
+          getSharedRedisConnection(),
+          contestId,
+          contest.standings
+        );
+      } catch (error) {
+        console.warn('[Contest standings] Sorted-set read failed; using database order:', error);
+      }
+    }
+    return contest;
   } catch (error) { throw error; }
 }
 
