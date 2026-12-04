@@ -37,7 +37,10 @@ jobs:
       - run: npm ci
       - run: npm run prisma:generate
       - run: npm run prisma:validate
-      - run: npx prisma migrate deploy --schema prisma/schema.prisma
+      - name: Apply migrations to disposable PostgreSQL
+        run: npx prisma migrate deploy --schema prisma/schema.prisma
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/divinecode_ci?schema=public
       - run: npx tsc --noEmit -p apps/api/tsconfig.json
       - run: npx tsc --noEmit -p apps/web/tsconfig.json
       - run: npm exec --workspace apps/api -- jest --runInBand --forceExit
