@@ -26,6 +26,7 @@ const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:4
 const contestAnnouncementsEnabled = process.env.NEXT_PUBLIC_CONTEST_ANNOUNCEMENTS_ENABLED === 'true';
 const contestGlickoPreviewEnabled = process.env.NEXT_PUBLIC_CONTEST_GLICKO2_PREVIEW_ENABLED === 'true';
 const contestRanklistEnabled = process.env.NEXT_PUBLIC_CONTEST_RANKLIST_ENABLED === 'true';
+const contestScoreboardControlsEnabled = process.env.NEXT_PUBLIC_CONTEST_SCOREBOARD_CONTROLS_ENABLED === 'true';
 
 function PreContestGlickoPreview({ contestId, participantCount }: { contestId: string; participantCount: number }) {
   const [predictedRank, setPredictedRank] = useState(1);
@@ -170,6 +171,7 @@ export default function ContestRoomPage() {
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [chatInput, setChatInput] = useState('');
   const [messages, setMessages] = useState<any[]>([]);
+  const [updatingScoreboardFreeze, setUpdatingScoreboardFreeze] = useState(false);
   
   const [voiceStatus, setVoiceStatus] = useState('disconnected');
   const [lobbyMessages, setLobbyMessages] = useState<any[]>([]);
@@ -404,12 +406,30 @@ export default function ContestRoomPage() {
         const arr = data.participants || data.members || [];
         data.viewerMember = arr.find((p: any) => (session.user?.email && p.user?.email === session.user?.email) || (session.user?.name && p.displayName === session.user?.name));
       }
+
       setContest(data);
       const elapsed = Math.max(0, Math.floor((Date.now() - new Date(data.startTime).getTime()) / 1000));
       setTimeLeft(Math.max(0, data.durationMinutes * 60 - elapsed));
       if (contestAnnouncementsEnabled && (data.canManage || data.viewerMember)) loadAnnouncements();
     } catch (err: any) {
       setError(err.message || 'Contest not found');
+    }
+  }
+
+  async function toggleScoreboardFreeze() {
+    if (!id || !contestScoreboardControlsEnabled) return;
+    const freeze = !contest?.scoreboardFrozen;
+    setUpdatingScoreboardFreeze(true);
+    try {
+      await fetchApi(`/api/v2/contests/${encodeURIComponent(String(id))}/scoreboard/${freeze ? 'freeze' : 'unfreeze'}`, {
+        method: 'POST'
+      });
+      toast.success(freeze ? 'Scoreboard frozen.' : 'Scoreboard unfrozen.');
+      await loadContest();
+    } catch (error: any) {
+      toast.error(error.message || 'Could not update scoreboard visibility.');
+    } finally {
+      setUpdatingScoreboardFreeze(false);
     }
   }
 
@@ -1139,6 +1159,17 @@ export default function ContestRoomPage() {
         )}
 
         <div style={{ display: 'flex', gap: 12, marginTop: 20 }}>
+          {contestScoreboardControlsEnabled && isOwner && displayStatus === 'RUNNING' && !isFinal && (
+            <button
+              type="button"
+              onClick={() => void toggleScoreboardFreeze()}
+              disabled={updatingScoreboardFreeze}
+              aria-pressed={Boolean(contest.scoreboardFrozen)}
+              style={{ padding: '12px 24px', background: contest.scoreboardFrozen ? '#22c55e' : '#475569', color: '#fff', borderRadius: 8, fontWeight: 'bold', border: 'none', cursor: updatingScoreboardFreeze ? 'wait' : 'pointer' }}
+            >
+              {updatingScoreboardFreeze ? 'Updating…' : contest.scoreboardFrozen ? 'Unfreeze scoreboard' : 'Freeze scoreboard'}
+            </button>
+          )}
           {isOwner && displayStatus !== 'ENDED' && !isFinal && (
             <button 
               onClick={async () => {

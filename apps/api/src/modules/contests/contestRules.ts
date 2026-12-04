@@ -241,6 +241,7 @@ export function sanitizeContestForViewer(contest: any, viewer: ViewerContext, no
     startTime: contest.startTime,
     endTime: contestEndTime(contest),
     freezeTime: contest.freezeTime,
+    scoreboardFrozen: canManage && contest.scoreboardFreezeOverride === true,
     durationMinutes: contest.durationMinutes || 120,
     isRated: Boolean(contest.isRated),
     allowLateJoin: Boolean(contest.allowLateJoin),

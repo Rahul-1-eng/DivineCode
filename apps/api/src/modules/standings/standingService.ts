@@ -8,6 +8,7 @@ import { SubmissionSource, SubmissionStatus, Verdict, ContestStatus } from '@pri
 import { prisma } from '../../prisma/client';
 import { getSharedRedisConnection } from '../../queues/redis';
 import { isSubmissionAfterFreeze } from './standingRules';
+import { resolveScoreboardFreezeTime } from './scoreboardFreeze';
 import { contestStandingsSortedSetKey, writeContestStandingsSortedSet } from './contestStandingsSortedSet';
 
 const redis = getSharedRedisConnection();
@@ -83,7 +84,16 @@ const resultRows = await prisma.$transaction(async (tx) => {
 
     if (!contest) throw new Error('Contest not found');
 
-    const freezeTime = contest.freezeTime ? new Date(contest.freezeTime).getTime() : null;
+    const manualFreezeControlsEnabled = process.env.CONTEST_SCOREBOARD_CONTROLS_ENABLED === 'true';
+    const effectiveFreezeTime = manualFreezeControlsEnabled
+      ? resolveScoreboardFreezeTime(
+          contest.freezeTime,
+          contest.scoreboardFreezeOverride,
+          contest.scoreboardFrozenAt,
+          contest.status === ContestStatus.ENDED
+        )
+      : contest.freezeTime;
+    const freezeTime = effectiveFreezeTime ? new Date(effectiveFreezeTime).getTime() : null;
     const freezeEnabled = contest.status !== ContestStatus.ENDED;
     const pointsMap = new Map<string, number>();
     contest.problems.forEach(p => pointsMap.set(p.id, p.points));

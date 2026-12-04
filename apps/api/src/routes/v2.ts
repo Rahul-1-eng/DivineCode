@@ -13,7 +13,8 @@ import {
   createContestV2, listContestsV2, loadContestForViewer, reorderContestProblemV2, 
   addContestProblemV2, removeContestProblemV2, replaceContestProblemV2, registerForContestV2, approveParticipant,
   createTeamForContest, joinTeamWithInviteCode, requestToJoinTeam,
-  updateContestSettingsV2, deleteContestV2, extendContestV2, getContestSubmissionsV2, overrideSubmissionPoints
+  updateContestSettingsV2, deleteContestV2, extendContestV2, getContestSubmissionsV2, overrideSubmissionPoints,
+  setContestScoreboardFreeze
 } from '../modules/contests/contestService';
 import { syncCodeforcesContest } from '../modules/external-sync/codeforcesSyncService';
 import { createQueuedContestSubmission, unlockHiddenTestCase } from '../modules/contests/submissionService';
@@ -271,6 +272,24 @@ export function mountV2Routes(app: Express, io: Server) {
       mailContestRegistered(viewer.email, { id: contest.id, title: contest.title, startTime: contest.startTime });
     }
     res.json(sanitizeContestForViewer(contest!, viewer));
+  }));
+
+  router.post('/contests/:id/scoreboard/freeze', asyncRoute(async (req, res) => {
+    if (process.env.CONTEST_SCOREBOARD_CONTROLS_ENABLED !== 'true') {
+      return res.status(404).json({ error: 'Manual scoreboard controls are disabled.' });
+    }
+    const viewer = await requireContestOwner(req);
+    const result = await setContestScoreboardFreeze(req.params.id, true, viewer.userId);
+    return res.json({ success: true, ...result });
+  }));
+
+  router.post('/contests/:id/scoreboard/unfreeze', asyncRoute(async (req, res) => {
+    if (process.env.CONTEST_SCOREBOARD_CONTROLS_ENABLED !== 'true') {
+      return res.status(404).json({ error: 'Manual scoreboard controls are disabled.' });
+    }
+    const viewer = await requireContestOwner(req);
+    const result = await setContestScoreboardFreeze(req.params.id, false, viewer.userId);
+    return res.json({ success: true, ...result });
   }));
 
   router.get('/contests/history', asyncRoute(async (req, res) => {
