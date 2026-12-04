@@ -4,7 +4,7 @@
  * @description Page-level experience and view logic.
  */
 
-import { CSSProperties, Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { CSSProperties, FormEvent, Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/router';
 import { useSession } from 'next-auth/react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -23,6 +23,7 @@ import { io, Socket } from 'socket.io-client';
 import { fetchApi } from '../../lib/api';
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:4000';
+const contestAnnouncementsEnabled = process.env.NEXT_PUBLIC_CONTEST_ANNOUNCEMENTS_ENABLED === 'true';
 
 export function PostContestAiRecommendations({ contestId, contestStatus }: { contestId: string, contestStatus: string }) {
   const [recommendations, setRecommendations] = useState<any[]>([]);
@@ -107,6 +108,15 @@ export default function ContestRoomPage() {
   
   const [voiceStatus, setVoiceStatus] = useState('disconnected');
   const [lobbyMessages, setLobbyMessages] = useState<any[]>([]);
+  const [announcements, setAnnouncements] = useState<any[]>([]);
+  const [clarifications, setClarifications] = useState<any[]>([]);
+  const [loadingAnnouncements, setLoadingAnnouncements] = useState(false);
+  const [announcementTitle, setAnnouncementTitle] = useState('');
+  const [announcementMessage, setAnnouncementMessage] = useState('');
+  const [postingAnnouncement, setPostingAnnouncement] = useState(false);
+  const [clarificationQuestion, setClarificationQuestion] = useState('');
+  const [clarificationAnswers, setClarificationAnswers] = useState<Record<string, string>>({});
+  const [respondingClarificationId, setRespondingClarificationId] = useState<string | null>(null);
 
   const localStreamRef = useRef<MediaStream | null>(null);
   const peersRef = useRef<{ [socketId: string]: RTCPeerConnection }>({});
@@ -128,6 +138,55 @@ export default function ContestRoomPage() {
   const canUnregister = viewerMember && nowTick < halfTimeMs && displayStatus !== 'ENDED';
 
   const playSuccessSound = () => { try { new Audio('/accepted.mp3').play().catch(()=>{}); } catch (e) {} };
+
+  async function loadAnnouncements() {
+    if (!id || !contestAnnouncementsEnabled) return;
+    setLoadingAnnouncements(true);
+    try {
+      const result = await fetchApi(`/api/v2/contests/${id}/announcements`);
+      setAnnouncements(Array.isArray(result.announcements) ? result.announcements : []);
+      setClarifications(Array.isArray(result.clarifications) ? result.clarifications : []);
+    } catch (err: any) {
+      toast.error(err.message || 'Could not load contest announcements.');
+    } finally {
+      setLoadingAnnouncements(false);
+    }
+  }
+
+  async function askClarification(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!id) return;
+    try {
+      const result = await fetchApi(`/api/v2/contests/${id}/clarifications`, {
+        method: 'POST',
+        body: JSON.stringify({ question: clarificationQuestion })
+      });
+      setClarifications(current => [result.clarification, ...current.filter(item => item.id !== result.clarification.id)].slice(0, 50));
+      setClarificationQuestion('');
+      toast.success('Question sent to the contest owner.');
+    } catch (err: any) {
+      toast.error(err.message || 'Could not submit the clarification.');
+    }
+  }
+
+  async function answerClarification(event: FormEvent<HTMLFormElement>, clarificationId: string) {
+    event.preventDefault();
+    if (!id || respondingClarificationId) return;
+    setRespondingClarificationId(clarificationId);
+    try {
+      const result = await fetchApi(`/api/v2/contests/${id}/clarifications/${clarificationId}/answer`, {
+        method: 'POST',
+        body: JSON.stringify({ answer: clarificationAnswers[clarificationId] || '' })
+      });
+      setClarifications(current => current.map(item => item.id === clarificationId ? result.clarification : item));
+      setClarificationAnswers(current => ({ ...current, [clarificationId]: '' }));
+      toast.success('Clarification answered.');
+    } catch (err: any) {
+      toast.error(err.message || 'Could not answer the clarification.');
+    } finally {
+      setRespondingClarificationId(null);
+    }
+  }
 
   useEffect(() => {
     if (id) {
@@ -283,8 +342,29 @@ export default function ContestRoomPage() {
       setContest(data);
       const elapsed = Math.max(0, Math.floor((Date.now() - new Date(data.startTime).getTime()) / 1000));
       setTimeLeft(Math.max(0, data.durationMinutes * 60 - elapsed));
+      if (contestAnnouncementsEnabled && (data.canManage || data.viewerMember)) loadAnnouncements();
     } catch (err: any) {
       setError(err.message || 'Contest not found');
+    }
+  }
+
+  async function publishAnnouncement(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!id || postingAnnouncement) return;
+    setPostingAnnouncement(true);
+    try {
+      const result = await fetchApi(`/api/v2/contests/${id}/announcements`, {
+        method: 'POST',
+        body: JSON.stringify({ title: announcementTitle, message: announcementMessage })
+      });
+      setAnnouncements((current) => [result.announcement, ...current.filter(item => item.id !== result.announcement.id)].slice(0, 50));
+      setAnnouncementTitle('');
+      setAnnouncementMessage('');
+      toast.success('Announcement published.');
+    } catch (err: any) {
+      toast.error(err.message || 'Could not publish the announcement.');
+    } finally {
+      setPostingAnnouncement(false);
     }
   }
 
@@ -520,7 +600,6 @@ export default function ContestRoomPage() {
       });
 
       socket.on('lobbyMessage', (msg) => { setLobbyMessages(prev => [...prev, msg]); });
-      
       socket.on('standings:update', () => { 
           loadContest(); 
           loadSubmissions();
@@ -769,6 +848,11 @@ export default function ContestRoomPage() {
   const ratingBefore = viewerMember?.ratingBefore || viewerMember?.user?.rating || 1200;
   const ratingAfter = viewerMember?.ratingAfter || ratingBefore;
   const ratingDelta = ratingAfter - ratingBefore;
+  const glickoRatingBefore = viewerMember?.contestGlickoRatingBefore;
+  const glickoRatingAfter = viewerMember?.contestGlickoRatingAfter;
+  const glickoRatingDelta = typeof glickoRatingBefore === 'number' && typeof glickoRatingAfter === 'number'
+    ? glickoRatingAfter - glickoRatingBefore
+    : null;
   const earnedCoins = viewerMember?.user?.coins || 0;
 
   const performanceMatrix = (contest?.problems || []).map((p: any) => {
@@ -892,6 +976,88 @@ export default function ContestRoomPage() {
           </div>
         </div>
 
+        {contestAnnouncementsEnabled && !isFinal && (
+          <section aria-labelledby="contest-announcements-heading" style={{ ...panel, marginTop: 18 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 14 }}>
+              <h2 id="contest-announcements-heading" style={{ margin: 0, color: 'var(--text-main)' }}>Contest announcements</h2>
+              <button type="button" onClick={loadAnnouncements} disabled={loadingAnnouncements} style={{ ...ghostButton, margin: 0 }}>
+                {loadingAnnouncements ? 'Refreshing…' : 'Refresh'}
+              </button>
+            </div>
+            {isActuallyOwnerMode && (
+              <form onSubmit={publishAnnouncement} style={{ display: 'grid', gap: 10, marginBottom: 18 }}>
+                <label style={{ color: 'var(--text-muted)' }}>
+                  Title
+                  <input aria-label="Announcement title" required maxLength={120} value={announcementTitle} onChange={event => setAnnouncementTitle(event.target.value)} style={smallInput} />
+                </label>
+                <label style={{ color: 'var(--text-muted)' }}>
+                  Message
+                  <textarea aria-label="Announcement message" required maxLength={2000} value={announcementMessage} onChange={event => setAnnouncementMessage(event.target.value)} style={{ ...smallInput, minHeight: 90, resize: 'vertical' }} />
+                </label>
+                <button type="submit" disabled={postingAnnouncement} style={{ ...primaryButton, justifySelf: 'start', opacity: postingAnnouncement ? 0.7 : 1 }}>
+                  {postingAnnouncement ? 'Publishing…' : 'Publish announcement'}
+                </button>
+              </form>
+            )}
+            {announcements.length === 0 ? (
+              <p style={{ color: 'var(--text-muted)', margin: 0 }}>No announcements yet.</p>
+            ) : announcements.map(announcement => (
+              <article key={announcement.id} style={{ borderTop: '1px solid var(--border-color)', padding: '14px 0' }}>
+                <h3 style={{ margin: '0 0 6px', color: 'var(--accent-primary)' }}>{announcement.title}</h3>
+                <p style={{ margin: '0 0 8px', color: 'var(--text-main)', whiteSpace: 'pre-wrap' }}>{announcement.message}</p>
+                <small style={{ color: 'var(--text-muted)' }}>
+                  {announcement.author?.name || announcement.author?.username || 'Contest owner'} · {new Date(announcement.createdAt).toLocaleString()}
+                </small>
+              </article>
+            ))}
+            <div style={{ borderTop: '1px solid var(--border-color)', marginTop: 8, paddingTop: 18 }}>
+              <h3 style={{ margin: '0 0 12px', color: 'var(--text-main)' }}>Clarifications</h3>
+              {viewerMember && !isOwner && (
+                <form onSubmit={askClarification} style={{ display: 'grid', gap: 10, marginBottom: 18 }}>
+                  <label style={{ color: 'var(--text-muted)' }}>
+                    Ask the contest owner
+                    <textarea aria-label="Clarification question" required maxLength={2000} value={clarificationQuestion} onChange={event => setClarificationQuestion(event.target.value)} style={{ ...smallInput, minHeight: 75, resize: 'vertical' }} />
+                  </label>
+                  <button type="submit" style={{ ...ghostButton, justifySelf: 'start', margin: 0 }}>Submit question</button>
+                </form>
+              )}
+              {clarifications.length === 0 ? (
+                <p style={{ color: 'var(--text-muted)', margin: 0 }}>No clarifications yet.</p>
+              ) : clarifications.map(clarification => (
+                <article key={clarification.id} style={{ borderTop: '1px solid var(--border-color)', padding: '14px 0' }}>
+                  <p style={{ margin: '0 0 6px', color: 'var(--text-main)', whiteSpace: 'pre-wrap' }}>
+                    <strong>Question:</strong> {clarification.question}
+                  </p>
+                  <small style={{ color: 'var(--text-muted)' }}>
+                    Asked by {clarification.askedBy?.name || clarification.askedBy?.username || 'Participant'} · {new Date(clarification.createdAt).toLocaleString()}
+                  </small>
+                  {clarification.answer ? (
+                    <p style={{ margin: '10px 0 0', color: 'var(--accent-primary)', whiteSpace: 'pre-wrap' }}>
+                      <strong>Answer:</strong> {clarification.answer}
+                    </p>
+                  ) : isActuallyOwnerMode ? (
+                    <form onSubmit={event => answerClarification(event, clarification.id)} style={{ display: 'grid', gap: 8, marginTop: 12 }}>
+                      <textarea
+                        aria-label={`Answer clarification: ${clarification.question}`}
+                        required
+                        maxLength={2000}
+                        value={clarificationAnswers[clarification.id] || ''}
+                        onChange={event => setClarificationAnswers(current => ({ ...current, [clarification.id]: event.target.value }))}
+                        style={{ ...smallInput, minHeight: 75, resize: 'vertical' }}
+                      />
+                      <button type="submit" disabled={respondingClarificationId === clarification.id} style={{ ...primaryButton, justifySelf: 'start', width: 'auto', margin: 0 }}>
+                        {respondingClarificationId === clarification.id ? 'Sending…' : 'Publish answer'}
+                      </button>
+                    </form>
+                  ) : (
+                    <p style={{ margin: '10px 0 0', color: 'var(--text-muted)' }}>Awaiting the contest owner’s response.</p>
+                  )}
+                </article>
+              ))}
+            </div>
+          </section>
+        )}
+
         <div style={{ display: 'flex', gap: 12, marginTop: 20 }}>
           {isOwner && displayStatus !== 'ENDED' && !isFinal && (
             <button 
@@ -964,6 +1130,18 @@ export default function ContestRoomPage() {
                   {ratingAfter} <span style={{ fontSize: 16 }}>{ratingDelta > 0 ? `(+${ratingDelta})` : ratingDelta < 0 ? `(${ratingDelta})` : ''}</span>
                 </div>
               </div>
+              {glickoRatingDelta !== null && (
+                <div style={{ background: 'var(--bg-panel-solid)', padding: 15, borderRadius: 12, border: '1px solid var(--border-color)', textAlign: 'center' }}>
+                  <div style={{ color: 'var(--text-muted)', fontSize: 13, marginBottom: 5 }}>Contest Glicko-2</div>
+                  <div style={{ color: glickoRatingDelta > 0 ? '#4ade80' : glickoRatingDelta < 0 ? '#f87171' : 'var(--text-main)', fontSize: 32, fontWeight: 'bold' }}>
+                    {Math.round(glickoRatingAfter)} <span style={{ fontSize: 16 }}>{glickoRatingDelta > 0 ? `(+${glickoRatingDelta.toFixed(1)})` : `(${glickoRatingDelta.toFixed(1)})`}</span>
+                  </div>
+                  <div style={{ color: 'var(--text-muted)', fontSize: 12 }}>
+                    {Math.round(glickoRatingBefore)} → {Math.round(glickoRatingAfter)}
+                    {typeof viewerMember?.contestGlickoDeviationAfter === 'number' && ` · RD ${Math.round(viewerMember.contestGlickoDeviationAfter)}`}
+                  </div>
+                </div>
+              )}
               <div style={{ background: 'var(--bg-panel-solid)', padding: 15, borderRadius: 12, border: '1px solid var(--border-color)', textAlign: 'center' }}>
                 <div style={{ color: 'var(--text-muted)', fontSize: 13, marginBottom: 5 }}>Coins Earned</div>
                 <div style={{ color: '#fcd34d', fontSize: 32, fontWeight: 'bold' }}>+💰{earnedCoins}</div>

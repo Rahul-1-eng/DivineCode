@@ -905,7 +905,7 @@ export async function endContestV2(contestId: string, actorId?: string) {
   });
 
   // 2. Finalize the mathematical standings calculations safely, resolving deadlocks
-  await recomputeContestStandings(contestId);
+  await recomputeContestStandings(contestId, { forceRefresh: true });
 
   // 3. Process and persist Rating Updates and Coins securely via the dedicated Rating engine module
   await processContestRewards(contestId);

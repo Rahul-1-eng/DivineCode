@@ -13,43 +13,14 @@ import Head from 'next/head';
 import { useRouter } from 'next/router';
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-
-// Route → human title. Dynamic segments are matched by prefix, most-specific first.
-const TITLES: Array<[string, string]> = [
-  ['/contests/create', 'Create Contest — DivineCode'],
-  ['/contests/[id]/final', 'Final Standings — DivineCode'],
-  ['/contests/[id]/edit', 'Edit Contest — DivineCode'],
-  ['/contests/[id]/problems', 'Contest Problem — DivineCode'],
-  ['/contests/[id]', 'Contest Room — DivineCode'],
-  ['/contests', 'Contests Arena — DivineCode'],
-  ['/practice/[id]', 'Solve Problem — DivineCode'],
-  ['/practice', 'Practice & AI Workspace — DivineCode'],
-  ['/recruiter/book', 'Book a Live Recruiter — DivineCode'],
-  ['/recruiter/session', 'AI Interview Session — DivineCode'],
-  ['/recruiter/call', 'Live Interview Room — DivineCode'],
-  ['/recruiter/report', 'Interview Debrief — DivineCode'],
-  ['/recruiter', 'AI Recruiter — DivineCode'],
-  ['/interview/add', 'Contribute a Question — DivineCode'],
-  ['/interview', 'Interview Prep — DivineCode'],
-  ['/live', 'DivineLive Stream — DivineCode'],
-  ['/community', 'Community Hub — DivineCode'],
-  ['/duel', '1v1 Code Duel — DivineCode'],
-  ['/judge', 'Execution Judge — DivineCode'],
-  ['/leaderboard', 'Leaderboard — DivineCode'],
-  ['/coins', 'Coins & Top-ups — DivineCode'],
-  ['/profile', 'My Profile — DivineCode'],
-  ['/u/', 'Coder Profile — DivineCode'],
-  ['/admin', 'Admin Command Center — DivineCode'],
-  ['/signin', 'Sign In — DivineCode'],
-  ['/forgot-password', 'Forgot Password — DivineCode'],
-  ['/reset-password', 'Reset Password — DivineCode'],
-  ['/submit', 'Submit Solution — DivineCode'],
-  ['/', 'DivineCode — Competitive Programming & AI Interview Arena']
-];
+import { getPageMetadata } from '../lib/seo';
 
 export function titleForRoute(route: string): string {
-  const hit = TITLES.find(([prefix]) => prefix === '/' ? route === '/' : route.startsWith(prefix));
-  return hit ? hit[1] : 'DivineCode';
+  const seoEnabled = process.env.NEXT_PUBLIC_ROUTE_SEO_ENABLED !== 'false';
+  return getPageMetadata(
+    seoEnabled ? route : '/',
+    process.env.NEXT_PUBLIC_SITE_URL
+  ).title;
 }
 
 // Which icon "flies" while this destination is loading.
@@ -147,7 +118,7 @@ export default function PageChrome() {
   return (
     <>
       <Head>
-        <title>{titleForRoute(router.pathname)}</title>
+        <title>{titleForRoute(router.asPath)}</title>
       </Head>
 
       {/* Floating back button — every page except home and full-screen rooms.

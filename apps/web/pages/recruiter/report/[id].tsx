@@ -141,6 +141,12 @@ export default function InterviewDebriefReport() {
           `${r.finalScore != null ? `Final ${r.finalScore} vs cutoff ${r.cutoffScore}` : `Cutoff ${r.cutoffScore}`}  |  Technical: ${r.avgTechnical ?? '-'}  |  Communication: ${r.avgFluency ?? '-'}  |  Answers: ${r.answersGiven}`,
           { size: 9.5, color: [110, 110, 125], indent: 12, gap: 6 }
         );
+        if (r.scorecard) {
+          write(
+            `AI rubric — Correctness: ${r.scorecard.correctness ?? '-'}  |  Complexity: ${r.scorecard.complexity ?? '-'}  |  Communication: ${r.scorecard.communication ?? '-'}  |  Hints given: ${r.scorecard.hintsUsed}`,
+            { size: 9, color: [99, 102, 241], indent: 12, gap: 6 }
+          );
+        }
       });
 
       // Strengths & weaknesses
@@ -307,6 +313,17 @@ export default function InterviewDebriefReport() {
                 </div>
                 <MetricBar label="Technical" value={r.avgTechnical} />
                 <MetricBar label="Communication" value={r.avgFluency} />
+                {r.scorecard && (
+                  <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: 10 }}>
+                    <p style={{ margin: '0 0 8px', color: 'var(--text-muted)', fontSize: 11, fontWeight: 700 }}>AI RUBRIC SCORES</p>
+                    <MetricBar label="Correctness" value={r.scorecard.correctness} />
+                    <MetricBar label="Complexity reasoning" value={r.scorecard.complexity} />
+                    <MetricBar label="Communication" value={r.scorecard.communication} />
+                    <p style={{ margin: '8px 0 0', color: 'var(--text-muted)', fontSize: 12 }}>
+                      Hints given: {r.scorecard.hintsUsed}
+                    </p>
+                  </div>
+                )}
                 <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                   {r.finalScore != null ? `Final ${r.finalScore} vs cutoff ${r.cutoffScore}` : `Cutoff ${r.cutoffScore}`} · {r.answersGiven} answer{r.answersGiven === 1 ? '' : 's'}
                 </div>

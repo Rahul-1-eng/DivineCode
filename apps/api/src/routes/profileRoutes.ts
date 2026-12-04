@@ -10,8 +10,23 @@ import { Platform } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { resolvedViewerFromRequest } from '../modules/contests/contestRules';
 import { syncUserRatings } from '../modules/external-sync/profileSyncService';
+import { getSharedRedisConnection } from '../queues/redis';
+import {
+  invalidatePublicProfileCache,
+  readPublicProfileCache,
+  writePublicProfileCache
+} from '../modules/profiles/publicProfileCache';
 
 export const profileRouter = Router();
+
+async function invalidatePublicProfile(username: string) {
+  if (process.env.PROFILE_CACHE_ENABLED !== 'true' || !username) return;
+  try {
+    await invalidatePublicProfileCache(getSharedRedisConnection(), username);
+  } catch (error) {
+    console.warn('[Public profile cache] Invalidation failed:', error);
+  }
+}
 
 async function ensureTopicMasterySnapshot(userId: string) {
   const existing = await prisma.topicMastery.findMany({
@@ -164,7 +179,7 @@ profileRouter.get('/me', async (req, res) => {
       score: tm.ability
     }));
 
-    const responseData = { 
+    const responseData = {
       ...user, 
       topicMastery: formattedTopicMastery, 
       submissions: user.submissions || [],
@@ -220,6 +235,10 @@ profileRouter.post('/claim-username', async (req, res) => {
       where: { id: currentUser.id },
       data: { username: targetUsername }
     });
+    await Promise.all([
+      invalidatePublicProfile(currentUser.username),
+      invalidatePublicProfile(updatedUser.username)
+    ]);
 
     return res.json({ success: true, username: updatedUser.username });
   } catch (err: any) {
@@ -308,6 +327,7 @@ profileRouter.post('/save-handles', async (req, res) => {
     } catch (syncErr: any) {
       console.error(`[ProfileSync] Post-link rating sync failed for ${user.id}:`, syncErr?.message);
     }
+    await invalidatePublicProfile(user.username);
 
     return res.json({ success: true, message: 'Handles linked successfully!', globalRating });
   } catch (err: any) {
@@ -332,6 +352,7 @@ profileRouter.post('/sync-ratings', async (req, res) => {
 
     const globalRating = await syncUserRatings(user.id);
     const handles = await prisma.externalHandle.findMany({ where: { userId: user.id } });
+    await invalidatePublicProfile(user.username);
     return res.json({ success: true, globalRating, handles });
   } catch (err: any) {
     return res.status(500).json({ error: err.message || 'Rating sync failed.' });
@@ -354,6 +375,7 @@ profileRouter.delete('/handles/:platform/:handle', async (req, res) => {
     await prisma.externalHandle.deleteMany({
       where: { userId: user.id, platform: platform as Platform, handle }
     });
+    await invalidatePublicProfile(user.username);
     
     return res.json({ success: true });
   } catch (err: any) { 
@@ -364,6 +386,16 @@ profileRouter.delete('/handles/:platform/:handle', async (req, res) => {
 profileRouter.get('/u/:username', async (req, res) => {
   try {
     const { username } = req.params;
+    const cacheEnabled = process.env.PROFILE_CACHE_ENABLED === 'true';
+    const redis = cacheEnabled ? getSharedRedisConnection() : null;
+    if (redis) {
+      try {
+        const cached = await readPublicProfileCache<unknown>(redis, username);
+        if (cached) return res.json(cached);
+      } catch (cacheError) {
+        console.warn('[Public profile cache] Read failed; querying database:', cacheError);
+      }
+    }
     
     const user = await prisma.user.findFirst({
       where: { username: { equals: username, mode: 'insensitive' } },
@@ -435,13 +467,21 @@ profileRouter.get('/u/:username', async (req, res) => {
 
     const { passwordHash, email, ...safeProfile } = user as any;
 
-    return res.json({ 
-      ...safeProfile, 
-      topicMastery: formattedTopicMastery, 
+    const responseData = {
+      ...safeProfile,
+      topicMastery: formattedTopicMastery,
       submissions: user.submissions || [],
-      stats: { totalAttempts, totalAccepted, accuracy }, 
-      matchHistory 
-    });
+      stats: { totalAttempts, totalAccepted, accuracy },
+      matchHistory
+    };
+    if (redis) {
+      try {
+        await writePublicProfileCache(redis, user.username, responseData);
+      } catch (cacheError) {
+        console.warn('[Public profile cache] Write failed:', cacheError);
+      }
+    }
+    return res.json(responseData);
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }

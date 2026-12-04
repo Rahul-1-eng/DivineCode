@@ -10,13 +10,25 @@ import { useRouter } from 'next/router';
 import { SessionProvider } from 'next-auth/react';
 import { useEffect, useState } from 'react';
 import { ThemeProvider } from 'next-themes';
-import { motion } from 'framer-motion';
+import { motion, MotionConfig } from 'framer-motion';
 import CommandPalette from '../components/CommandPalette';
 import PageChrome from '../components/PageChrome';
+import PageErrorBoundary from '../components/PageErrorBoundary';
+import { guestDemosEnabled, phase0RecoveryEnabled } from '../lib/api';
+import { getPageMetadata } from '../lib/seo';
 
 export default function App({ Component, pageProps }: AppProps) {
   const [isOffline, setIsOffline] = useState(false);
   const router = useRouter();
+  const demoHref = router.pathname === '/practice' ? '/practice/demo' : '/contests/demo';
+  const needsRecoveryBoundary = phase0RecoveryEnabled() && (
+    router.pathname === '/practice' || router.pathname.startsWith('/contests') || router.pathname === '/duel'
+  );
+  const seoEnabled = process.env.NEXT_PUBLIC_ROUTE_SEO_ENABLED !== 'false';
+  const pageMetadata = getPageMetadata(
+    seoEnabled ? router.asPath : '/',
+    process.env.NEXT_PUBLIC_SITE_URL
+  );
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -40,6 +52,19 @@ export default function App({ Component, pageProps }: AppProps) {
           zoom out — every page looks broken on mobile regardless of CSS. */}
       <Head>
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+        <meta key="route-description" name="description" content={pageMetadata.description} />
+        <meta key="route-robots" name="robots" content={pageMetadata.indexable ? 'index, follow, max-image-preview:large' : 'noindex, nofollow'} />
+        <link key="route-canonical" rel="canonical" href={pageMetadata.canonical} />
+        <meta key="route-og-type" property="og:type" content="website" />
+        <meta key="route-og-url" property="og:url" content={pageMetadata.canonical} />
+        <meta key="route-og-title" property="og:title" content={pageMetadata.title} />
+        <meta key="route-og-description" property="og:description" content={pageMetadata.description} />
+        <meta key="route-og-image" property="og:image" content={pageMetadata.image} />
+        <meta key="route-twitter-card" name="twitter:card" content="summary_large_image" />
+        <meta key="route-twitter-url" name="twitter:url" content={pageMetadata.canonical} />
+        <meta key="route-twitter-title" name="twitter:title" content={pageMetadata.title} />
+        <meta key="route-twitter-description" name="twitter:description" content={pageMetadata.description} />
+        <meta key="route-twitter-image" name="twitter:image" content={pageMetadata.image} />
       </Head>
       <ThemeProvider attribute="data-theme" defaultTheme="dark">
         {/* Global Style overrides to enforce absolute theme token syncing */}
@@ -85,8 +110,20 @@ export default function App({ Component, pageProps }: AppProps) {
             transition: background 0.3s ease, background-color 0.3s ease, color 0.3s ease;
             margin: 0;
           }
+          :focus-visible {
+            outline: 3px solid var(--accent-primary) !important;
+            outline-offset: 3px !important;
+          }
           main {
             background: transparent !important;
+          }
+          @media (prefers-reduced-motion: reduce) {
+            *, *::before, *::after {
+              scroll-behavior: auto !important;
+              animation-duration: 0.01ms !important;
+              animation-iteration-count: 1 !important;
+              transition-duration: 0.01ms !important;
+            }
           }
         `}} />
 
@@ -99,14 +136,24 @@ export default function App({ Component, pageProps }: AppProps) {
         <CommandPalette />
         <PageChrome />
         {/* Every navigation gets a soft rise-in so page changes feel alive */}
-        <motion.div
-          key={router.route}
-          initial={{ opacity: 0, y: 14 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.3, ease: 'easeOut' }}
-        >
-          <Component {...pageProps} />
-        </motion.div>
+        <MotionConfig reducedMotion="user">
+          <motion.div
+            key={router.route}
+            initial={{ opacity: 0, y: 14 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.3, ease: 'easeOut' }}
+          >
+            {needsRecoveryBoundary ? (
+              <PageErrorBoundary
+                key={router.route}
+                title={router.pathname.startsWith('/contests') ? 'The contest arena hit a problem' : router.pathname === '/duel' ? 'The duel arena hit a problem' : 'Practice hit a problem'}
+                demoHref={guestDemosEnabled() && router.pathname !== '/duel' ? demoHref : undefined}
+              >
+                <Component {...pageProps} />
+              </PageErrorBoundary>
+            ) : <Component {...pageProps} />}
+          </motion.div>
+        </MotionConfig>
       </ThemeProvider>
     </SessionProvider>
   );

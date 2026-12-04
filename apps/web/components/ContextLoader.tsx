@@ -8,6 +8,7 @@
 
 import { motion } from 'framer-motion';
 import { CSSProperties } from 'react';
+import { phase0RecoveryEnabled } from '../lib/api';
 
 type LoaderContext = 'contest' | 'duel' | 'practice' | 'interview' | 'community' | 'coins' | 'generic';
 
@@ -29,6 +30,7 @@ interface ContextLoaderProps {
 
 export default function ContextLoader({ context = 'generic', label, compact = false }: ContextLoaderProps) {
   const theme = THEME[context];
+  const showSkeleton = phase0RecoveryEnabled();
 
   const wrap: CSSProperties = {
     display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
@@ -62,6 +64,54 @@ export default function ContextLoader({ context = 'generic', label, compact = fa
       >
         {label || theme.label}
       </motion.p>
+      {showSkeleton && (
+        <div aria-hidden="true" style={{ width: compact ? 180 : 280, display: 'grid', gap: 7, marginTop: 2 }}>
+          {[1, 0.72, 0.88].map((width, index) => (
+            <motion.div
+              key={index}
+              animate={{ opacity: [0.35, 0.7, 0.35] }}
+              transition={{ repeat: Infinity, duration: 1.4, delay: index * 0.12 }}
+              style={{
+                width: `${width * 100}%`,
+                height: compact ? 6 : 8,
+                borderRadius: 999,
+                background: 'var(--border-color)'
+              }}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function ServerWakingBanner({ visible, onRetry }: { visible: boolean; onRetry?: () => void }) {
+  if (!visible) return null;
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      style={{
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 12,
+        flexWrap: 'wrap',
+        padding: '12px 16px',
+        marginBottom: 16,
+        borderRadius: 12,
+        background: 'rgba(251, 191, 36, 0.1)',
+        border: '1px solid rgba(251, 191, 36, 0.35)',
+        color: 'var(--text-main)'
+      }}
+    >
+      <span>The server is waking up. This can take a few seconds.</span>
+      {onRetry && (
+        <button type="button" onClick={onRetry} style={{ color: 'var(--accent-primary)', background: 'transparent', border: 0, cursor: 'pointer', fontWeight: 700 }}>
+          Retry now
+        </button>
+      )}
     </div>
   );
 }

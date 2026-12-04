@@ -5,10 +5,11 @@
  */
 
 import { Queue } from 'bullmq';
-import { CodeforcesContestSyncJob, JudgeSubmissionJob, PlagiarismCheckJob, QUEUE_NAMES } from './jobTypes';
+import { CodeforcesContestSyncJob, JudgeDeadLetterJob, JudgeSubmissionJob, PlagiarismCheckJob, QUEUE_NAMES } from './jobTypes';
 import { getSharedRedisConnection } from './redis';
 
 let judgeQueue: Queue<JudgeSubmissionJob> | null = null;
+let judgeDeadLetterQueue: Queue<JudgeDeadLetterJob> | null = null;
 let externalSyncQueue: Queue<CodeforcesContestSyncJob> | null = null;
 let rewardsQueue: Queue | null = null;
 let autoFinalizeQueue: Queue | null = null; 
@@ -27,6 +28,19 @@ export function getJudgeQueue() {
     });
   }
   return judgeQueue;
+}
+
+export function getJudgeDeadLetterQueue() {
+  if (!judgeDeadLetterQueue) {
+    judgeDeadLetterQueue = new Queue<JudgeDeadLetterJob>(QUEUE_NAMES.judgeDeadLetter, {
+      connection: getSharedRedisConnection(),
+      defaultJobOptions: {
+        removeOnComplete: false,
+        removeOnFail: false
+      }
+    });
+  }
+  return judgeDeadLetterQueue;
 }
 
 export function getExternalSyncQueue() {
@@ -111,6 +125,11 @@ export async function startCronJobs() {
 export async function enqueueJudgeSubmission(submissionId: string) {
   const job = await getJudgeQueue().add('judge-submission', { submissionId }, { jobId: `judge:${submissionId}` });
   return { id: String(job.id), name: job.name, queue: QUEUE_NAMES.judge };
+}
+
+export async function getJudgeSubmissionJobState(submissionId: string) {
+  const job = await getJudgeQueue().getJob(`judge:${submissionId}`);
+  return job ? job.getState() : null;
 }
 
 export async function enqueueCodeforcesContestSync(contestId: string, dedupeKey?: string) {

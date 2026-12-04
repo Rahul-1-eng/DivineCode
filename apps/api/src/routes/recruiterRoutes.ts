@@ -11,6 +11,10 @@ import pdfParse from 'pdf-parse';
 import { prisma } from '../prisma/client';
 import { resolvedViewerFromRequest } from '../modules/contests/contestRules';
 import { processRecruiterTurn, generateRoundOpening, generateSessionReport, parseResumeToProfile, RecruiterAiUnavailableError } from '../modules/ai/aiService';
+import { recruiterTurnInputSchema, recruiterTurnRequestIdSchema, sessionReportSchema } from '../modules/ai/interviewSchemas';
+import { calculateInterviewRoundScorecard } from '../modules/ai/interviewScorecard';
+import { consumeInterviewTurnQuota, InterviewTurnRateLimitError } from '../modules/ai/interviewTurnRateLimit';
+import { getSharedRedisConnection } from '../queues/redis';
 import { executeSubmission } from '../modules/judge/judge0Service';
 import { createRazorpayOrder, verifyRazorpaySignature, razorpayEnabled, razorpayKeyId } from '../modules/payments/razorpayService';
 import {
@@ -23,6 +27,11 @@ import { otpChannel, generateOtp, hashOtp, verifyOtpHash, deliverOtp } from '../
 import { sendNotification } from './notificationRoutes';
 
 export const recruiterRouter = Router();
+const interviewScorecardEnabled = process.env.AI_INTERVIEW_SCORECARD_ENABLED === 'true';
+const interviewInputBoundsEnabled = process.env.AI_INTERVIEW_COST_GUARD_ENABLED === 'true';
+const interviewTurnIdempotencyEnabled = process.env.AI_INTERVIEW_TURN_IDEMPOTENCY_ENABLED === 'true';
+const interviewTurnRateLimitEnabled = process.env.AI_INTERVIEW_RATE_LIMIT_ENABLED === 'true';
+const interviewTurnRateLimitPerMinute = Number(process.env.AI_INTERVIEW_TURNS_PER_MINUTE || 10);
 
 const SESSION_COST = 100;
 const FREE_TRIALS = 0;
@@ -421,7 +430,7 @@ recruiterRouter.post('/sessions', async (req, res) => {
       return res.status(409).json({ error: 'This coupon was already used — remove it and retry.', code: 'COUPON_USED' });
     }
     if (err.message === 'TRIALS_EXHAUSTED') {
-      return res.status(402).json({ error: 'Your free trials are used up. Sessions now cost coins.', required: SESSION_COST });
+      return res.status(402).json({ error: 'Your interview trial is no longer available. Start a session with coins.', required: SESSION_COST });
     }
     if (err instanceof RecruiterAiUnavailableError) {
       return res.status(503).json({ error: 'The interview engine is temporarily unavailable. You were not charged — please try again.', retryable: true });
@@ -1411,12 +1420,18 @@ recruiterRouter.get('/sessions/:id/report', async (req, res) => {
         avgTechnical: avg(scored.map(t => t.technicalScore || 0)),
         avgFluency: avg(scored.map(t => t.fluencyScore || 0)),
         answersGiven: r.turns.filter(t => t.role === 'CANDIDATE').length,
-        reached: r.turns.length > 0 || r.passed !== null
+        reached: r.turns.length > 0 || r.passed !== null,
+        ...(interviewScorecardEnabled ? { scorecard: calculateInterviewRoundScorecard(r.turns) } : {})
       };
     });
 
     // Narrative debrief is expensive — generate once, then serve from cache.
-    let aiReport = session.reportJson as any;
+    const cachedReport = sessionReportSchema.safeParse(session.reportJson);
+    let aiReport = cachedReport.success ? cachedReport.data : null;
+    if (session.reportJson && !cachedReport.success) {
+      console.warn(`[Recruiter Report] Cached debrief for session ${session.id} failed schema validation; regenerating.`);
+    }
+
     if (!aiReport) {
       aiReport = await generateSessionReport(
         session.profile,
@@ -1471,11 +1486,32 @@ recruiterRouter.post('/sessions/:id/rounds/:roundId/turn', async (req, res) => {
     const user = await prisma.user.findUnique({ where: { email: viewer.email } });
     if (!user) return res.status(404).json({ error: 'User not found' });
 
-    const { userResponse, codeSnapshot, executionResult } = req.body;
+    const parsedTurnInput = interviewInputBoundsEnabled
+      ? recruiterTurnInputSchema.safeParse(req.body)
+      : null;
+    if (parsedTurnInput && !parsedTurnInput.success) {
+      return res.status(413).json({
+        error: 'Interview turn context exceeds the configured limits. Shorten your answer or code and retry.',
+        limits: { userResponseCharacters: 4000, codeSnapshotCharacters: 4000, executionResultCharacters: 1200 }
+      });
+    }
+    const parsedRequestId = interviewTurnIdempotencyEnabled && req.body.requestId !== undefined
+      ? recruiterTurnRequestIdSchema.safeParse(req.body.requestId)
+      : null;
+    if (parsedRequestId && !parsedRequestId.success) {
+      return res.status(400).json({ error: 'Interview turn requestId must be a UUID.' });
+    }
+    const { userResponse, codeSnapshot, executionResult } = parsedTurnInput?.success ? parsedTurnInput.data : req.body;
     const { id: sessionId, roundId } = req.params;
 
-    if (!userResponse || userResponse.trim() === '') {
+    if (typeof userResponse !== 'string' || userResponse.trim() === '') {
       return res.status(400).json({ error: 'Audio transcript missing.' });
+    }
+    if (codeSnapshot !== undefined && typeof codeSnapshot !== 'string') {
+      return res.status(400).json({ error: 'Code snapshot must be text.' });
+    }
+    if (executionResult !== undefined && typeof executionResult !== 'string') {
+      return res.status(400).json({ error: 'Execution output must be text.' });
     }
 
     // 1. Fetch deep session state to provide LLM context
@@ -1492,6 +1528,12 @@ recruiterRouter.post('/sessions/:id/rounds/:roundId/turn', async (req, res) => {
     }
 
     if (session.status !== 'IN_PROGRESS') {
+      if (parsedRequestId?.success) {
+        const replay = session.rounds
+          .flatMap(roundState => roundState.turns)
+          .find(turn => turn.role === 'CANDIDATE' && turn.requestId === parsedRequestId.data && turn.replayResponse);
+        if (replay?.replayResponse) return res.json(replay.replayResponse);
+      }
       return res.status(409).json({ error: 'This interview session has already concluded.', sessionStatus: session.status });
     }
 
@@ -1504,11 +1546,55 @@ recruiterRouter.post('/sessions/:id/rounds/:roundId/turn', async (req, res) => {
     }
 
     if (round.order !== session.currentRound || round.endedAt) {
+      if (parsedRequestId?.success) {
+        const replay = await prisma.interviewTurn.findFirst({
+          where: {
+            roundId: round.id,
+            role: 'CANDIDATE',
+            requestId: parsedRequestId.data
+          },
+          select: { replayResponse: true }
+        });
+        if (replay?.replayResponse) return res.json(replay.replayResponse);
+      }
       return res.status(409).json({ error: 'This round is no longer active.', currentRound: session.currentRound });
     }
 
+    const requestId = interviewTurnIdempotencyEnabled && parsedRequestId?.success
+      ? parsedRequestId.data
+      : undefined;
+    if (requestId) {
+      const replay = await prisma.interviewTurn.findFirst({
+        where: { roundId: round.id, role: 'CANDIDATE', requestId },
+        select: { replayResponse: true }
+      });
+      if (replay?.replayResponse) return res.json(replay.replayResponse);
+    }
+
+    if (interviewTurnRateLimitEnabled) {
+      try {
+        await consumeInterviewTurnQuota(
+          getSharedRedisConnection(),
+          user.id,
+          interviewTurnRateLimitPerMinute
+        );
+      } catch (error) {
+        if (error instanceof InterviewTurnRateLimitError) {
+          res.setHeader('Retry-After', '60');
+          return res.status(429).json({ error: error.message, retryAfterSeconds: 60 });
+        }
+        console.error('[Interview Turn Rate Limit Error]', error);
+        return res.status(503).json({ error: 'Interview capacity protection is temporarily unavailable. Please retry shortly.' });
+      }
+    }
+
     // 3. Map existing database turns for the LLM context window
-    const mappedHistory = round.turns.map(t => ({ role: t.role, text: t.text }));
+    const mappedHistory = round.turns
+      .slice(interviewInputBoundsEnabled ? -12 : 0)
+      .map(t => ({
+        role: t.role,
+        text: interviewInputBoundsEnabled ? t.text.slice(0, 1200) : t.text
+      }));
 
     // 4. Trigger inference FIRST — nothing is persisted unless the interviewer
     // actually responds, so a failed call is safely retryable by the client.
@@ -1531,9 +1617,42 @@ recruiterRouter.post('/sessions/:id/rounds/:roundId/turn', async (req, res) => {
     }
 
     // 6. Persist the full exchange atomically
-    await prisma.$transaction(async (tx) => {
+    const sessionStatus = evaluation.concludeRound
+      ? (evaluation.roundPassed === true ? (advancing ? 'IN_PROGRESS' : 'PASSED') : 'FAILED')
+      : 'IN_PROGRESS';
+    const turnResponse = {
+      success: true,
+      reply: evaluation.speech,
+      technicalScore: evaluation.technicalScore,
+      fluencyScore: evaluation.fluencyScore,
+      ...(interviewScorecardEnabled ? {
+        correctnessScore: evaluation.correctnessScore,
+        complexityScore: evaluation.complexityScore,
+        communicationScore: evaluation.communicationScore,
+        hintProvided: evaluation.hintProvided
+      } : {}),
+      concludeRound: evaluation.concludeRound,
+      roundPassed: evaluation.roundPassed,
+      sessionStatus,
+      nextRound: advancing && nextRound && nextOpening ? {
+        id: nextRound.id,
+        order: nextRound.order,
+        type: nextRound.type,
+        problemStatement: nextOpening.problemStatement,
+        openingSpeech: nextOpening.speech
+      } : null
+    };
+
+    try {
+      await prisma.$transaction(async (tx) => {
       await tx.interviewTurn.create({
-        data: { roundId: round.id, role: 'CANDIDATE', text: userResponse, codeSnapshot: codeSnapshot || null }
+        data: {
+          roundId: round.id,
+          role: 'CANDIDATE',
+          text: userResponse,
+          codeSnapshot: codeSnapshot || null,
+          ...(requestId ? { requestId, replayResponse: turnResponse } : {})
+        }
       });
 
       await tx.interviewTurn.create({
@@ -1542,7 +1661,13 @@ recruiterRouter.post('/sessions/:id/rounds/:roundId/turn', async (req, res) => {
           role: 'INTERVIEWER',
           text: evaluation.speech,
           technicalScore: evaluation.technicalScore,
-          fluencyScore: evaluation.fluencyScore
+          fluencyScore: evaluation.fluencyScore,
+          ...(interviewScorecardEnabled ? {
+            correctnessScore: evaluation.correctnessScore,
+            complexityScore: evaluation.complexityScore,
+            communicationScore: evaluation.communicationScore,
+            hintProvided: evaluation.hintProvided
+          } : {})
         }
       });
 
@@ -1586,36 +1711,30 @@ recruiterRouter.post('/sessions/:id/rounds/:roundId/turn', async (req, res) => {
           });
         }
       }
-    }, { timeout: 30000, maxWait: 10000 });
-
-    // 7. Return the full state delta so the client never needs a refetch
-    const sessionStatus = evaluation.concludeRound
-      ? (evaluation.roundPassed === true ? (advancing ? 'IN_PROGRESS' : 'PASSED') : 'FAILED')
-      : 'IN_PROGRESS';
+      }, { timeout: 30000, maxWait: 10000 });
+    } catch (error: any) {
+      if (requestId && error?.code === 'P2002') {
+        const replay = await prisma.interviewTurn.findFirst({
+          where: { roundId: round.id, role: 'CANDIDATE', requestId },
+          select: { replayResponse: true }
+        });
+        if (replay?.replayResponse) return res.json(replay.replayResponse);
+      }
+      throw error;
+    }
 
     // Loop over → the debrief report email goes out while the verdict screen shows.
     if (sessionStatus === 'PASSED' || sessionStatus === 'FAILED') {
       mailInterviewConcluded(user.email, session.id, sessionStatus === 'PASSED');
     }
 
-    res.json({
-      success: true,
-      reply: evaluation.speech,
-      technicalScore: evaluation.technicalScore,
-      fluencyScore: evaluation.fluencyScore,
-      concludeRound: evaluation.concludeRound,
-      roundPassed: evaluation.roundPassed,
-      sessionStatus,
-      nextRound: advancing && nextRound && nextOpening ? {
-        id: nextRound.id,
-        order: nextRound.order,
-        type: nextRound.type,
-        problemStatement: nextOpening.problemStatement,
-        openingSpeech: nextOpening.speech
-      } : null
-    });
+    res.json(turnResponse);
 
   } catch (err: any) {
+    if (err instanceof InterviewTurnRateLimitError) {
+      res.setHeader('Retry-After', '60');
+      return res.status(429).json({ error: err.message, retryAfterSeconds: 60 });
+    }
     if (err instanceof RecruiterAiUnavailableError) {
       return res.status(503).json({ error: 'The interviewer engine is temporarily unreachable. Your answer was not lost — please resend it.', retryable: true });
     }

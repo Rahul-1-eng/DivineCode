@@ -2,7 +2,7 @@
  * @file coins.tsx
  * @author Rahul
  * @description Coin wallet — buy coins with real money (₹10 → 50 🪙 anchor)
- * once the 3 free AI-interview trials are burned. Razorpay for instant credit,
+ * for coin-gated AI interview sessions. Razorpay for instant credit,
  * manual UPI + UTR as the zero-dependency path, admin coupon codes and
  * lucky-day discounts on top. Admins also verify UTRs and mint coupons here.
  */
@@ -255,7 +255,7 @@ export default function CoinsWallet() {
           <div>
             <h1 style={{ margin: 0, fontSize: 'clamp(26px, 4vw, 34px)', fontWeight: 900 }}>🪙 Coin Wallet</h1>
             <p style={{ margin: '6px 0 0 0', color: 'var(--text-muted)', fontSize: 14 }}>
-              AI interview sessions cost {sessionCost} coins after your free trials. Anchor rate: <strong>50 coins = ₹10</strong>.
+              AI interview sessions currently cost {sessionCost} coins. Anchor rate: <strong>50 coins = ₹10</strong>.
             </p>
           </div>
           <div style={{ padding: '14px 26px', borderRadius: 16, background: 'var(--bg-card)', border: '1px solid var(--border-color)', textAlign: 'center' }}>
@@ -426,7 +426,7 @@ export default function CoinsWallet() {
           {!loaded ? (
             <ContextLoader context="coins" compact />
           ) : purchases.length === 0 ? (
-            <p style={{ color: 'var(--text-muted)', fontSize: 14 }}>No purchases yet — grab a pack above when your free trials run out.</p>
+            <p style={{ color: 'var(--text-muted)', fontSize: 14 }}>No purchases yet — buy a pack above to add coins to your balance.</p>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
               {purchases.map(p => {

@@ -21,6 +21,7 @@ export default function DivineLiveRoom() {
   const [error, setError] = useState<string | null>(null);
   const [viewers, setViewers] = useState(1);
   const [ending, setEnding] = useState(false);
+  const [presenceConnected, setPresenceConnected] = useState(false);
 
   useEffect(() => {
     if (!id) return;
@@ -32,7 +33,12 @@ export default function DivineLiveRoom() {
     // Presence: join the socket room so the viewer counter is real, and get
     // told immediately if the host ends the stream.
     const socket: Socket = io(getApiBaseUrlForClient(), { transports: ['websocket', 'polling'], reconnection: true, reconnectionDelayMax: 5000, timeout: 10000 });
-    socket.emit('join-live-room', id);
+    const joinRoom = () => {
+      setPresenceConnected(true);
+      socket.emit('join-live-room', id);
+    };
+    socket.on('connect', joinRoom);
+    socket.on('disconnect', () => setPresenceConnected(false));
     socket.on('live-viewer-count', (payload: { roomId: string; count: number }) => {
       if (payload.roomId === id) setViewers(Math.max(1, payload.count));
     });
@@ -43,7 +49,8 @@ export default function DivineLiveRoom() {
     });
 
     return () => {
-      socket.emit('leave-live-room', id);
+      if (socket.connected) socket.emit('leave-live-room', id);
+      socket.off('connect', joinRoom);
       socket.disconnect();
     };
   }, [id]);
@@ -121,7 +128,9 @@ export default function DivineLiveRoom() {
               🏁 {room.contest.title}
             </a>
           )}
-          <span style={{ ...styles.chip, color: '#4ade80' }}>👁 {viewers} watching</span>
+          <span style={{ ...styles.chip, color: presenceConnected ? '#4ade80' : '#fbbf24' }} role="status" aria-live="polite">
+            {presenceConnected ? `👁 ${viewers} watching` : 'Reconnecting viewer count…'}
+          </span>
         </div>
         <div style={{ display: 'flex', gap: 10 }}>
           {(data.isHost || data.isAdmin) && (

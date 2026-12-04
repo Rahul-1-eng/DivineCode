@@ -22,7 +22,11 @@ const WANDBOX_COMPILERS: Record<string, string> = {
   'javascript': 'nodejs-20.17.0'
 };
 
-export async function submitToWandbox(input: { sourceCode: string; language: string; stdin: string; }) {
+interface JudgeExecutionOptions {
+  retryTransientFailures?: boolean;
+}
+
+export async function submitToWandbox(input: { sourceCode: string; language: string; stdin: string; }, options: JudgeExecutionOptions = {}) {
   const normalizedLang = input.language.toLowerCase().replace('cpp', 'c++');
   const compiler = WANDBOX_COMPILERS[normalizedLang] || 'cpython-3.13.8';
 
@@ -50,7 +54,12 @@ export async function submitToWandbox(input: { sourceCode: string; language: str
 
     clearTimeout(timeoutId);
 
-    if (!response.ok) throw new Error(`Wandbox API rejected payload: ${response.status}`);
+    if (!response.ok) {
+      if (options.retryTransientFailures && (response.status === 429 || response.status >= 500)) {
+        throw new Error(`Wandbox temporarily unavailable: ${response.status}`);
+      }
+      throw new Error(`Wandbox API rejected payload: ${response.status}`);
+    }
     const data = await response.json();
 
     if (data.compiler_error || (data.status !== "0" && !data.program_message && !data.program_error)) {
@@ -67,6 +76,8 @@ export async function submitToWandbox(input: { sourceCode: string; language: str
     return { stdout: data.program_message || '', stderr: data.program_error || '', status: 'ACCEPTED' };
   } catch (error: any) {
     clearTimeout(timeoutId);
+    const transientFailure = error.name === 'AbortError' || error instanceof TypeError || /Wandbox temporarily unavailable/.test(error.message || '');
+    if (options.retryTransientFailures && transientFailure) throw error;
     if (error.name === 'AbortError') {
       return { verdict: 'TIME_LIMIT_EXCEEDED', stderr: 'Execution Timed Out (>12.00s limit)' };
     }
@@ -148,7 +159,7 @@ async function finalizeVerdict(submissionId: string, verdict: Verdict) {
   }
 }
 
-export async function judgeQueuedSubmission(submissionId: string) {
+export async function judgeQueuedSubmission(submissionId: string, options: JudgeExecutionOptions = {}) {
   const submission = await prisma.submission.findUnique({
     where: { id: submissionId },
     include: { problem: { include: { testcases: { orderBy: { order: 'asc' } } } }, contestProblem: true }
@@ -234,7 +245,7 @@ export async function judgeQueuedSubmission(submissionId: string) {
   }
 
   if (testcases.length === 0) {
-    const res = await submitToWandbox({ sourceCode: submission.code, language: submission.language, stdin: "1\n" });
+    const res = await submitToWandbox({ sourceCode: submission.code, language: submission.language, stdin: "1\n" }, options);
     const verdict = res.status === 'ACCEPTED' ? Verdict.ACCEPTED : Verdict.RUNTIME_ERROR;
     const judged = await prisma.submission.update({ where: { id: submission.id }, data: { status: 'FINISHED', verdict, judgeMessage: res.stderr || 'Executed successfully. No internal test cases to validate against.' } });
     
@@ -267,7 +278,7 @@ export async function judgeQueuedSubmission(submissionId: string) {
     
     const results = await Promise.all(chunk.map(async (testcase, idxOffset) => {
         const index = i + idxOffset;
-        const result = await submitToWandbox({ sourceCode: submission.code, language: submission.language, stdin: testcase.input });
+        const result = await submitToWandbox({ sourceCode: submission.code, language: submission.language, stdin: testcase.input }, options);
         const localVerdict = evaluateVerdict(result.status, result.stdout, testcase.expectedOutput, submission.problem?.checkerType || CheckerType.EXACT);
         return { index, testcase, result, localVerdict };
     }));

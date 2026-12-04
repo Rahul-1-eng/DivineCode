@@ -6,6 +6,7 @@
 
 export const QUEUE_NAMES = {
   judge: 'judge',
+  judgeDeadLetter: 'judge-dead-letter',
   externalSync: 'external-sync',
   contestRewards: 'contest-rewards',
   plagiarismCheck: 'plagiarism-check' // New Queue
@@ -13,6 +14,13 @@ export const QUEUE_NAMES = {
 
 export type JudgeSubmissionJob = {
   submissionId: string;
+};
+
+export type JudgeDeadLetterJob = {
+  submissionId: string;
+  originalJobId: string;
+  attemptsMade: number;
+  failure: string;
 };
 
 export type CodeforcesContestSyncJob = {

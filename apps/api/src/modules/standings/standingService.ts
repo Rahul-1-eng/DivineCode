@@ -7,6 +7,7 @@
 import { SubmissionSource, SubmissionStatus, Verdict, ContestStatus } from '@prisma/client';
 import { prisma } from '../../prisma/client';
 import { getSharedRedisConnection } from '../../queues/redis';
+import { isSubmissionAfterFreeze } from './standingRules';
 
 const redis = getSharedRedisConnection();
 const PENALTY_PER_WRONG_ATTEMPT = 50;
@@ -29,17 +30,30 @@ function isWrongAttempt(submission: any) {
   return ![Verdict.ACCEPTED, Verdict.PENDING, Verdict.SKIPPED, Verdict.JUDGE_ERROR, Verdict.COMPILATION_ERROR].includes(submission.verdict);
 }
 
-export async function recomputeContestStandings(contestId: string) {
+export async function recomputeContestStandings(
+  contestId: string,
+  options: { forceRefresh?: boolean } = { forceRefresh: true }
+) {
  const cacheKey = `contest:standings:${contestId}`;
 
-try {
-  const cached = await redis.get(cacheKey);
-  if (cached) {
-    console.log(`[STANDINGS] Cache hit for contest ${contestId}`);
-    return JSON.parse(cached);
+if (options.forceRefresh) {
+  try {
+    await redis.del(cacheKey);
+  } catch (err) {
+    console.error('[STANDINGS] Redis invalidation failed:', err);
   }
-} catch (err) {
-  console.error('[STANDINGS] Redis read failed:', err);
+}
+
+if (!options.forceRefresh) {
+  try {
+    const cached = await redis.get(cacheKey);
+    if (cached) {
+      console.log(`[STANDINGS] Cache hit for contest ${contestId}`);
+      return JSON.parse(cached);
+    }
+  } catch (err) {
+    console.error('[STANDINGS] Redis read failed:', err);
+  }
 }
 
 const resultRows = await prisma.$transaction(async (tx) => {
@@ -58,6 +72,7 @@ const resultRows = await prisma.$transaction(async (tx) => {
     if (!contest) throw new Error('Contest not found');
 
     const freezeTime = contest.freezeTime ? new Date(contest.freezeTime).getTime() : null;
+    const freezeEnabled = contest.status !== ContestStatus.ENDED;
     const pointsMap = new Map<string, number>();
     contest.problems.forEach(p => pointsMap.set(p.id, p.points));
 
@@ -70,7 +85,7 @@ const resultRows = await prisma.$transaction(async (tx) => {
 
       const pId = String(sub.contestProblemId);
       const submissionTime = new Date(sub.createdAt).getTime();
-      const isSubmissionFrozen = freezeTime !== null && submissionTime > freezeTime;
+      const isSubmissionFrozen = isSubmissionAfterFreeze(freezeTime, submissionTime, freezeEnabled);
       const isAccepted = (sub.verdict === Verdict.ACCEPTED || String(sub.verdict) === 'OK') && sub.status === SubmissionStatus.FINISHED;
 
       // --- TEAM LOGIC ---
@@ -96,7 +111,7 @@ const resultRows = await prisma.$transaction(async (tx) => {
       const iState = iMap.get(pId) || { wrongAttempts: 0, acceptedAt: undefined, manualPoints: null };
       
       if (!iState.acceptedAt) {
-        if (isAccepted) { iState.acceptedAt = sub.createdAt; }
+        if (isAccepted && !isSubmissionFrozen) { iState.acceptedAt = sub.createdAt; }
         else if (isWrongAttempt(sub) && !isSubmissionFrozen) { iState.wrongAttempts += 1; }
         
         if (sub.manualPoints !== null) iState.manualPoints = sub.manualPoints;

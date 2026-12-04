@@ -8,6 +8,13 @@ import axios from 'axios';
 import { prisma } from '../../prisma/client';
 import Anthropic from '@anthropic-ai/sdk';
 import { geminiGenerateContent, geminiConfigured } from './geminiKeys';
+import {
+  recruiterTurnEvaluationSchema,
+  recruiterScorecardTurnEvaluationSchema,
+  sessionReportSchema,
+  type ValidatedRecruiterTurnEvaluation,
+  type ValidatedSessionReport
+} from './interviewSchemas';
 // -----------------------------------------------------------------------------
 // Engine Configuration & Telemetry
 // -----------------------------------------------------------------------------
@@ -30,7 +37,7 @@ const CLAUDE_CHAT_MODEL = 'claude-opus-4-8';
 // Keep this in sync when features change.
 export const PLATFORM_GUIDE = `You are Divine AI Guide, the built-in assistant of DivineCode — a competitive programming and interview-prep platform. Besides algorithm help, resolve platform questions with these facts:
 - Practice: curated DSA problems with an in-browser judge (C++, Python, Java, JS), AI hints and complexity analysis, plus a voice coach that listens to spoken answers and scores technical accuracy and English fluency.
-- AI Recruiter (/recruiter): a 3-round mock interview — DSA with live code execution, then a resume-based deep dive, then behavioral. Every user gets 3 free interviews after verifying their mobile number with an OTP (one number = one set of trials); after that a session costs 100 coins, less on lucky days or with a coupon code. Uploading a resume PDF personalizes Round 2. When the loop ends, a hiring-committee report with scores, strengths, weaknesses and a prep plan is available and can be downloaded as a PDF.
+- AI Recruiter (/recruiter): a 3-round mock interview — DSA with live code execution, then a resume-based deep dive, then behavioral. Sessions are coin-gated (admins may be exempt); the entitlement panel shows the current price after applicable lucky-day or coupon discounts. Uploading a resume PDF personalizes Round 2. When the loop ends, a hiring-committee practice report with scores, strengths, weaknesses and a prep plan is available and can be downloaded as a PDF.
 - Real Recruiter marketplace (/recruiter/book): book a paid 1:1 LIVE VIDEO mock interview with a verified human recruiter. Two ways to pay: online (card / UPI / netbanking / wallet — instant), or manual UPI to the platform handle + submit the UTR which the admin verifies. Total = recruiter fee + platform fee (15%, minimum Rs.49; the platform-fee part is discounted on lucky days, the recruiter's fee never is). After payment the recruiter confirms they are free for the slot — usually with a quick phone call to the candidate — and only then does the private live video room unlock ("Join Live Interview" on the bookings page; the link is also emailed to both sides). "Payment Under Verification" = admin has not checked the UTR yet; "Awaiting Recruiter Confirmation" = paid, recruiter has not accepted the slot yet; if the recruiter declines, the admin settles the refund. Users can also apply to become a recruiter on the same page; listings go live after admin approval.
 - Contests: timed rated contests with live leaderboards; registering sends a confirmation email, and every user is emailed when a new contest is created. Duel: real-time 1v1 code battles.
 - Community: video tutorials and walkthroughs posted by users, plus DivineLive — go live camera-on from the Community Hub to discuss contest problems, and anyone online can join the room on video. Everyone gets an email when a stream starts or a tutorial is uploaded.
@@ -163,13 +170,7 @@ function sanitizeDescriptionForPrompt(html: string): string {
 }
 
 
-export interface RecruiterTurnEvaluation {
-  speech: string;
-  technicalScore: number;
-  fluencyScore: number;
-  concludeRound: boolean;
-  roundPassed: boolean | null;
-}
+export type RecruiterTurnEvaluation = ValidatedRecruiterTurnEvaluation;
 /**
  * Provides static fallback resources if AI resolution fails or dynamic generation times out.
  */
@@ -608,12 +609,6 @@ const GEMINI_MODEL_CHAIN = Array.from(new Set([
   'gemini-2.5-flash-lite'     // last resort: lite tier has its own (larger) daily quota
 ].filter(Boolean)));
 
-function clampScore(value: any, fallback = 50): number {
-  const n = Number(value);
-  if (!Number.isFinite(n)) return fallback;
-  return Math.max(0, Math.min(100, Math.round(n)));
-}
-
 /** Strict JSON extraction — throws (instead of returning {}) so the provider chain can advance. */
 function strictJsonExtract(text: string): any {
   const cleaned = text.replace(/<think>[\s\S]*?<\/think>/gi, '').replace(/```json/gi, '').replace(/```/g, '').trim();
@@ -902,32 +897,22 @@ RULES:
 4. Unless concluding, react specifically to what they said/wrote, then ask exactly ONE focused follow-up question. Never ask generic filler questions.
 5. This is answer #${candidateAnswers} of the round. If it is answer #6 or later you MUST conclude. Conclude earlier only if they have fully and optimally solved it, or are clearly unable to make progress.
 6. When concluding: give a short natural wrap-up, set "concludeRound" to true, and set "roundPassed" to your honest verdict for the ENTIRE round (pass means their overall performance would clear ${round.cutoffScore}/100). Otherwise "concludeRound" is false and "roundPassed" is null.
+${process.env.AI_INTERVIEW_SCORECARD_ENABLED === 'true' ? `7. Also score this answer from 0-100 on "correctnessScore" (factual and algorithmic correctness), "complexityScore" (time/space trade-off reasoning), and "communicationScore" (structured explanation). Set "hintProvided" true only if your speech gives the candidate a substantive hint that advances their solution; probing questions alone are not hints.
+8. Keep technicalScore and fluencyScore as overall legacy metrics; the new rubric scores are separate and must not be copied blindly from them.` : ''}
 
 Respond ONLY with raw JSON:
-{"speech": "...", "technicalScore": 0, "fluencyScore": 0, "concludeRound": false, "roundPassed": null}`;
+${process.env.AI_INTERVIEW_SCORECARD_ENABLED === 'true'
+    ? '{"speech": "...", "technicalScore": 0, "fluencyScore": 0, "correctnessScore": 0, "complexityScore": 0, "communicationScore": 0, "hintProvided": false, "concludeRound": false, "roundPassed": null}'
+    : '{"speech": "...", "technicalScore": 0, "fluencyScore": 0, "concludeRound": false, "roundPassed": null}'}`;
 
   return recruiterInference<RecruiterTurnEvaluation>(prompt, (raw) => {
-    if (typeof raw?.speech !== 'string' || raw.speech.trim().length < 10) throw new Error('Turn payload missing or truncated speech.');
-    const concludeRound = raw.concludeRound === true;
-    return {
-      speech: raw.speech.trim(),
-      technicalScore: clampScore(raw.technicalScore),
-      fluencyScore: clampScore(raw.fluencyScore),
-      concludeRound,
-      roundPassed: concludeRound ? raw.roundPassed === true : null
-    };
+    return process.env.AI_INTERVIEW_SCORECARD_ENABLED === 'true'
+      ? recruiterScorecardTurnEvaluationSchema.parse(raw)
+      : recruiterTurnEvaluationSchema.parse(raw);
   });
 }
 
-export interface SessionReport {
-  verdictSummary: string;
-  hireRecommendation: 'STRONG_HIRE' | 'HIRE' | 'LEAN_HIRE' | 'NO_HIRE';
-  overallScore: number;
-  strengths: string[];
-  weaknesses: string[];
-  roundAnalysis: { round: number; headline: string; analysis: string }[];
-  actionPlan: string[];
-}
+export type SessionReport = ValidatedSessionReport;
 
 /**
  * Post-mortem debrief for a concluded interview session. Deterministic score
@@ -980,22 +965,6 @@ Respond ONLY with raw JSON:
 {"verdictSummary": "...", "hireRecommendation": "HIRE", "overallScore": 0, "strengths": ["..."], "weaknesses": ["..."], "roundAnalysis": [{"round": 1, "headline": "...", "analysis": "..."}], "actionPlan": ["..."]}`;
 
   return recruiterInference<SessionReport>(prompt, (raw) => {
-    if (typeof raw?.verdictSummary !== 'string' || raw.verdictSummary.trim().length < 20) throw new Error('Report payload missing verdictSummary.');
-    const rec = ['STRONG_HIRE', 'HIRE', 'LEAN_HIRE', 'NO_HIRE'].includes(raw.hireRecommendation) ? raw.hireRecommendation : 'NO_HIRE';
-    return {
-      verdictSummary: raw.verdictSummary.trim(),
-      hireRecommendation: rec,
-      overallScore: clampScore(raw.overallScore),
-      strengths: Array.isArray(raw.strengths) ? raw.strengths.map(String).slice(0, 6) : [],
-      weaknesses: Array.isArray(raw.weaknesses) ? raw.weaknesses.map(String).slice(0, 6) : [],
-      roundAnalysis: Array.isArray(raw.roundAnalysis)
-        ? raw.roundAnalysis.slice(0, 3).map((r: any) => ({
-            round: Number(r?.round) || 0,
-            headline: String(r?.headline || '').substring(0, 120),
-            analysis: String(r?.analysis || '').substring(0, 1000)
-          }))
-        : [],
-      actionPlan: Array.isArray(raw.actionPlan) ? raw.actionPlan.map(String).slice(0, 6) : []
-    };
+    return sessionReportSchema.parse(raw);
   });
 }

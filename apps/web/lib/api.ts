@@ -3,6 +3,8 @@
  * @author Rahul Kumar Sahoo
  * @description Shared web API helpers that resolve the correct backend origin for local and deployed environments.
  */
+import type { Socket } from 'socket.io-client';
+
 function getApiBaseUrl(hostname?: string | null): string {
   const normalizedHost = (hostname || '').toLowerCase();
   if (normalizedHost === 'localhost' || normalizedHost === '127.0.0.1' || normalizedHost === '0.0.0.0' || normalizedHost.endsWith('.local')) {
@@ -54,6 +56,26 @@ export function getApiBaseUrlForClient(hostname?: string | null): string {
   return getApiBaseUrl(hostname);
 }
 
+export async function openSubmissionSocket(submissionId: string): Promise<Socket | null> {
+  if (process.env.NEXT_PUBLIC_SUBMISSION_SOCKET_EVENTS_ENABLED !== 'true') return null;
+  const token = await getApiToken();
+  if (!token) return null;
+  const { io } = await import('socket.io-client');
+
+  const socket = io(getApiBaseUrl(), {
+    autoConnect: false,
+    auth: { token },
+    transports: ['websocket', 'polling'],
+    reconnection: true,
+    reconnectionDelay: 1000,
+    reconnectionDelayMax: 5000,
+    reconnectionAttempts: Infinity
+  });
+  socket.on('connect', () => socket.emit('joinSubmission', submissionId));
+  socket.connect();
+  return socket;
+}
+
 export class ApiError extends Error {
   status: number;
   data: any;
@@ -103,4 +125,114 @@ export async function fetchApi(endpoint: string, options: FetchOptions = {}) {
   }
 
   return data;
+}
+
+export interface RetryOptions {
+  maxAttempts?: number;
+  initialDelayMs?: number;
+  maxDelayMs?: number;
+  timeoutMs?: number;
+}
+
+function isRetryable(error: unknown) {
+  if (error instanceof ApiError) {
+    return error.status === 408 || error.status === 429 || error.status >= 500 || error.retryable;
+  }
+  return error instanceof TypeError || (error instanceof Error && error.name === 'AbortError');
+}
+
+export async function fetchApiWithRetry<T = any>(
+  endpoint: string,
+  options: FetchOptions = {},
+  retryOptions: RetryOptions = {}
+): Promise<T> {
+  const maxAttempts = Math.max(1, retryOptions.maxAttempts ?? 4);
+  const maxDelayMs = Math.max(0, retryOptions.maxDelayMs ?? 4000);
+  const timeoutMs = Math.max(1, retryOptions.timeoutMs ?? 8000);
+  let delayMs = Math.max(0, retryOptions.initialDelayMs ?? 400);
+
+  for (let attempt = 1; ; attempt += 1) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
+    const abortFromCaller = () => controller.abort();
+    if (options.signal?.aborted) controller.abort();
+    else options.signal?.addEventListener('abort', abortFromCaller, { once: true });
+
+    try {
+      return await fetchApi(endpoint, { ...options, signal: controller.signal }) as T;
+    } catch (error) {
+      const timedOut = controller.signal.aborted && !options.signal?.aborted;
+      if (options.signal?.aborted || attempt >= maxAttempts || (!timedOut && !isRetryable(error))) throw error;
+      await new Promise(resolve => setTimeout(resolve, delayMs));
+      delayMs = Math.min(maxDelayMs, Math.max(delayMs * 2, 100));
+    } finally {
+      clearTimeout(timeout);
+      options.signal?.removeEventListener('abort', abortFromCaller);
+    }
+  }
+}
+
+export function guestDemosEnabled() {
+  return process.env.NEXT_PUBLIC_ENABLE_GUEST_DEMOS !== 'false';
+}
+
+export function phase0RecoveryEnabled() {
+  return process.env.NEXT_PUBLIC_PHASE0_RECOVERY_ENABLED !== 'false';
+}
+
+export async function waitForSubmissionStatus(
+  submissionId: string,
+  options: { timeoutMs?: number; pollIntervalMs?: number; signal?: AbortSignal; socket?: Socket | null } = {}
+) {
+  const timeoutMs = options.timeoutMs ?? 120000;
+  const pollIntervalMs = options.pollIntervalMs ?? 1500;
+  const deadline = Date.now() + timeoutMs;
+  let submissionEventReceived = false;
+  const onSubmissionJudged = (submission: { id?: string }) => {
+    if (submission?.id === submissionId) submissionEventReceived = true;
+  };
+  options.socket?.on('submission:judged', onSubmissionJudged);
+
+  try {
+    while (Date.now() < deadline) {
+      if (options.signal?.aborted) throw new DOMException('Submission status wait was cancelled', 'AbortError');
+      const result = await fetchApiWithRetry(
+        `/api/v2/submissions/${encodeURIComponent(submissionId)}/status`,
+        { signal: options.signal },
+        { maxAttempts: 3, initialDelayMs: 300, maxDelayMs: 1500, timeoutMs: 8000 }
+      );
+      if (result?.submission?.status === 'FINISHED' || result?.submission?.status === 'FAILED') return result;
+      const delayMs = submissionEventReceived ? 0 : pollIntervalMs;
+      submissionEventReceived = false;
+      await new Promise<void>((resolve, reject) => {
+        const cleanup = () => options.signal?.removeEventListener('abort', abort);
+        const timer = setTimeout(() => {
+          options.socket?.off('submission:judged', onWake);
+          cleanup();
+          resolve();
+        }, delayMs);
+        const abort = () => {
+          clearTimeout(timer);
+          options.socket?.off('submission:judged', onWake);
+          cleanup();
+          reject(new DOMException('Submission status wait was cancelled', 'AbortError'));
+        };
+        const onWake = (submission: { id?: string }) => {
+          if (submission?.id !== submissionId) return;
+          submissionEventReceived = true;
+          clearTimeout(timer);
+          options.socket?.off('submission:judged', onWake);
+          cleanup();
+          resolve();
+        };
+        options.socket?.on('submission:judged', onWake);
+        options.signal?.addEventListener('abort', abort, { once: true });
+        if (options.signal?.aborted) abort();
+      });
+    }
+  } finally {
+    options.socket?.off('submission:judged', onSubmissionJudged);
+  }
+
+  throw new Error('Timed out while waiting for the judge. Your submission may still be processing.');
 }

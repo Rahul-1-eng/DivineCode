@@ -12,7 +12,7 @@ import { io, Socket } from 'socket.io-client';
 import { motion, AnimatePresence } from 'framer-motion';
 import toast, { Toaster } from 'react-hot-toast';
 import { useTheme } from 'next-themes';
-import { fetchApi } from '../../../../lib/api';
+import { fetchApi, openSubmissionSocket, waitForSubmissionStatus } from '../../../../lib/api';
 
 export async function getServerSideProps() { return { props: {} }; }
 
@@ -609,10 +609,23 @@ export default function ContestProblemWorkspace() {
         signal: controller.signal
       });
 
-      const judgeData = await fetchApi(`/api/v2/submissions/${submission.id}/judge?wait=true`, { 
-        method: 'POST',
-        signal: controller.signal
-      });
+      let judgeData;
+      if (submission.queued === true) {
+        const submissionSocket = await openSubmissionSocket(submission.id);
+        try {
+          judgeData = await waitForSubmissionStatus(submission.id, {
+            signal: controller.signal,
+            socket: submissionSocket
+          });
+        } finally {
+          submissionSocket?.disconnect();
+        }
+      } else {
+        judgeData = await fetchApi(`/api/v2/submissions/${submission.id}/judge?wait=true`, {
+          method: 'POST',
+          signal: controller.signal
+        });
+      }
       clearTimeout(timeoutId);
 
       const sub = judgeData.submission;

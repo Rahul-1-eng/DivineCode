@@ -18,6 +18,9 @@ model User {
   rating                      Int                      @default(1200)
   duelRating                  Int                      @default(1200)
   globalRating                Int                      @default(1200)
+  contestGlickoRating         Float                    @default(1500)
+  contestGlickoDeviation      Float                    @default(350)
+  contestGlickoVolatility     Float                    @default(0.06)
   coins                       Int                      @default(300)
   createdAt                   DateTime                 @default(now())
   updatedAt                   DateTime                 @updatedAt
@@ -56,9 +59,14 @@ model User {
   battleKits                  BattleKit[]
   submissions                 Submission[]
   contestParticipants         ContestParticipant[]
+  contestAnnouncements       ContestAnnouncement[]       @relation("ContestAnnouncementAuthor")
+  askedContestClarifications ContestClarification[]      @relation("ContestClarificationAsker")
+  answeredContestClarifications ContestClarification[]   @relation("ContestClarificationAnswerer")
   activityLog                 ActivityLog[]
   liveRooms                   LiveRoom[]
   coinPurchases               CoinPurchase[]
+
+  similarityReviews          SubmissionSimilaritySignal[] @relation("SimilaritySignalReviewer")
 }
 
 model ActivityLog {
@@ -213,6 +221,8 @@ model Submission {
   isFlagged      Boolean                @default(false)
   manualPoints   Int?
   reports        SubmissionReport[]
+  similarityAsA  SubmissionSimilaritySignal[] @relation("SimilaritySubmissionA")
+  similarityAsB  SubmissionSimilaritySignal[] @relation("SimilaritySubmissionB")
 
   @@unique([source, externalSubmissionId])
   @@index([participantId])
@@ -235,6 +245,33 @@ model SubmissionReport {
   reporter   User       @relation(fields: [reporterId], references: [id], onDelete: Cascade)
 
   @@unique([submissionId, reporterId])
+}
+
+model SubmissionSimilaritySignal {
+  id             String   @id @default(cuid())
+  contestId      String
+  submissionAId  String
+  submissionBId  String
+  score          Int
+  algorithm      String   @default("winnowing-v1")
+  createdAt      DateTime @default(now())
+  reviewStatus   SimilarityReviewStatus @default(PENDING)
+  reviewedAt     DateTime?
+  reviewedById   String?
+
+  contest      Contest    @relation(fields: [contestId], references: [id], onDelete: Cascade)
+  submissionA  Submission @relation("SimilaritySubmissionA", fields: [submissionAId], references: [id], onDelete: Cascade)
+  submissionB  Submission @relation("SimilaritySubmissionB", fields: [submissionBId], references: [id], onDelete: Cascade)
+  reviewedBy   User?      @relation("SimilaritySignalReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@unique([submissionAId, submissionBId, algorithm])
+  @@index([contestId, reviewStatus, score(sort: Desc)])
+}
+
+enum SimilarityReviewStatus {
+  PENDING
+  REVIEWED
+  DISMISSED
 }
 
 enum ReportStatus {
@@ -333,6 +370,8 @@ model Contest {
   description                  String?              @db.Text
   type                         ContestType          @default(GROUP)
   status                       ContestStatus        @default(DRAFT)
+  rewardsProcessedAt           DateTime?
+  startNotificationsSentAt     DateTime?
   startTime                    DateTime
   endTime                      DateTime
   freezeTime                   DateTime?
@@ -356,9 +395,44 @@ model Contest {
   teams                        ContestTeam[]
   teamMessages                 TeamMessage[]
   liveRooms                    LiveRoom[]
+  similaritySignals            SubmissionSimilaritySignal[]
+  announcements                ContestAnnouncement[]
+  clarifications               ContestClarification[]
 
   @@index([status, startTime])
   @@index([createdById])
+}
+
+model ContestAnnouncement {
+  id        String   @id @default(cuid())
+  contestId String
+  authorId  String
+  title     String
+  message   String   @db.Text
+  createdAt DateTime @default(now())
+
+  contest Contest @relation(fields: [contestId], references: [id], onDelete: Cascade)
+  author  User    @relation("ContestAnnouncementAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([contestId, createdAt])
+}
+
+model ContestClarification {
+  id          String    @id @default(cuid())
+  contestId   String
+  askedById   String
+  answeredById String?
+  question    String    @db.Text
+  answer      String?   @db.Text
+  createdAt   DateTime  @default(now())
+  answeredAt  DateTime?
+
+  contest   Contest @relation(fields: [contestId], references: [id], onDelete: Cascade)
+  askedBy   User    @relation("ContestClarificationAsker", fields: [askedById], references: [id], onDelete: Cascade)
+  answeredBy User?   @relation("ContestClarificationAnswerer", fields: [answeredById], references: [id], onDelete: SetNull)
+
+  @@index([contestId, createdAt])
+  @@index([askedById, contestId])
 }
 
 model ContestParticipant {
@@ -373,6 +447,9 @@ model ContestParticipant {
   isOfficial       Boolean                @default(true) // Ensure this exists to toggle access
   ratingBefore     Int?
   ratingAfter      Int?
+  contestGlickoRatingBefore Float?
+  contestGlickoRatingAfter  Float?
+  contestGlickoDeviationAfter Float?
   joinedAt         DateTime               @default(now())
   score            Int                    @default(0)
 
@@ -976,11 +1053,18 @@ model InterviewTurn {
   codeSnapshot   String?        @db.Text
   technicalScore Int?
   fluencyScore   Int?
+  correctnessScore Int?
+  complexityScore Int?
+  communicationScore Int?
+  hintProvided Boolean @default(false)
+  requestId String?
+  replayResponse Json?
   tags           String[] // e.g., ["arrays", "time-complexity"]
 
   createdAt DateTime @default(now())
 
   @@index([roundId, createdAt])
+  @@unique([roundId, requestId])
 }
 
 // AI Recruiter Enums

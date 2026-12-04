@@ -8,9 +8,9 @@ import { useEffect, useState, useRef, useMemo, CSSProperties } from 'react';
 import { useSession } from 'next-auth/react'; 
 import { motion, AnimatePresence } from 'framer-motion';
 import toast, { Toaster } from 'react-hot-toast';
-import { fetchApi } from '../lib/api';
+import { fetchApi, fetchApiWithRetry, guestDemosEnabled, phase0RecoveryEnabled } from '../lib/api';
 import FloatingWindow from '../components/FloatingWindow';
-import ContextLoader from '../components/ContextLoader';
+import ContextLoader, { ServerWakingBanner } from '../components/ContextLoader';
 import ChessGame from '../components/games/ChessGame';
 import Minesweeper from '../components/games/Minesweeper';
 import MemoryMatrix from '../components/games/MemoryMatrix';
@@ -37,6 +37,9 @@ export default function PracticePage() {
   const [problems, setProblems] = useState<any[]>([]);
   const [mcqData, setMcqData] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const [serverWaking, setServerWaking] = useState(false);
   
   // Tab State
   const [activeTab, setActiveTab] = useState<'coding' | 'logical' | 'community'>('coding');
@@ -82,20 +85,29 @@ export default function PracticePage() {
   // response refreshes it in the background (stale-while-revalidate).
   useEffect(() => {
     if (status === 'loading') return;
+    let active = true;
+    setLoadError('');
+    setServerWaking(false);
+    const wakingTimer = window.setTimeout(() => {
+      if (active && loading) setServerWaking(true);
+    }, 3000);
 
+    let hasCachedProblems = false;
     try {
       const cached = sessionStorage.getItem('dc-practice-data');
       if (cached) {
         const { problems: p, mcqs: m } = JSON.parse(cached);
-        if (Array.isArray(p) && p.length) { setProblems(p); setLoading(false); }
+        if (Array.isArray(p) && p.length) { hasCachedProblems = true; setProblems(p); setLoading(false); }
         if (Array.isArray(m) && m.length) setMcqData(m);
       }
     } catch { /* cache is best-effort only */ }
 
+    const fetchCatalog = phase0RecoveryEnabled() ? fetchApiWithRetry : fetchApi;
     Promise.allSettled([
-      fetchApi('/api/v2/ai-dataset'),
-      fetchApi('/api/v2/mcqs')
+      fetchCatalog('/api/v2/ai-dataset'),
+      fetchCatalog('/api/v2/mcqs')
     ]).then(([dsaRes, mcqRes]) => {
+      if (!active) return;
       const freshProblems = dsaRes.status === 'fulfilled' && Array.isArray(dsaRes.value.problems) ? dsaRes.value.problems : null;
       const freshMcqs = mcqRes.status === 'fulfilled' && Array.isArray(mcqRes.value) ? mcqRes.value : null;
       if (freshProblems) setProblems(freshProblems);
@@ -103,9 +115,19 @@ export default function PracticePage() {
       if (freshProblems || freshMcqs) {
         try { sessionStorage.setItem('dc-practice-data', JSON.stringify({ problems: freshProblems || [], mcqs: freshMcqs || [] })); } catch { /* quota */ }
       }
+      if (!freshProblems && !hasCachedProblems) {
+        setLoadError('The practice service is not responding. You can retry or browse the read-only sample problems.');
+      }
       setLoading(false);
-    }).catch(() => setLoading(false));
-  }, [session, status]);
+    }).finally(() => {
+      if (active) setServerWaking(false);
+    });
+
+    return () => {
+      active = false;
+      window.clearTimeout(wakingTimer);
+    };
+  }, [session, status, loadAttempt]);
 
   // COMMUNITY HUB FETCH
   useEffect(() => {
@@ -344,6 +366,20 @@ export default function PracticePage() {
             </p>
           </div>
         </motion.div>
+
+        {phase0RecoveryEnabled() && <ServerWakingBanner visible={loading && serverWaking} onRetry={() => setLoadAttempt(attempt => attempt + 1)} />}
+        {loadError && phase0RecoveryEnabled() && (
+          <div role="alert" style={{ marginBottom: 18, padding: 18, borderRadius: 14, border: '1px solid rgba(248, 113, 113, 0.4)', background: 'rgba(248, 113, 113, 0.08)', color: 'var(--text-main)' }}>
+            <p style={{ margin: '0 0 12px', color: 'var(--text-muted)' }}>{loadError}</p>
+            <button type="button" onClick={() => { setLoading(true); setLoadAttempt(attempt => attempt + 1); }} style={{ ...pill, cursor: 'pointer' }}>Retry question bank</button>
+            {guestDemosEnabled() && <a href="/practice/demo" style={{ ...pill, display: 'inline-block', marginLeft: 10 }}>Try demo problems</a>}
+          </div>
+        )}
+        {guestDemosEnabled() && (
+          <div style={{ marginBottom: 22, padding: '14px 18px', borderRadius: 14, background: 'var(--bg-panel)', border: '1px solid var(--border-color)', color: 'var(--text-muted)' }}>
+            Explore a read-only sample without waiting for the question bank. <a href="/practice/demo" style={{ color: 'var(--accent-primary)', fontWeight: 700 }}>Open demo problems</a>
+          </div>
+        )}
 
         {/* Master Tab Bar */}
         <div style={{ display: 'flex', gap: 15, marginBottom: 25, borderBottom: '1px solid var(--border-color)', paddingBottom: 15, overflowX: 'auto', whiteSpace: 'nowrap' }}>

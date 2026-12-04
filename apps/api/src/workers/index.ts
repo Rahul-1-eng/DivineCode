@@ -11,11 +11,12 @@ import { syncUserRatings } from '../modules/external-sync/profileSyncService';
 import { judgeQueuedSubmission } from '../modules/judge/judge0Service';
 import { processContestRewards } from '../modules/ratings/ratingService';
 import { endContestV2 } from '../modules/contests/contestService';
-import { CodeforcesContestSyncJob, JudgeSubmissionJob, ContestRewardsJob, PlagiarismCheckJob, QUEUE_NAMES } from '../queues/jobTypes';
+import { notifyParticipantsOfStartedContests } from '../modules/contests/contestStartNotifications';
+import { CodeforcesContestSyncJob, JudgeDeadLetterJob, JudgeSubmissionJob, ContestRewardsJob, PlagiarismCheckJob, QUEUE_NAMES } from '../queues/jobTypes';
 import { getSharedRedisConnection } from '../queues/redis';
-import { startCronJobs, enqueuePlagiarismCheck, enqueueCodeforcesContestSync } from '../queues/queues';
+import { startCronJobs, enqueuePlagiarismCheck, enqueueCodeforcesContestSync, getJudgeDeadLetterQueue } from '../queues/queues';
 import { prisma } from '../prisma/client';
-import { ContestStatus, Platform } from '@prisma/client';
+import { ContestStatus, Platform, SubmissionStatus, Verdict } from '@prisma/client';
 // apps/api/src/workers/index.ts
 
 import { 
@@ -38,36 +39,6 @@ function shouldStartWorkers() {
   return process.env.ENABLE_API_WORKERS === 'true';
 }
 
-// ==========================================
-// Plagiarism Math Engine
-// ==========================================
-function normalizeCodeForAST(code: string) {
-  return code
-    .replace(/\/\/.*|\/\*[\s\S]*?\*\//g, '') // Strip comments
-    .replace(/".*?"|'.*?'/g, '"STR"')        // Normalize strings to prevent string-bypass
-    .replace(/\b\d+\b/g, 'NUM')              // Normalize specific numbers
-    .replace(/\s+/g, '')                     // Erase all whitespace/formatting
-    .trim();
-}
-
-function calculateStructuralSimilarity(s1: string, s2: string): number {
-  const getNGrams = (s: string, n: number) => {
-    const grams = new Set<string>();
-    for (let i = 0; i <= s.length - n; i++) grams.add(s.substring(i, i + n));
-    return grams;
-  };
-  
-  const set1 = getNGrams(s1, 3); // 3-gram sets
-  const set2 = getNGrams(s2, 3);
-  if (set1.size === 0 && set2.size === 0) return 1;
-  
-  let intersection = 0;
-  set1.forEach(g => { if (set2.has(g)) intersection++; });
-  const union = set1.size + set2.size - intersection;
-  return intersection / union;
-}
-// ==========================================
-
 async function handlePlagiarismJob(job: Job<PlagiarismCheckJob>) {
   const targetSub = await prisma.submission.findUnique({
     where: { id: job.data.submissionId },
@@ -88,13 +59,13 @@ async function handlePlagiarismJob(job: Job<PlagiarismCheckJob>) {
     take: 50 // Limit to last 50 successful subs to save CPU
   });
 
-  const normalizedTarget = normalizeCodeForAST(targetSub.code);
+  const normalizedTarget = normalize(targetSub.code);
   let highestSimilarity = 0;
   let matchedSubId = null;
 
   for (const hist of historicalSubmissions) {
     if (!hist.code) continue;
-    const similarity = calculateStructuralSimilarity(normalizedTarget, normalizeCodeForAST(hist.code));
+    const similarity = calculateSimilarity(normalizedTarget, normalize(hist.code));
     if (similarity > highestSimilarity) {
       highestSimilarity = similarity;
       matchedSubId = hist.id;
@@ -114,7 +85,9 @@ async function handlePlagiarismJob(job: Job<PlagiarismCheckJob>) {
 }
 
 async function handleJudgeJob(job: Job<JudgeSubmissionJob>) {
-  const result = await judgeQueuedSubmission(job.data.submissionId);
+  const result = await judgeQueuedSubmission(job.data.submissionId, {
+    retryTransientFailures: process.env.ASYNC_SUBMISSIONS_ENABLED === 'true'
+  });
   const io = activeIoInstance;
 
   if (io && result.submission.contestId && result.standings) {
@@ -138,6 +111,39 @@ async function handleJudgeJob(job: Job<JudgeSubmissionJob>) {
     contestId: result.submission.contestId,
     verdict: result.submission.verdict
   };
+}
+
+async function handleTerminalJudgeFailure(job: Job<JudgeSubmissionJob>, error: Error) {
+  const submissionId = job.data.submissionId;
+  const attempts = job.opts.attempts || 1;
+  if (job.attemptsMade < attempts) return;
+
+  const updated = await prisma.submission.updateMany({
+    where: { id: submissionId, status: { not: SubmissionStatus.FINISHED } },
+    data: {
+      status: SubmissionStatus.FINISHED,
+      verdict: Verdict.JUDGE_ERROR,
+      judgeMessage: 'The judging service failed after retrying. Please resubmit later.',
+      judgedAt: new Date()
+    }
+  });
+  if (!updated.count) return;
+
+  const failure = (error.message || 'Unknown judge worker failure').slice(0, 500);
+  try {
+    await getJudgeDeadLetterQueue().add('judge-dead-letter', {
+      submissionId,
+      originalJobId: String(job.id || `judge:${submissionId}`),
+      attemptsMade: job.attemptsMade,
+      failure
+    }, { jobId: `judge-dead-letter:${submissionId}` });
+  } catch (queueError) {
+    console.error(`[Judge DLQ] Could not record terminal failure for ${submissionId}:`, queueError);
+  }
+
+  const submission = await prisma.submission.findUnique({ where: { id: submissionId } });
+  if (!submission || !activeIoInstance) return;
+  activeIoInstance.to(`submission:${submissionId}`).emit('submission:judged', submission);
 }
 
 async function handleCodeforcesSyncJob(job: Job<CodeforcesContestSyncJob>) {
@@ -165,6 +171,8 @@ async function handleRewardsJob(job: Job<ContestRewardsJob>) {
 
 async function handleAutoFinalizeJob(job: Job) {
   if (job.name === 'check-expired-contests') {
+    await notifyParticipantsOfStartedContests();
+
     const expiredContests = await prisma.contest.findMany({
       where: { status: ContestStatus.RUNNING, endTime: { lte: new Date() } },
       select: { id: true }
@@ -270,7 +278,14 @@ export function startQueueWorkers(io?: Server) {
     drainDelay: 5000
   });
 
-  judgeWorker.on('failed', (job, err) => console.error(`Judge failed: ${job?.id}`, err));
+  judgeWorker.on('failed', (job, err) => {
+    console.error(`Judge failed: ${job?.id}`, err);
+    if (job && process.env.ASYNC_SUBMISSIONS_ENABLED === 'true') {
+      void handleTerminalJudgeFailure(job, err).catch((failureError) => {
+        console.error(`[Judge] Could not finalize exhausted job ${job.id}:`, failureError);
+      });
+    }
+  });
   externalSyncWorker.on('failed', (job, err) => console.error(`Sync failed: ${job?.id}`, err));
   rewardsWorker.on('failed', (job, err) => console.error(`Rewards failed: ${job?.id}`, err));
   autoFinalizeWorker.on('failed', (job, err) => console.error(`Auto-finalize failed: ${job?.id}`, err));

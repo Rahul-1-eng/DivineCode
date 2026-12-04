@@ -9,11 +9,16 @@ import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/router';
 import { io, Socket } from 'socket.io-client';
 import { motion, AnimatePresence } from 'framer-motion';
-import { fetchApi } from '../lib/api';
+import { fetchApi, guestDemosEnabled } from '../lib/api';
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:4000';
 const SOCKET_URL = process.env.NEXT_PUBLIC_SOCKET_URL || API_BASE_URL;
 const ICE_SERVERS = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
+const BOT_QUESTIONS = [
+  { id: 'demo-1', question: 'Which data structure supports average O(1) key lookup?', options: ['Array', 'Hash map', 'Sorted linked list', 'Binary heap'], correctIndex: 1, concept: 'Hashing' },
+  { id: 'demo-2', question: 'Which traversal finds shortest paths in an unweighted graph?', options: ['DFS', 'BFS', 'In-order traversal', 'Topological sort'], correctIndex: 1, concept: 'Graphs' },
+  { id: 'demo-3', question: 'What is the time complexity of binary search on a sorted array?', options: ['O(1)', 'O(log n)', 'O(n)', 'O(n log n)'], correctIndex: 1, concept: 'Complexity' }
+];
 
 type DuelMode = 'menu' | 'custom_menu' | 'random_waiting' | 'custom_host_waiting' | 'playing';
 
@@ -31,6 +36,8 @@ export default function DuelPage() {
   const [roomId, setRoomId] = useState<string | null>(null);
   const [finished, setFinished] = useState(false);
   const [joined, setJoined] = useState(false);
+  const [botMode, setBotMode] = useState(false);
+  const [botQuestionIndex, setBotQuestionIndex] = useState(0);
   const [feedback, setFeedback] = useState('');
   const [time, setTime] = useState(20);
   
@@ -95,6 +102,7 @@ export default function DuelPage() {
     });
 
     socket.on('duel:start', (data) => { 
+      setBotMode(false);
       setRoomId(data.roomId); 
       setPlayers(data.players); 
       setDuelMode('playing');
@@ -103,6 +111,7 @@ export default function DuelPage() {
     });
     
     socket.on('duel:state', (state) => { 
+      setBotMode(false);
       setRoomId(state.roomId); 
       setPlayers(state.players); 
       setFinished(state.finished); 
@@ -197,9 +206,21 @@ export default function DuelPage() {
   useEffect(() => { stateRoomIdRef.current = roomId; }, [roomId]);
   useEffect(() => { messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages]);
 
-  function answer(index: number) { 
-    if (!socketRef.current || !roomId || !question || myAttempts >= 2 || lockedOptions.includes(index) || time <= 0) return; 
+  function answer(index: number) {
+    if ((!botMode && !socketRef.current) || !roomId || !question || myAttempts >= 2 || lockedOptions.includes(index) || time <= 0) return;
     setLockedOptions(prev => [...prev, index]); 
+    if (botMode) {
+      if (index === question.correctIndex) {
+        setFeedback('Correct! The Bot is thinking about the next question…');
+        window.setTimeout(() => advanceBotRound(true), 500);
+      } else {
+        const attempts = myAttempts + 1;
+        setMyAttempts(attempts);
+        setFeedback(attempts >= 2 ? `Not quite. The answer was ${question.options[question.correctIndex]}.` : 'Not quite. Try one more time.');
+        if (attempts >= 2) window.setTimeout(() => advanceBotRound(false), 900);
+      }
+      return;
+    }
     socketRef.current.emit('duel:answer', { roomId, questionId: question.id, answerIndex: index }); 
   }
 
@@ -215,7 +236,63 @@ export default function DuelPage() {
     return () => clearInterval(t); 
   }, [question, finished]);
 
+  useEffect(() => {
+    if (duelMode !== 'random_waiting' || botMode || !guestDemosEnabled()) return;
+    const timeout = window.setTimeout(() => {
+      if (socketRef.current?.connected) socketRef.current.disconnect();
+      startBotDuel('No opponent found in time. Starting a local practice match against Bot.');
+    }, 15000);
+    return () => window.clearTimeout(timeout);
+  }, [duelMode, botMode]);
+
+  useEffect(() => {
+    if (!botMode || !question || finished || time > 0) return;
+    advanceBotRound(false);
+  }, [botMode, question, finished, time]);
+
+  function startBotDuel(message = 'Local practice match against Bot. This match does not affect ratings.') {
+    socketRef.current?.disconnect();
+    const firstQuestion = BOT_QUESTIONS[0];
+    setBotMode(true);
+    setBotQuestionIndex(0);
+    setJoined(false);
+    setRoomId('local-bot');
+    setPlayers([
+      { id: 'local-player', name: session?.user?.name || 'You', score: 0 },
+      { id: 'local-bot-player', name: 'Bot', score: 0 }
+    ]);
+    setQuestion({ ...firstQuestion, number: 1, total: BOT_QUESTIONS.length });
+    setFinished(false);
+    setTime(20);
+    setMyAttempts(0);
+    setLockedOptions([]);
+    setFeedback('');
+    setDuelMode('playing');
+    setStatus(message);
+  }
+
+  function advanceBotRound(playerScored: boolean) {
+    const nextIndex = botQuestionIndex + 1;
+    setPlayers(previous => previous.map((player, index) => ({
+      ...player,
+      score: player.score + (index === 0 && playerScored ? 100 : index === 1 && botQuestionIndex % 2 === 1 ? 100 : 0)
+    })));
+    if (nextIndex >= BOT_QUESTIONS.length) {
+      setFinished(true);
+      setQuestion(null);
+      setStatus('Practice duel finished. No rating changes were made.');
+      return;
+    }
+
+    setBotQuestionIndex(nextIndex);
+    setQuestion({ ...BOT_QUESTIONS[nextIndex], number: nextIndex + 1, total: BOT_QUESTIONS.length });
+    setTime(20);
+    setMyAttempts(0);
+    setLockedOptions([]);
+  }
+
   function joinRandom() { 
+    setBotMode(false);
     if (!socketRef.current || joined) return; 
     const name = session?.user?.name || session?.user?.email || `Player-${Math.floor(Math.random() * 1000)}`; 
     const userEmail = session?.user?.email; 
@@ -344,7 +421,7 @@ export default function DuelPage() {
       
       <section style={arena}>
         <div style={hud}>
-          <span style={connected ? online : offline}>{connected ? 'SERVER ONLINE' : 'SERVER OFFLINE'}</span>
+          <span style={botMode || connected ? online : offline}>{botMode ? 'LOCAL BOT' : connected ? 'SERVER ONLINE' : guestDemosEnabled() ? 'SERVER OFFLINE · BOT AVAILABLE' : 'SERVER OFFLINE'}</span>
           <strong style={{ flex: '1 1 auto', textAlign: 'center', color: time <= 0 ? '#ef4444' : 'var(--text-main)' }}>{status}</strong>
           <span style={{ fontSize: 14, color: 'var(--text-muted)' }}>{roomId || 'Match not started'}</span>
         </div>
@@ -393,9 +470,13 @@ export default function DuelPage() {
 
         <div style={controlsContainer}>
           {!joined && duelMode === 'menu' && (
-            <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', width: '100%', maxWidth: 500, margin: '0 auto' }}>
-              <button onClick={joinRandom} disabled={!connected} style={{...joinBtn, flex: 1}}>🌍 Random Match</button>
-              <button onClick={() => setDuelMode('custom_menu')} disabled={!connected} style={{...ghostBtn, flex: 1, padding: 16, fontSize: 18}}>🔒 Custom Match</button>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 14, width: '100%', maxWidth: 500, margin: '0 auto' }}>
+              <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}>
+                <button onClick={joinRandom} disabled={!connected} style={{...joinBtn, flex: 1}}>🌍 Random Match</button>
+                <button onClick={() => setDuelMode('custom_menu')} disabled={!connected} style={{...ghostBtn, flex: 1, padding: 16, fontSize: 18}}>🔒 Custom Match</button>
+              </div>
+              {guestDemosEnabled() && <button type="button" onClick={() => startBotDuel()} style={{ ...ghostBtn, padding: 14, fontSize: 16 }}>🤖 Play a local practice duel vs Bot</button>}
+              {!connected && <button type="button" onClick={() => socketRef.current?.connect()} style={{ ...ghostBtn, padding: 12 }}>Retry server connection</button>}
             </div>
           )}
 

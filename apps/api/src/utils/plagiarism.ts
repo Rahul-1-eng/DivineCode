@@ -1,8 +1,9 @@
 // apps/api/src/utils/plagiarism.ts
 
+import { tokenizeForSimilarity } from './winnowingSimilarity';
+
 /**
- * Normalizes code by stripping comments and normalizing tokens.
- * Used for plagiarism detection to ensure variable renaming doesn't bypass checks.
+ * Normalizes code for the legacy similarity interface; this is not an AST parser.
  */
 export function normalizeCodeForAST(code: string): string {
   return code
@@ -14,13 +15,16 @@ export function normalizeCodeForAST(code: string): string {
 }
 
 /**
- * Calculates similarity between two strings using 3-gram sets.
+ * Calculates identifier-normalized token 3-gram Jaccard similarity.
  * Returns a score between 0.0 and 1.0.
  */
 export function calculateStructuralSimilarity(s1: string, s2: string): number {
-  const getNGrams = (s: string, n: number) => {
+  const getNGrams = (source: string, n: number) => {
     const grams = new Set<string>();
-    for (let i = 0; i <= s.length - n; i++) grams.add(s.substring(i, i + n));
+    const tokens = tokenizeForSimilarity(source);
+    for (let i = 0; i <= tokens.length - n; i++) {
+      grams.add(JSON.stringify(tokens.slice(i, i + n)));
+    }
     return grams;
   };
   
