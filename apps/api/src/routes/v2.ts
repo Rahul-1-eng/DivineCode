@@ -27,6 +27,7 @@ import {
   parseContestClarificationQuestion
 } from '../modules/contests/contestAnnouncement';
 import { contestHistoryQuerySchema, serializeContestHistory } from '../modules/contests/contestHistory';
+import { contestRanklistQuerySchema, serializeContestRanklist } from '../modules/contests/contestRanklist';
 import { scrapeProblemFromUrl } from '../modules/external-sync/problemScraper'; 
 import { generateToughTestCases } from '../modules/ai/aiService';
 import { ContestStatus } from '@prisma/client';
@@ -311,6 +312,68 @@ export function mountV2Routes(app: Express, io: Server) {
       }
     });
     const result = serializeContestHistory(contests, parsed.data.limit);
+    if (result.nextCursor) res.setHeader('X-Next-Cursor', result.nextCursor);
+    return res.json(result);
+  }));
+
+  router.get('/contests/:id/ranklist', asyncRoute(async (req, res) => {
+    if (process.env.CONTEST_RANKLIST_ENABLED !== 'true') {
+      return res.status(404).json({ error: 'Contest ranklists are disabled' });
+    }
+    const parsed = contestRanklistQuerySchema.safeParse(req.query);
+    if (!parsed.success) return res.status(400).json({ error: 'Invalid ranklist cursor or page size.' });
+    const contest = await prisma.contest.findUnique({
+      where: { id: req.params.id },
+      select: {
+        id: true,
+        title: true,
+        startTime: true,
+        durationMinutes: true,
+        type: true,
+        isRated: true,
+        status: true
+      }
+    });
+    if (!contest) return res.status(404).json({ error: 'Contest not found' });
+    if (contest.status !== ContestStatus.ENDED) {
+      return res.status(409).json({ error: 'The public ranklist is available after the contest is finalized.' });
+    }
+    if (parsed.data.cursor) {
+      const cursorStanding = await prisma.contestStanding.findFirst({
+        where: {
+          participantId: parsed.data.cursor,
+          contestId: contest.id,
+          participant: { isOfficial: true }
+        },
+        select: { participantId: true }
+      });
+      if (!cursorStanding) return res.status(400).json({ error: 'Invalid ranklist cursor.' });
+    }
+
+    const rows = await prisma.contestStanding.findMany({
+      where: { contestId: contest.id, participant: { isOfficial: true } },
+      orderBy: [{ rank: 'asc' }, { participantId: 'asc' }],
+      ...(parsed.data.cursor ? { cursor: { participantId: parsed.data.cursor }, skip: 1 } : {}),
+      take: parsed.data.limit + 1,
+      select: {
+        participantId: true,
+        rank: true,
+        score: true,
+        solved: true,
+        penalty: true,
+        participant: {
+          select: {
+            displayName: true,
+            teamName: true,
+            ratingBefore: true,
+            ratingAfter: true,
+            contestGlickoRatingBefore: true,
+            contestGlickoRatingAfter: true
+          }
+        }
+      }
+    });
+    const result = serializeContestRanklist(contest, rows, parsed.data.limit);
     if (result.nextCursor) res.setHeader('X-Next-Cursor', result.nextCursor);
     return res.json(result);
   }));

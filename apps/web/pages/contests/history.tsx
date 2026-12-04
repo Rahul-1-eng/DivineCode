@@ -3,6 +3,7 @@ import { useSession } from 'next-auth/react';
 import { fetchApi } from '../../lib/api';
 
 const contestHistoryEnabled = process.env.NEXT_PUBLIC_CONTEST_HISTORY_ENABLED === 'true';
+const contestRanklistEnabled = process.env.NEXT_PUBLIC_CONTEST_RANKLIST_ENABLED === 'true';
 
 type ContestHistoryItem = {
   id: string;
@@ -107,6 +108,11 @@ export default function ContestHistoryPage() {
                   <p style={{ margin: '8px 0', color: '#94a3b8' }}>
                     {new Date(item.startTime).toLocaleDateString()} · {item.durationMinutes} min · {item.type}
                   </p>
+                  {contestRanklistEnabled && (
+                    <a href={`/contests/${encodeURIComponent(item.id)}/ranklist`} style={{ color: '#a5b4fc', fontSize: 13 }}>
+                      View public ranklist
+                    </a>
+                  )}
                 </div>
                 <strong style={{ color: '#c4b5fd', fontSize: 20 }}>
                   {item.rank ? `Rank #${item.rank}` : 'Rank unavailable'}
