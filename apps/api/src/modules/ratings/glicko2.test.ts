@@ -1,4 +1,4 @@
-import { calculateGlicko2Ratings } from './glicko2';
+import { calculateGlicko2Ratings, calculateGlicko2Rating, previewGlicko2Placement } from './glicko2';
 
 describe('calculateGlicko2Ratings', () => {
   it('moves a higher-placed player up and a lower-placed player down', () => {
@@ -33,5 +33,32 @@ describe('calculateGlicko2Ratings', () => {
     expect(updates[0].deviationAfter).toBe(80);
     expect(updates[1].ratingAfter).toBe(1450);
     expect(updates[1].deviationAfter).toBe(120);
+  });
+
+  it('calculates one player update without computing updates for the entire field', () => {
+    const entries = [
+      { userId: 'target', rank: 2 },
+      { userId: 'winner', rank: 1 },
+      { userId: 'loser', rank: 3 }
+    ];
+    expect(calculateGlicko2Rating(entries[0], entries))
+      .toEqual(calculateGlicko2Ratings(entries)[0]);
+  });
+
+  it('previews a simulated placement against the field rating order', () => {
+    const entries = [
+      { userId: 'target', rating: 1500, rank: 1 },
+      { userId: 'higher-rated', rating: 1800, rank: 2 },
+      { userId: 'lower-rated', rating: 1200, rank: 3 }
+    ];
+    const firstPlace = previewGlicko2Placement(entries, 'target', 1);
+    const lastPlace = previewGlicko2Placement(entries, 'target', 3);
+
+    expect(firstPlace.ratingAfter).toBeGreaterThan(firstPlace.ratingBefore);
+    expect(lastPlace.ratingAfter).toBeLessThan(lastPlace.ratingBefore);
+    expect(() => previewGlicko2Placement(entries, 'target', 4))
+      .toThrow('Predicted rank must be within the participant count');
+    expect(() => previewGlicko2Placement(entries, 'missing', 1))
+      .toThrow('Rated contest participant not found');
   });
 });

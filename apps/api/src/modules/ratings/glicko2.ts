@@ -66,69 +66,95 @@ function volatilityAfter(phi: number, variance: number, delta: number, volatilit
   return Math.exp(lower / 2);
 }
 
-export function calculateGlicko2Ratings(entries: Glicko2Entry[]): Glicko2Update[] {
-  return entries.map((entry) => {
-    const ratingBefore = entry.rating ?? DEFAULT_RATING;
-    const deviationBefore = entry.deviation ?? DEFAULT_DEVIATION;
-    const volatilityBefore = entry.volatility ?? DEFAULT_VOLATILITY;
-    const mu = (ratingBefore - DEFAULT_RATING) / RATING_SCALE;
-    const phi = deviationBefore / RATING_SCALE;
+export function calculateGlicko2Rating(entry: Glicko2Entry, entries: Glicko2Entry[]): Glicko2Update {
+  const ratingBefore = entry.rating ?? DEFAULT_RATING;
+  const deviationBefore = entry.deviation ?? DEFAULT_DEVIATION;
+  const volatilityBefore = entry.volatility ?? DEFAULT_VOLATILITY;
+  const mu = (ratingBefore - DEFAULT_RATING) / RATING_SCALE;
+  const phi = deviationBefore / RATING_SCALE;
 
-    const opponents = entries.filter((opponent) =>
-      opponent.userId !== entry.userId &&
-      !(entry.teamId && opponent.teamId === entry.teamId)
-    );
+  const opponents = entries.filter((opponent) =>
+    opponent.userId !== entry.userId &&
+    !(entry.teamId && opponent.teamId === entry.teamId)
+  );
 
-    if (!opponents.length) {
-      return {
-        userId: entry.userId,
-        ratingBefore,
-        ratingAfter: ratingBefore,
-        deviationBefore,
-        deviationAfter: deviationBefore,
-        volatilityBefore,
-        volatilityAfter: volatilityBefore
-      };
-    }
-
-    const opponentResults = opponents.map((opponent) => {
-      const opponentRating = opponent.rating ?? DEFAULT_RATING;
-      const opponentDeviation = opponent.deviation ?? DEFAULT_DEVIATION;
-      const opponentMu = (opponentRating - DEFAULT_RATING) / RATING_SCALE;
-      const opponentPhi = opponentDeviation / RATING_SCALE;
-      const score = entry.rank < opponent.rank ? 1 : entry.rank === opponent.rank ? 0.5 : 0;
-      return {
-        opponentMu,
-        opponentPhi,
-        score,
-        expected: expectedScore(mu, opponentMu, opponentPhi)
-      };
-    });
-
-    const variance = 1 / opponentResults.reduce(
-      (sum, result) => sum + Math.pow(g(result.opponentPhi), 2) * result.expected * (1 - result.expected),
-      0
-    );
-    const delta = variance * opponentResults.reduce(
-      (sum, result) => sum + g(result.opponentPhi) * (result.score - result.expected),
-      0
-    );
-    const volatility = volatilityAfter(phi, variance, delta, volatilityBefore);
-    const phiStar = Math.sqrt(phi * phi + volatility * volatility);
-    const phiAfter = 1 / Math.sqrt(1 / (phiStar * phiStar) + 1 / variance);
-    const muAfter = mu + phiAfter * phiAfter * opponentResults.reduce(
-      (sum, result) => sum + g(result.opponentPhi) * (result.score - result.expected),
-      0
-    );
-
+  if (!opponents.length) {
     return {
       userId: entry.userId,
       ratingBefore,
-      ratingAfter: muAfter * RATING_SCALE + DEFAULT_RATING,
+      ratingAfter: ratingBefore,
       deviationBefore,
-      deviationAfter: phiAfter * RATING_SCALE,
+      deviationAfter: deviationBefore,
       volatilityBefore,
-      volatilityAfter: volatility
+      volatilityAfter: volatilityBefore
+    };
+  }
+
+  const opponentResults = opponents.map((opponent) => {
+    const opponentRating = opponent.rating ?? DEFAULT_RATING;
+    const opponentDeviation = opponent.deviation ?? DEFAULT_DEVIATION;
+    const opponentMu = (opponentRating - DEFAULT_RATING) / RATING_SCALE;
+    const opponentPhi = opponentDeviation / RATING_SCALE;
+    const score = entry.rank < opponent.rank ? 1 : entry.rank === opponent.rank ? 0.5 : 0;
+    return {
+      opponentMu,
+      opponentPhi,
+      score,
+      expected: expectedScore(mu, opponentMu, opponentPhi)
     };
   });
+
+  const variance = 1 / opponentResults.reduce(
+    (sum, result) => sum + Math.pow(g(result.opponentPhi), 2) * result.expected * (1 - result.expected),
+    0
+  );
+  const delta = variance * opponentResults.reduce(
+    (sum, result) => sum + g(result.opponentPhi) * (result.score - result.expected),
+    0
+  );
+  const volatility = volatilityAfter(phi, variance, delta, volatilityBefore);
+  const phiStar = Math.sqrt(phi * phi + volatility * volatility);
+  const phiAfter = 1 / Math.sqrt(1 / (phiStar * phiStar) + 1 / variance);
+  const muAfter = mu + phiAfter * phiAfter * opponentResults.reduce(
+    (sum, result) => sum + g(result.opponentPhi) * (result.score - result.expected),
+    0
+  );
+
+  return {
+    userId: entry.userId,
+    ratingBefore,
+    ratingAfter: muAfter * RATING_SCALE + DEFAULT_RATING,
+    deviationBefore,
+    deviationAfter: phiAfter * RATING_SCALE,
+    volatilityBefore,
+    volatilityAfter: volatility
+  };
+}
+
+export function calculateGlicko2Ratings(entries: Glicko2Entry[]): Glicko2Update[] {
+  return entries.map((entry) => calculateGlicko2Rating(entry, entries));
+}
+
+export function previewGlicko2Placement(
+  entries: Glicko2Entry[],
+  userId: string,
+  predictedRank: number
+): Glicko2Update {
+  if (!Number.isInteger(predictedRank) || predictedRank < 1 || predictedRank > entries.length) {
+    throw new Error('Predicted rank must be within the participant count');
+  }
+  const target = entries.find((entry) => entry.userId === userId);
+  if (!target) throw new Error('Rated contest participant not found');
+
+  const opponents = entries
+    .filter((entry) => entry.userId !== userId)
+    .sort((left, right) =>
+      (right.rating ?? DEFAULT_RATING) - (left.rating ?? DEFAULT_RATING) ||
+      left.userId.localeCompare(right.userId)
+    );
+  const simulatedOpponents = opponents.map((entry, index) => ({
+    ...entry,
+    rank: index + 1 >= predictedRank ? index + 2 : index + 1
+  }));
+  return calculateGlicko2Rating({ ...target, rank: predictedRank }, simulatedOpponents);
 }

@@ -24,6 +24,70 @@ import { fetchApi } from '../../lib/api';
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:4000';
 const contestAnnouncementsEnabled = process.env.NEXT_PUBLIC_CONTEST_ANNOUNCEMENTS_ENABLED === 'true';
+const contestGlickoPreviewEnabled = process.env.NEXT_PUBLIC_CONTEST_GLICKO2_PREVIEW_ENABLED === 'true';
+
+function PreContestGlickoPreview({ contestId, participantCount }: { contestId: string; participantCount: number }) {
+  const [predictedRank, setPredictedRank] = useState(1);
+  const [preview, setPreview] = useState<any>(null);
+  const [loadingPreview, setLoadingPreview] = useState(false);
+  const [previewError, setPreviewError] = useState('');
+
+  async function loadPreview(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setLoadingPreview(true);
+    setPreviewError('');
+    try {
+      const result = await fetchApi(
+        `/api/v2/contests/${contestId}/rating-preview?predictedRank=${encodeURIComponent(predictedRank)}`
+      );
+      setPreview(result.preview);
+    } catch (error: any) {
+      setPreview(null);
+      setPreviewError(error.message || 'Could not estimate the rating change.');
+    } finally {
+      setLoadingPreview(false);
+    }
+  }
+
+  return (
+    <section aria-labelledby="glicko-preview-heading" style={{ ...panel, marginTop: 18 }}>
+      <h2 id="glicko-preview-heading" style={{ margin: '0 0 8px', color: 'var(--text-main)' }}>Contest rating preview</h2>
+      <p style={{ color: 'var(--text-muted)', margin: '0 0 14px' }}>
+        Explore an illustrative Glicko-2 estimate for a predicted finish. It is not the official result.
+      </p>
+      <form onSubmit={loadPreview} style={{ display: 'flex', alignItems: 'end', gap: 12, flexWrap: 'wrap' }}>
+        <label style={{ color: 'var(--text-muted)', display: 'grid', gap: 6 }}>
+          Predicted rank (1–{participantCount})
+          <input
+            aria-label="Predicted contest rank"
+            type="number"
+            min={1}
+            max={participantCount}
+            required
+            value={predictedRank}
+            onChange={(event) => setPredictedRank(Number(event.target.value))}
+            style={{ ...smallInput, width: 140 }}
+          />
+        </label>
+        <button type="submit" disabled={loadingPreview || participantCount < 2} style={{ ...primaryButton, margin: 0 }}>
+          {loadingPreview ? 'Estimating…' : 'Estimate rating'}
+        </button>
+      </form>
+      {previewError && <p role="alert" style={{ color: '#f87171', marginBottom: 0 }}>{previewError}</p>}
+      {preview && (
+        <div aria-live="polite" style={{ marginTop: 16, padding: 14, borderRadius: 10, background: 'var(--bg-card)', border: '1px solid var(--border-color)' }}>
+          <strong style={{ color: 'var(--text-main)' }}>
+            {Math.round(preview.ratingBefore)} → {Math.round(preview.estimatedRatingAfter)}
+          </strong>
+          <span style={{ marginLeft: 10, color: preview.estimatedChange >= 0 ? '#4ade80' : '#f87171' }}>
+            ({preview.estimatedChange >= 0 ? '+' : ''}{preview.estimatedChange.toFixed(1)})
+          </span>
+          <p style={{ color: 'var(--text-muted)', fontSize: 12, margin: '8px 0 0' }}>{preview.assumptions}</p>
+        </div>
+      )}
+    </section>
+  );
+}
 
 export function PostContestAiRecommendations({ contestId, contestStatus }: { contestId: string, contestStatus: string }) {
   const [recommendations, setRecommendations] = useState<any[]>([]);
@@ -975,6 +1039,21 @@ export default function ContestRoomPage() {
             <span>{displayStatus === 'ENDED' || isFinal ? 'standings' : isScheduledLockScreen ? 'to start' : 'remaining'}</span>
           </div>
         </div>
+
+        {contestGlickoPreviewEnabled &&
+          !isFinal &&
+          contest.isRated &&
+          displayStatus === 'SCHEDULED' &&
+          nowTick < startTimeMs &&
+          viewerMember?.isOfficial &&
+          !viewerMember?.teamId &&
+          !(contest.members || []).some((member: any) => member.teamId) &&
+          (contest.members || []).filter((member: any) => member.isOfficial && member.userId).length > 1 && (
+            <PreContestGlickoPreview
+              contestId={id as string}
+              participantCount={(contest.members || []).filter((member: any) => member.isOfficial && member.userId).length}
+            />
+          )}
 
         {contestAnnouncementsEnabled && !isFinal && (
           <section aria-labelledby="contest-announcements-heading" style={{ ...panel, marginTop: 18 }}>

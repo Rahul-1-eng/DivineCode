@@ -20,6 +20,7 @@ import { createQueuedContestSubmission, unlockHiddenTestCase } from '../modules/
 import { judgeQueuedSubmission, executeSubmission } from '../modules/judge/judge0Service';
 import { recomputeContestStandings } from '../modules/standings/standingService';
 import { processContestRewards } from '../modules/ratings/ratingService';
+import { previewGlicko2Placement } from '../modules/ratings/glicko2';
 import {
   parseContestAnnouncementInput,
   parseContestClarificationAnswer,
@@ -29,6 +30,7 @@ import { scrapeProblemFromUrl } from '../modules/external-sync/problemScraper';
 import { generateToughTestCases } from '../modules/ai/aiService';
 import { ContestStatus } from '@prisma/client';
 import axios from 'axios';
+import { z } from 'zod';
 import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
@@ -267,6 +269,78 @@ export function mountV2Routes(app: Express, io: Server) {
       mailContestRegistered(viewer.email, { id: contest.id, title: contest.title, startTime: contest.startTime });
     }
     res.json(sanitizeContestForViewer(contest!, viewer));
+  }));
+
+  router.get('/contests/:id/rating-preview', asyncRoute(async (req, res) => {
+    if (process.env.CONTEST_GLICKO2_ENABLED !== 'true' || process.env.CONTEST_GLICKO2_PREVIEW_ENABLED !== 'true') {
+      return res.status(404).json({ error: 'Contest rating previews are disabled' });
+    }
+
+    const viewer = await resolvedViewerFromRequest(req);
+    if (!viewer.userId) return res.status(401).json({ error: 'Unauthorized' });
+    const parsedRank = z.coerce.number().int().min(1).max(10000).safeParse(req.query.predictedRank);
+    if (!parsedRank.success) return res.status(400).json({ error: 'Choose a valid predicted finishing rank.' });
+
+    const contest = await prisma.contest.findUnique({
+      where: { id: req.params.id },
+      select: {
+        id: true,
+        isRated: true,
+        status: true,
+        startTime: true,
+        participants: {
+          where: { isOfficial: true, userId: { not: null } },
+          select: {
+            userId: true,
+            teamId: true,
+            user: {
+              select: {
+                id: true,
+                contestGlickoRating: true,
+                contestGlickoDeviation: true,
+                contestGlickoVolatility: true
+              }
+            }
+          }
+        }
+      }
+    });
+    if (!contest) return res.status(404).json({ error: 'Contest not found' });
+    if (!contest.isRated || contest.status !== ContestStatus.SCHEDULED || contest.startTime <= new Date()) {
+      return res.status(409).json({ error: 'Rating previews are available only before a scheduled rated contest.' });
+    }
+    if (contest.participants.some((participant) => participant.teamId)) {
+      return res.status(409).json({ error: 'Rating previews are not available for team contests yet.' });
+    }
+
+    const userParticipant = contest.participants.find((participant) => participant.userId === viewer.userId);
+    if (!userParticipant?.user) return res.status(403).json({ error: 'Official contest registration is required.' });
+    const participantCount = contest.participants.length;
+    if (parsedRank.data > participantCount) {
+      return res.status(400).json({ error: 'Predicted rank cannot exceed the current official participant count.' });
+    }
+
+    const entries = contest.participants.flatMap((participant) => participant.user ? [{
+      userId: participant.user.id,
+      rating: participant.user.contestGlickoRating,
+      deviation: participant.user.contestGlickoDeviation,
+      volatility: participant.user.contestGlickoVolatility,
+      rank: participant.user.id === viewer.userId ? parsedRank.data : participantCount
+    }] : []);
+    const update = previewGlicko2Placement(entries, viewer.userId, parsedRank.data);
+    return res.json({
+      success: true,
+      preview: {
+        ratingBefore: update.ratingBefore,
+        estimatedRatingAfter: update.ratingAfter,
+        estimatedChange: update.ratingAfter - update.ratingBefore,
+        deviationBefore: update.deviationBefore,
+        estimatedDeviationAfter: update.deviationAfter,
+        predictedRank: parsedRank.data,
+        participantCount,
+        assumptions: 'Other official participants are ordered by current contest rating; actual ranks, ties, withdrawals, and team results will change the official update.'
+      }
+    });
   }));
 
   router.get('/contests/:id/announcements', asyncRoute(async (req, res) => {
