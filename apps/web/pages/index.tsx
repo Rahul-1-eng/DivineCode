@@ -11,7 +11,7 @@ import { useRouter } from 'next/router';
 import dynamic from 'next/dynamic';
 import Head from 'next/head';
 import { io } from 'socket.io-client';
-import { useTheme } from 'next-themes';
+import AppearanceSettings from '../components/AppearanceSettings';
 import NotificationBell from '../components/NotificationBell';
 import { fetchApi } from '../lib/api';
 import { getLiveContestSummaries, LiveContestSummary } from '../lib/homeContests';
@@ -22,6 +22,7 @@ const ActivityHeatmap = dynamic(() => import('../components/ActivityHeatmap'), {
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:4000';
 
 const features = [
+  { title: 'Project Mentor', href: '/project-mentor', icon: '✦', text: 'Turn any topic into a guided project with milestones, narrated lessons and practical checks.' },
   { title: 'Live AI Recruiter', href: '/recruiter', icon: '🎯', text: 'Practice structured interview rounds and review feedback on your performance.' },
   { title: 'Verified Contests', href: '/contests', icon: '🏆', text: 'Join coding contests, solve curated problems, and follow live standings.' },
   { title: 'Interview Tracks', href: '/interview', icon: '💼', text: 'Practice curated multi-format technical interview tracks.' },
@@ -84,8 +85,6 @@ const transformSubmissionsToHeatmap = (submissions: any[]): any[] => {
 };
 
 export default function Home() {
-  const { theme, setTheme } = useTheme();
-  const [mounted, setMounted] = useState(false);
   
   const { data: session, status } = useSession();
   const [profile, setProfile] = useState<any>(null);
@@ -124,7 +123,6 @@ const navLinks = [
   }, []);
 
   useEffect(() => {
-    setMounted(true);
     let active = true;
     fetch(`${API_BASE_URL}/api/v2/proxy/live-contests`)
       .then(res => res.json())
@@ -364,11 +362,7 @@ const navLinks = [
 
             <NotificationBell />
 
-            {mounted && (
-              <button aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`} onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')} style={{ background: 'var(--button-ghost-bg)', border: '1px solid var(--button-ghost-border)', borderRadius: '50%', width: 36, height: 36, cursor: 'pointer', display: 'grid', placeItems: 'center', fontSize: 16 }}>
-                {theme === 'dark' ? '☀️' : '🌙'}
-              </button>
-            )}
+            <AppearanceSettings inline />
 
             {status === 'loading' ? (
               <div className="skeleton-pulse" style={{ width: 120, height: 36, borderRadius: 999, background: 'var(--button-ghost-bg)' }} />

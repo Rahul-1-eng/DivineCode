@@ -13,6 +13,7 @@ export async function upsertGoogleUser(input: { name?: string; email?: string; a
   const usernameSeed = email.split('@')[0].replace(/[^a-z0-9_]/gi, '_').toLowerCase();
 
   return prisma.user.upsert({
+    select: { id: true, email: true, username: true, name: true, avatarUrl: true },
     where: { email },
     update: {
       name: input.name || input.email,

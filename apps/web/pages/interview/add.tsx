@@ -1,3 +1,4 @@
+import { fetchApiResponse } from '../../lib/api';
 /**
  * @file add.tsx
  * @author Rahul Kumar Sahoo
@@ -49,7 +50,7 @@ export default function AddQuestionPage() {
     setIsSubmitting(true);
     try {
       // FIX: Pointing to the correct /questions endpoint
-      const res = await fetch(`${API_BASE_URL}/api/v2/interview/questions`, {
+      const res = await fetchApiResponse(`${API_BASE_URL}/api/v2/interview/questions`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

@@ -1,3 +1,4 @@
+import { fetchApiResponse } from '../../../lib/api';
 /**
  * @file edit.tsx
  * @description Contest Administration Control Plane.
@@ -38,7 +39,7 @@ function viewerHeaders(session: any) {
  * catch silent HTTP failures across all REST mutations.
  */
 async function fetchWithErrorBoundary(url: string, options?: RequestInit) {
-  const res = await fetch(url, options);
+  const res = await fetchApiResponse(url, options);
   const contentType = res.headers.get("content-type");
   
   if (contentType && contentType.includes("application/json")) {

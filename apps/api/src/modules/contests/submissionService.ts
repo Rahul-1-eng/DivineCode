@@ -6,7 +6,7 @@
 
 import { SubmissionSource, SubmissionStatus, Verdict, ContestStatus } from '@prisma/client';
 import { prisma } from '../../prisma/client';
-import { findViewerParticipant, ViewerContext } from './contestRules';
+import { findViewerParticipant, ViewerContext, contestHasEnded } from './contestRules';
 
 export async function createQueuedContestSubmission(input: {
   contestId: string;
@@ -30,6 +30,13 @@ export async function createQueuedContestSubmission(input: {
   if (!participant) {
     throw new Error('Only registered contest players can submit.');
   }
+
+  const now = Date.now();
+  if (now < contest.startTime.getTime() || now >= contest.endTime.getTime() || contest.status === ContestStatus.ENDED || contest.status === ContestStatus.DRAFT) {
+    throw new Error('Submissions are only available during the contest window.');
+  }
+  if (!participant.isOfficial && contest.createdById !== participant.userId) throw new Error('Only approved contest players can submit.');
+  if (typeof input.code !== 'string' || input.code.length > 100000 || typeof input.language !== 'string') throw new Error('Invalid submission payload.');
 
   const contestProblem = contest.problems.find((problem) => problem.id === input.contestProblemId);
   if (!contestProblem) throw new Error('Contest problem not found');
@@ -71,12 +78,13 @@ export async function unlockHiddenTestCase(contestId: string, contestProblemId: 
     where: { id: contestId }, include: { participants: true, teams: true }
   });
   if (!contest) throw new Error("Contest not found");
+  if (contest.isRated || contest.status !== ContestStatus.RUNNING || contestHasEnded(contest)) throw new Error("Hidden testcase hints are only available in active unrated contests.");
 
   const participant = findViewerParticipant(contest, viewer);
   if (!participant) throw new Error("Participant not found");
 
   const contestProblem = await prisma.contestProblem.findUnique({ where: { id: contestProblemId } });
-  if (!contestProblem || !contestProblem.problemId) throw new Error("Problem dataset missing");
+  if (!contestProblem || contestProblem.contestId !== contestId || !contestProblem.problemId) throw new Error("Problem dataset missing");
 
   const hiddenTest = await prisma.testcase.findFirst({
     where: { problemId: contestProblem.problemId, type: 'HIDDEN' },

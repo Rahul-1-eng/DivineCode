@@ -4,6 +4,8 @@
  * @description Extracts problem statements and sample cases from supported coding platforms.
  */
 import axios from 'axios';
+import { validateExternalProblemUrl, externalFetchOptions } from '../../utils/externalProblemUrl';
+import { safeProblemHtml } from '../../utils/safeProblemHtml';
 import * as cheerio from 'cheerio';
 import { extractProblemFromTextOrImage } from '../ai/aiService';
 
@@ -18,6 +20,7 @@ export interface ScrapedProblem {
 }
 
 export async function scrapeProblemFromUrl(url: string) {
+  url = validateExternalProblemUrl(url);
   let result: ScrapedProblem;
 
   try {
@@ -54,12 +57,12 @@ export async function scrapeProblemFromUrl(url: string) {
 
   // The scraper now focuses on problem content and avoids unrelated media enrichment.
 
-  return result;
+  return { ...result, descriptionHtml: safeProblemHtml(result.descriptionHtml) };
 }
 
 async function scrapeCodeforces(url: string): Promise<ScrapedProblem> {
   try {
-    const { data } = await axios.get(url, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' } });
+    const { data } = await axios.get(url, { ...externalFetchOptions, headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' } });
     const $ = cheerio.load(data);
     const title = $('.problem-statement .header .title').text().trim() || 'Codeforces Problem';
     const descriptionHtml = $('.problem-statement > div:not(.header):not(.sample-tests)').html() || '';
@@ -87,7 +90,7 @@ async function scrapeCodeforces(url: string): Promise<ScrapedProblem> {
 
 async function scrapeGenericPlatform(url: string): Promise<ScrapedProblem> {
   try {
-    const { data } = await axios.get(url, { headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' } });
+    const { data } = await axios.get(url, { ...externalFetchOptions, headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' } });
     const $ = cheerio.load(data);
     const title = $('h1').first().text().trim() || $('title').text().trim() || 'External Problem';
     

@@ -5,55 +5,61 @@
  */
 import type { Socket } from 'socket.io-client';
 
+// HTTP Host headers include the port; window.location.hostname does not.
+function isLocalHost(value?: string | null): boolean {
+  if (!value) return false;
+  try {
+    const host = new URL(value.includes('://') ? value : 'http://' + value.trim()).hostname.toLowerCase();
+    return ['localhost', '127.0.0.1', '0.0.0.0', '[::1]'].includes(host) || host.endsWith('.local');
+  } catch { return false; }
+}
+
 function getApiBaseUrl(hostname?: string | null): string {
-  const normalizedHost = (hostname || '').toLowerCase();
-  if (normalizedHost === 'localhost' || normalizedHost === '127.0.0.1' || normalizedHost === '0.0.0.0' || normalizedHost.endsWith('.local')) {
-    return 'http://localhost:4000';
-  }
-
-  if (typeof window !== 'undefined') {
-    const browserHost = window.location.hostname.toLowerCase();
-    if (browserHost === 'localhost' || browserHost === '127.0.0.1' || browserHost === '0.0.0.0' || browserHost.endsWith('.local')) {
-      return 'http://localhost:4000';
-    }
-  }
-
+  // Preserve the browser-side origin used by existing clients and use IPv4 for server-to-server requests.
+  if (typeof window !== 'undefined' && (isLocalHost(hostname) || isLocalHost(window.location.hostname))) return 'http://localhost:4000';
+  if (isLocalHost(hostname)) return 'http://127.0.0.1:4000';
+  if (typeof window === 'undefined' && isLocalHost(process.env.NEXTAUTH_URL)) return 'http://127.0.0.1:4000';
   return process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:4000';
 }
 
-let cachedToken: string | null = null;
-let tokenExpiry: number | null = null;
+let pendingToken: Promise<string | null> | null = null;
 
-interface FetchOptions extends RequestInit {
-  requireAuth?: boolean;
+interface FetchOptions extends RequestInit { requireAuth?: boolean; }
+
+async function getApiToken(): Promise<string | null> {
+  if (pendingToken) return pendingToken;
+  pendingToken = (async () => {
+    try {
+      const res = await fetch('/api/auth/api-token', { cache: 'no-store' });
+      return res.ok ? (await res.json()).token || null : null;
+    } catch { return null; }
+  })();
+  try { return await pendingToken; } finally { pendingToken = null; }
 }
 
-// Automatically fetch the JWT from your Next.js bridge endpoint
-async function getApiToken(): Promise<string | null> {
-  // Use cached token if it exists and hasn't expired (giving a 5 min buffer)
-  if (cachedToken && tokenExpiry && Date.now() < tokenExpiry - 300000) {
-    return cachedToken;
-  }
-  
-  try {
-    // Note: This relies on relative fetching, which works client-side in Next.js
-    const res = await fetch('/api/auth/api-token');
-    if (res.ok) {
-      const data = await res.json();
-      cachedToken = data.token;
-      // Cache the token for 1 hour to match the backend expiry safely
-      tokenExpiry = Date.now() + 60 * 60 * 1000; 
-      return cachedToken;
-    }
-  } catch (err) {
-    console.error("Failed to fetch API bridge token", err);
-  }
-  
-  return null;
+export async function fetchApiResponse(url: string, options: RequestInit = {}) {
+  const base = getApiBaseUrl();
+  const target = new URL(url, base);
+  if (target.origin !== new URL(base).origin) throw new Error('Unexpected API origin');
+  const headers = new Headers(options.headers);
+  for (const key of ['x-user-id', 'x-user-email', 'x-user-name']) headers.delete(key);
+  const token = await getApiToken();
+  if (token) headers.set('Authorization', 'Bearer ' + token);
+  for (const key of ['viewerId', 'viewerEmail', 'viewerName']) target.searchParams.delete(key);
+  return fetch(target.toString(), { ...options, headers });
 }
 
 export async function getApiSocketToken(): Promise<string | null> {
   return getApiToken();
+}
+
+export function keepSocketAuthFresh(socket: Socket) {
+  const timer = setInterval(async () => {
+    if (!socket.connected) return;
+    const token = await getApiToken();
+    if (token && socket.connected) socket.emit('refresh-auth', token);
+  }, 8 * 60_000);
+  return () => clearInterval(timer);
 }
 
 export function getApiBaseUrlForClient(hostname?: string | null): string {

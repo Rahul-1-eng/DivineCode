@@ -142,7 +142,7 @@ export default function ProfilePage() {
  async function handleAnalyzeWeaknesses() {
   setIsAnalyzing(true);
   try {
-    const res = await fetchApi('/api/v2/ai/analyze-weaknesses', { method: 'POST' });
+    const res = await fetchApi('/api/v2/analyze-weaknesses', { method: 'POST' });
     if (res.success && res.analysis) {
         setAiAnalysisResult(res.analysis);
         toast.success("AI Analysis Complete!");

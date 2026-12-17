@@ -1,3 +1,4 @@
+import { getApiSocketToken, keepSocketAuthFresh } from '../../lib/api';
 /**
  * @file [id].tsx
  * @author Rahul Kumar Sahoo
@@ -676,9 +677,10 @@ export default function ContestRoomPage() {
   useEffect(() => {
       if (!id || !contest || isFinal) return; 
       
-      socketRef.current = io(API_BASE_URL, { transports: ['websocket', 'polling'], reconnection: true, reconnectionDelayMax: 5000, timeout: 10000 });
+      socketRef.current = io(API_BASE_URL, { auth: cb => { void getApiSocketToken().then(token => cb({ token })); }, transports: ['websocket', 'polling'], reconnection: true, reconnectionDelayMax: 5000, timeout: 10000 });
       const socket = socketRef.current;
       
+      const stopAuthRefresh = keepSocketAuthFresh(socket);
       socket.on('connect', () => { 
         socket.emit('joinContest', id); 
         if (contest.viewerMember?.teamId) socket.emit('joinTeam', contest.viewerMember.teamId);
@@ -813,7 +815,7 @@ export default function ContestRoomPage() {
       });
 
       return () => { 
-        socket.disconnect(); socketRef.current = null;
+        stopAuthRefresh(); socket.disconnect(); socketRef.current = null;
         if (localStreamRef.current) localStreamRef.current.getTracks().forEach(track => track.stop());
         Object.keys(peersRef.current).forEach(peerId => {
           peersRef.current[peerId].close();

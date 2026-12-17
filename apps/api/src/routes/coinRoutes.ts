@@ -40,9 +40,12 @@ async function creditPurchase(purchaseId: string): Promise<{ purchase: any; newB
   return prisma.$transaction(async (tx) => {
     const purchase = await tx.coinPurchase.findUnique({ where: { id: purchaseId } });
     if (!purchase) throw new Error('PURCHASE_NOT_FOUND');
-    if (purchase.status === 'CREDITED') {
+    const claimed = await tx.coinPurchase.updateMany({ where: { id: purchase.id, status: { in: ['PENDING_PAYMENT', 'AWAITING_VERIFICATION'] } }, data: { status: 'CREDITED' } });
+    if (!claimed.count) {
+      const current = await tx.coinPurchase.findUnique({ where: { id: purchase.id } });
+      if (current?.status !== 'CREDITED') throw new Error('PURCHASE_NOT_CREDITABLE');
       const owner = await tx.user.findUnique({ where: { id: purchase.userId }, select: { coins: true } });
-      return { purchase, newBalance: owner?.coins ?? 0, alreadyCredited: true };
+      return { purchase: current, newBalance: owner?.coins ?? 0, alreadyCredited: true };
     }
 
     const user = await tx.user.update({

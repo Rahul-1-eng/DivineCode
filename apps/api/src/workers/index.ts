@@ -171,10 +171,12 @@ async function handleRewardsJob(job: Job<ContestRewardsJob>) {
 
 async function handleAutoFinalizeJob(job: Job) {
   if (job.name === 'check-expired-contests') {
+    const now = new Date();
+    await prisma.contest.updateMany({ where: { status: ContestStatus.SCHEDULED, startTime: { lte: now }, endTime: { gt: now } }, data: { status: ContestStatus.RUNNING } });
     await notifyParticipantsOfStartedContests();
 
     const expiredContests = await prisma.contest.findMany({
-      where: { status: ContestStatus.RUNNING, endTime: { lte: new Date() } },
+      where: { endTime: { lte: new Date() }, OR: [{ status: { in: [ContestStatus.RUNNING, ContestStatus.SCHEDULED, ContestStatus.FROZEN] } }, { status: ContestStatus.ENDED, rewardsProcessedAt: null }] },
       select: { id: true }
     });
 

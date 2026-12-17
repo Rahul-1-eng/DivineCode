@@ -13,6 +13,7 @@ import { ThemeProvider } from 'next-themes';
 import { motion, MotionConfig } from 'framer-motion';
 import CommandPalette from '../components/CommandPalette';
 import PageChrome from '../components/PageChrome';
+import AppearanceSettings from '../components/AppearanceSettings';
 import PageErrorBoundary from '../components/PageErrorBoundary';
 import { guestDemosEnabled, phase0RecoveryEnabled } from '../lib/api';
 import { getPageMetadata } from '../lib/seo';
@@ -66,14 +67,17 @@ export default function App({ Component, pageProps }: AppProps) {
         <meta key="route-twitter-description" name="twitter:description" content={pageMetadata.description} />
         <meta key="route-twitter-image" name="twitter:image" content={pageMetadata.image} />
       </Head>
-      <ThemeProvider attribute="data-theme" defaultTheme="dark">
+      <ThemeProvider attribute="data-theme" defaultTheme="dark" enableSystem disableTransitionOnChange>
         {/* Global Style overrides to enforce absolute theme token syncing */}
         <style dangerouslySetInnerHTML={{ __html: `
           :root {
-            --bg-main: #070a16;
-            --bg-main-gradient: radial-gradient(circle at top left, rgba(99,102,241,.32), transparent 34rem), #070a16;
-            --bg-panel: rgba(15,23,42,0.82);
-            --bg-panel-solid: #0f172a;
+            --bg-main: #0b101a;
+            --scene-a: 80, 95, 145;
+            --scene-b: 25, 107, 126;
+            --scene-opacity: .16;
+            --bg-main-gradient: radial-gradient(ellipse at 8% 0%, rgba(var(--scene-a), var(--scene-opacity)), transparent 43rem), radial-gradient(ellipse at 100% 14%, rgba(var(--scene-b), var(--scene-opacity)), transparent 38rem), var(--bg-main);
+            --bg-panel: rgba(18,26,40,.92);
+            --bg-panel-solid: #151f2e;
             --bg-card: rgba(2,6,23,.55);
             --text-main: #eef2ff;
             --text-muted: #94a3b8;
@@ -86,8 +90,8 @@ export default function App({ Component, pageProps }: AppProps) {
           }
           [data-theme='light'] {
             /* Softer Slate Background instead of blinding pure white */
-            --bg-main: #f1f5f9; 
-            --bg-main-gradient: radial-gradient(circle at top left, rgba(99,102,241,.08), transparent 34rem), #f1f5f9;
+            --bg-main: #f4f6fa; 
+            --scene-opacity: .08;
             --bg-panel: rgba(255,255,255,0.7);
             --bg-panel-solid: #ffffff;
             --bg-card: rgba(255,255,255,0.9);
@@ -103,13 +107,25 @@ export default function App({ Component, pageProps }: AppProps) {
             --button-ghost-border: rgba(15,23,42,.2);
             --table-hover: rgba(15,23,42,0.04);
           }
+          [data-atmosphere='morning'] { --scene-a: 188, 137, 82; --scene-b: 44, 130, 145; }
+          [data-atmosphere='day'] { --scene-a: 67, 124, 179; --scene-b: 32, 147, 135; }
+          [data-atmosphere='evening'] { --scene-a: 148, 92, 156; --scene-b: 183, 112, 75; }
+          [data-atmosphere='night'] { --scene-a: 71, 83, 150; --scene-b: 32, 100, 127; }
+          [data-atmosphere='india'] { --scene-a: 220, 131, 50; --scene-b: 55, 145, 90; }
+          [data-atmosphere='newyear'] { --scene-a: 171, 135, 57; --scene-b: 54, 121, 155; }
+          [data-atmosphere='winter'] { --scene-a: 138, 53, 67; --scene-b: 40, 132, 102; }
+          [data-atmosphere='neutral'] { --scene-opacity: 0; }
           body {
             background: var(--bg-main-gradient) !important;
             background-color: var(--bg-main) !important;
             color: var(--text-main) !important;
             transition: background 0.3s ease, background-color 0.3s ease, color 0.3s ease;
             margin: 0;
+            min-height: 100vh;
+            color-scheme: dark;
           }
+          [data-theme='light'] body { color-scheme: light; }
+          button, input, select, textarea { max-width: 100%; }
           :focus-visible {
             outline: 3px solid var(--accent-primary) !important;
             outline-offset: 3px !important;
@@ -135,6 +151,7 @@ export default function App({ Component, pageProps }: AppProps) {
         
         <CommandPalette />
         <PageChrome />
+        {router.pathname !== "/" && <AppearanceSettings/>}
         {/* Every navigation gets a soft rise-in so page changes feel alive */}
         <MotionConfig reducedMotion="user">
           <motion.div

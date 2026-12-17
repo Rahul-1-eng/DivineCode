@@ -4,12 +4,13 @@
  * @description Page-level experience and view logic.
  */
 
-import { CSSProperties, useEffect, useState } from 'react';
+import { CSSProperties, useState } from 'react';
 import { useRouter } from 'next/router';
 import { useSession } from 'next-auth/react';
 import { motion, AnimatePresence } from 'framer-motion';
 import toast, { Toaster } from 'react-hot-toast';
 import { fetchApi } from '../../lib/api';
+import ProblemCatalog, { CatalogProblem } from '../../components/ProblemCatalog';
 
 export default function GlobalNavigationAndMashupCreator() {
   const router = useRouter();
@@ -19,13 +20,13 @@ export default function GlobalNavigationAndMashupCreator() {
   const [step, setStep] = useState(1);
 
   const [contestMode, setContestMode] = useState<'SOLO' | 'GROUP'>('GROUP');
-  const [activeTab, setActiveTab] = useState<'URL' | 'CUSTOM' | 'MCQ'>('URL');
-  const [title, setTitle] = useState('DivineCode Controlled Practice Set');
+  const [activeTab, setActiveTab] = useState<'CATALOG' | 'URL' | 'CUSTOM' | 'MCQ'>('CATALOG');
+  const [title, setTitle] = useState('Practice contest');
   const [duration, setDuration] = useState(120);
   const [startTimeStr, setStartTimeStr] = useState('');
   
   const [urlProblem, setUrlProblem] = useState('');
-  const [generateAiTests, setGenerateAiTests] = useState(true); 
+  const [generateAiTests, setGenerateAiTests] = useState(false); 
   
   const [imageBase64, setImageBase64] = useState<string>('');
   
@@ -40,27 +41,17 @@ export default function GlobalNavigationAndMashupCreator() {
   const [mcqTimeLimit, setMcqTimeLimit] = useState(120); 
   
   const [compiledProblems, setCompiledProblems] = useState<any[]>([]);
-  const [aiBank, setAiBank] = useState<any[]>([]);
   
   const [isCreating, setIsCreating] = useState(false);
   const [loadingContext, setLoadingContext] = useState('');
 
-  useEffect(() => {
-    if (!session) return;
-
-    fetchApi('/api/v2/ai-dataset')
-      .then((d: any) => {
-         if (d.problems && d.problems.length > 0) {
-           setAiBank(d.problems);
-         } else {
-           setAiBank([
-             { id: 'cf-1', title: 'Watermelon', originalUrl: 'https://codeforces.com/problemset/problem/4/A', difficulty: 'Easy', platform: 'Codeforces' },
-             { id: 'lc-1', title: 'Two Sum', originalUrl: 'https://leetcode.com/problems/two-sum/', difficulty: 'Easy', platform: 'LeetCode' }
-           ]);
-         }
-      })
-      .catch(() => {});
-  }, [session]);
+  function addCatalogProblems(problems: CatalogProblem[]) {
+    const unique = problems.filter(p => !compiledProblems.some(existing => existing.catalogId === p.id || existing.url === p.url));
+    const accepted = unique.slice(0, Math.max(0, 26 - compiledProblems.length));
+    if (!accepted.length) return toast.error('Problem already added or contest set is full (26 problems).');
+    setCompiledProblems(prev => [...prev, ...accepted.map(p => ({ type:'URL', url:p.url, catalogId:p.id, displayTitle:p.id + ' · ' + p.title, title:p.title, rating:p.rating, generateAiTests:false }))]);
+    toast.success('Added ' + accepted.length + (accepted.length === 1 ? ' problem' : ' problems'));
+  }
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -72,6 +63,7 @@ export default function GlobalNavigationAndMashupCreator() {
   };
 
   function queueProblem() {
+    if (compiledProblems.length >= 26) return toast.error('A contest can contain at most 26 problems.');
     let payload: any = { type: activeTab };
     
     if (activeTab === 'URL') {
@@ -85,6 +77,7 @@ export default function GlobalNavigationAndMashupCreator() {
          return toast.error('Enter a valid URL or Codeforces Code (e.g., 800A)');
       }
 
+      if (compiledProblems.some(p => p.url === finalUrl)) return toast.error('Problem already included.');
       payload.url = finalUrl;
       payload.title = finalUrl.split('/').pop() || 'External Problem';
       payload.displayTitle = payload.title;
@@ -112,7 +105,7 @@ export default function GlobalNavigationAndMashupCreator() {
       const validOptions = trimmedOptions.filter(opt => opt.length > 0);
       if (!trimmedPrompt) return toast.error('Enter MCQ question text');
       if (validOptions.length < 2) return toast.error('Provide at least two answer options');
-      if (mcqCorrect.length === 0) return toast.error('Select at least one correct option');
+      if (mcqCorrect.length === 0 || trimmedOptions.some(o => !o) || mcqCorrect.some(i => i < 0 || i >= trimmedOptions.length)) return toast.error('Fill every option and select at least one valid correct answer');
       payload.isMCQ = true;
       payload.title = `Theory MCQ: ${trimmedPrompt.substring(0, 40)}`;
       payload.mcqTimeLimitSeconds = mcqTimeLimit;
@@ -171,7 +164,9 @@ export default function GlobalNavigationAndMashupCreator() {
 
   async function createContest() {
     if (!session?.user?.email) return toast.error("Session still loading or you are not logged in.");
-    if (compiledProblems.length === 0) return toast.error("Batch queue empty.");
+    if (compiledProblems.length === 0) return toast.error("Add at least one problem.");
+    if (!title.trim() || !Number.isInteger(duration) || duration < 10 || duration > 1440 || (startTimeStr && Number.isNaN(Date.parse(startTimeStr)))) return toast.error("Enter a contest title, valid start time and duration of 10–1440 minutes.");
+    const allCatalog = compiledProblems.every(p => p.catalogId);
     
     setIsCreating(true);
     setLoadingContext('Creating contest shell...');
@@ -180,7 +175,8 @@ export default function GlobalNavigationAndMashupCreator() {
       const contest = await fetchApi('/api/v2/contests', {
         method: 'POST',
         body: JSON.stringify({ 
-          title, 
+          title: title.trim(),
+          ...(allCatalog ? { catalogProblemIds:compiledProblems.map(p=>p.catalogId) } : {}),
           durationMinutes: duration, 
           type: contestMode === 'SOLO' ? 'SOLO' : 'GROUP', 
           startTime: startTimeStr ? new Date(startTimeStr).toISOString() : undefined,
@@ -198,7 +194,7 @@ export default function GlobalNavigationAndMashupCreator() {
 
       let failedAny = false;
 
-      for (let i = 0; i < compiledProblems.length; i++) {
+      for (let i = 0; !allCatalog && i < compiledProblems.length; i++) {
         setLoadingContext(`Adding problem ${i + 1}/${compiledProblems.length}...`);
         try {
           await fetchApi(`/api/v2/contests/${contest.id}/problems/mashup`, {
@@ -233,20 +229,20 @@ export default function GlobalNavigationAndMashupCreator() {
         <div style={overlay}>
           <div style={overlayModal}>
             <div style={{ width: 50, height: 50, border: '4px solid var(--border-color)', borderTopColor: 'var(--accent-primary)', borderRadius: '50%', margin: '0 auto 20px', animation: 'spin 1s linear infinite, pulseGlow 2s infinite' }} />
-            <h2 style={{ color: 'var(--text-main)', marginBottom: 10 }}>Forging Mashup Array</h2>
+            <h2 style={{ color: 'var(--text-main)', marginBottom: 10 }}>Creating contest</h2>
             <p style={{ color: 'var(--accent-primary)', fontWeight: 'bold' }}>{loadingContext}</p>
           </div>
         </div>
       )}
 
       <nav style={{ display: 'flex', gap: 15, background: 'var(--bg-panel-solid)', padding: '15px 30px', borderBottom: '1px solid var(--border-color)', overflowX: 'auto', whiteSpace: 'nowrap' }}>
-        <button onClick={() => setNavTab('mashup')} style={navTab === 'mashup' ? actNav : pasNav}>Mashup Control Room</button>
-        <button onClick={() => { setNavTab('duel'); router.push('/duel'); }} style={navTab === 'duel' ? actNav : pasNav}>1v1 Realtime Duel Matrix</button>
-        <button onClick={() => { setNavTab('interview'); router.push('/interview'); }} style={navTab === 'interview' ? actNav : pasNav}>Interview Coding Modules</button>
+        <button onClick={() => setNavTab('mashup')} style={navTab === 'mashup' ? actNav : pasNav}>Contest builder</button>
+        <button onClick={() => { setNavTab('duel'); router.push('/duel'); }} style={navTab === 'duel' ? actNav : pasNav}>Live duels</button>
+        <button onClick={() => { setNavTab('interview'); router.push('/interview'); }} style={navTab === 'interview' ? actNav : pasNav}>Interview practice</button>
       </nav>
 
       {navTab === 'mashup' && (
-        <div style={{ maxWidth: 1000, margin: '40px auto', background: 'var(--bg-panel)', borderRadius: 16, border: '1px solid var(--border-color)', overflow: 'hidden', boxShadow: '0 20px 40px rgba(0,0,0,0.2)' }}>
+        <div style={{ maxWidth: 1240, margin: '32px auto', background: 'var(--bg-panel)', borderRadius: 16, border: '1px solid var(--border-color)', overflow: 'hidden', boxShadow: '0 20px 40px rgba(0,0,0,0.2)' }}>
           
           <div style={{ display: 'flex', borderBottom: '1px solid var(--border-color)', background: 'var(--bg-panel-solid)', flexWrap: 'wrap' }}>
             {[1, 2, 3].map(num => (
@@ -260,7 +256,7 @@ export default function GlobalNavigationAndMashupCreator() {
             <AnimatePresence mode="wait">
               {step === 1 && (
                 <motion.div key="step1" initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 20 }}>
-                  <h2 style={{ color: 'var(--text-main)', marginTop: 0 }}>Basic Configurations</h2>
+                  <h2 style={{ color: 'var(--text-main)', marginTop: 0 }}>Contest details</h2>
                   <div style={{ display: 'flex', gap: 10, marginBottom: 25, background: 'var(--bg-panel-solid)', padding: 10, borderRadius: 8, flexWrap: 'wrap' }}>
                     <button onClick={() => setContestMode('SOLO')} style={{ flex: 1, padding: 10, borderRadius: 6, fontWeight: 'bold', border: 'none', cursor: 'pointer', background: contestMode === 'SOLO' ? 'var(--accent-primary)' : 'transparent', color: contestMode === 'SOLO' ? '#000' : 'var(--text-muted)' }}>👤 Solo Standings</button>
                     <button onClick={() => setContestMode('GROUP')} style={{ flex: 1, padding: 10, borderRadius: 6, fontWeight: 'bold', border: 'none', cursor: 'pointer', background: contestMode === 'GROUP' ? 'var(--accent-primary)' : 'transparent', color: contestMode === 'GROUP' ? '#000' : 'var(--text-muted)' }}>👥 Team Mode</button>
@@ -272,25 +268,26 @@ export default function GlobalNavigationAndMashupCreator() {
                     <div style={{ flex: '1 1 200px' }}><label style={{ color: 'var(--text-muted)', fontWeight: 'bold' }}>Duration (mins)</label><input type="number" value={duration} onChange={e => setDuration(Number(e.target.value))} style={inputBox} /></div>
                     <div style={{ flex: '1 1 200px' }}><label style={{ color: 'var(--text-muted)', fontWeight: 'bold' }}>Start Time</label><input type="datetime-local" value={startTimeStr} onChange={e => setStartTimeStr(e.target.value)} style={inputBox} /></div>
                   </div>
-                  <button onClick={() => setStep(2)} style={{ ...primaryBtn, width: '100%', marginTop: 30 }}>Next: Add Problems →</button>
+                  <button onClick={() => { if (!title.trim() || !Number.isInteger(duration) || duration < 10 || duration > 1440 || (startTimeStr && Number.isNaN(Date.parse(startTimeStr)))) return toast.error("Enter a title, valid start time and duration of 10–1440 minutes."); setStep(2); }} style={{ ...primaryBtn, width: '100%', marginTop: 30 }}>Next: Add Problems →</button>
                 </motion.div>
               )}
 
               {step === 2 && (
                 <motion.div key="step2" initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 20 }} style={{ display: 'flex', gap: 30, flexWrap: 'wrap' }}>
-                  <div style={{ flex: '1 1 500px' }}>
+                  <div style={{ flex: '1 1 520px', minWidth: 0 }}>
                      <div style={{ display: 'flex', gap: 10, marginBottom: 20, borderBottom: '1px solid var(--border-color)', paddingBottom: 10, overflowX: 'auto' }}>
-                       {['URL', 'CUSTOM', 'MCQ'].map(t => (
-                         <button key={t} onClick={() => setActiveTab(t as any)} style={{ padding: '8px 16px', background: activeTab === t ? 'var(--accent-primary)' : 'var(--bg-card)', color: activeTab === t ? '#000' : 'var(--text-main)', border: '1px solid var(--border-color)', borderRadius: 6, fontWeight: 'bold', cursor: 'pointer' }}>{t}</button>
+                       {['CATALOG', 'URL', 'CUSTOM', 'MCQ'].map(t => (
+                         <button key={t} onClick={() => setActiveTab(t as any)} style={{ padding: '8px 16px', background: activeTab === t ? 'var(--accent-primary)' : 'var(--bg-card)', color: activeTab === t ? '#000' : 'var(--text-main)', border: '1px solid var(--border-color)', borderRadius: 6, fontWeight: 'bold', cursor: 'pointer' }}>{({ CATALOG:'Suggested',URL:'Link',CUSTOM:'Custom',MCQ:'MCQ' } as Record<string,string>)[t]}</button>
                        ))}
                      </div>
                      
+                     {activeTab === 'CATALOG' && <ProblemCatalog selectedIds={compiledProblems.flatMap(p=>p.catalogId?[p.catalogId]:[])} onAdd={addCatalogProblems}/>}
                      {activeTab === 'URL' && (
                        <div>
                           <input value={urlProblem} onChange={e => setUrlProblem(e.target.value)} style={inputBox} placeholder="Paste Link or Codeforces Code (e.g. 1500A)" />
                           <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', color: 'var(--text-muted)', marginTop: 10 }}>
                                <input type="checkbox" checked={generateAiTests} onChange={e => setGenerateAiTests(e.target.checked)} />
-                               🤖 Check scraped tests AND automatically generate tougher hidden system tests via AI
+                               Request optional AI-generated draft tests (external problems are judged on their original platform)
                           </label>
                        </div>
                      )}
@@ -362,25 +359,25 @@ export default function GlobalNavigationAndMashupCreator() {
                        </div>
                      )}
 
-                     <button onClick={queueProblem} style={{ ...primaryBtn, width: '100%', marginTop: 25 }}>Append Problem</button>
+                     {activeTab !== 'CATALOG' && <button onClick={queueProblem} style={{ ...primaryBtn, width: '100%', marginTop: 25 }}>Add problem</button>}
                      <button onClick={() => setStep(1)} style={{ ...ghostBtn, width: '100%', marginTop: 15, color: 'var(--text-muted)', borderColor: 'var(--border-color)' }}>← Back to Details</button>
                   </div>
 
-                  <div style={{ flex: '1 1 350px', background: 'var(--bg-panel-solid)', padding: 20, borderRadius: 12, border: '1px solid var(--border-color)' }}>
-                    <h3 style={{ color: 'var(--accent-primary)', marginTop: 0 }}>Queued Batch ({compiledProblems.length})</h3>
+                  <div style={{ flex: '1 1 280px', minWidth: 0, background: 'var(--bg-panel-solid)', padding: 20, borderRadius: 12, border: '1px solid var(--border-color)' }}>
+                    <h3 style={{ color: 'var(--accent-primary)', marginTop: 0 }}>Selected problems ({compiledProblems.length})</h3>
                     {compiledProblems.length === 0 && <p style={{ color: 'var(--text-muted)', fontSize: 14 }}>No problems added yet.</p>}
                     {compiledProblems.map((p, i) => (
                       <div key={i} style={{ padding: 10, background: 'var(--bg-card)', borderRadius: 6, margin: '8px 0', border: '1px solid var(--border-color)' }}>
-                        <span style={{ fontWeight: 'bold', color: 'var(--text-main)' }}>{i + 1}. {p.displayTitle}</span>
+                        <span style={{ fontWeight: 'bold', color: 'var(--text-main)', overflowWrap:'anywhere' }}>{i + 1}. {p.displayTitle}</span>{p.rating && <div style={{fontSize:12,color:'var(--text-muted)',marginTop:4}}>Codeforces · {p.rating} rating</div>}
                         <div style={{ display: 'flex', gap: 5, justifyContent: 'flex-end', marginTop: 10 }}>
                           <button onClick={() => moveProblem(i, 'UP')} disabled={i === 0} style={iconBtn}>↑</button>
                           <button onClick={() => moveProblem(i, 'DOWN')} disabled={i === compiledProblems.length - 1} style={iconBtn}>↓</button>
-                          <button onClick={() => editProblem(i)} style={{...iconBtn, color: 'var(--accent-primary)', borderColor: 'var(--accent-primary)'}}>Edit</button>
+                          {!p.catalogId && <button onClick={() => editProblem(i)} style={{...iconBtn, color: 'var(--accent-primary)', borderColor: 'var(--accent-primary)'}}>Edit</button>}
                           <button onClick={() => removeProblem(i)} style={{...iconBtn, color: '#f87171', borderColor: '#f87171'}}>✕</button>
                         </div>
                       </div>
                     ))}
-                    <button onClick={() => setStep(3)} style={{ ...ghostBtn, width: '100%', marginTop: 20, background: 'var(--accent-glow)', border: '1px solid var(--accent-primary)' }}>Review Mashup →</button>
+                    <button disabled={compiledProblems.length===0} onClick={() => setStep(3)} style={{ ...ghostBtn, width: '100%', marginTop: 20, background: 'var(--accent-glow)', border: '1px solid var(--accent-primary)' }}>Review contest →</button>
                   </div>
                 </motion.div>
               )}
@@ -398,7 +395,7 @@ export default function GlobalNavigationAndMashupCreator() {
                   <br/>
                   <div style={{ display: 'flex', gap: 15, justifyContent: 'center', flexWrap: 'wrap' }}>
                     <button onClick={() => setStep(2)} style={{ ...ghostBtn }}>← Go Back</button>
-                    <button onClick={createContest} style={{ background: '#10b981', color: '#fff', padding: '12px 30px', borderRadius: 8, fontWeight: 'bold', border: 'none', cursor: 'pointer', fontSize: 16 }}>Deploy Mashup Room 🚀</button>
+                    <button onClick={createContest} style={{ background: '#10b981', color: '#fff', padding: '12px 30px', borderRadius: 8, fontWeight: 'bold', border: 'none', cursor: 'pointer', fontSize: 16 }}>Create contest</button>
                   </div>
                 </motion.div>
               )}
@@ -410,7 +407,7 @@ export default function GlobalNavigationAndMashupCreator() {
   );
 }
 
-const page: CSSProperties = { minHeight: '100vh', background: 'var(--bg-main)', color: 'var(--text-main)', fontFamily: 'sans-serif', boxSizing: 'border-box' };
+const page: CSSProperties = { minHeight: '100vh', background: 'var(--bg-main-gradient)', color: 'var(--text-main)', fontFamily: 'Inter, system-ui, sans-serif', boxSizing: 'border-box' };
 const actNav: CSSProperties = { padding: '10px 15px', background: 'var(--accent-primary)', color: '#000', borderRadius: 6, fontWeight: 'bold', border: 'none', cursor: 'pointer', whiteSpace: 'nowrap' };
 const pasNav: CSSProperties = { padding: '10px 15px', background: 'transparent', color: 'var(--text-muted)', borderRadius: 6, border: 'none', cursor: 'pointer', whiteSpace: 'nowrap' };
 const inputBox = { width: '100%', padding: '12px', background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '8px', color: 'var(--text-main)', boxSizing: 'border-box' as const, marginTop: 5, outline: 'none' };

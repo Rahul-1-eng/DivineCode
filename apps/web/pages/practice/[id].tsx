@@ -1,3 +1,4 @@
+import { getApiSocketToken, keepSocketAuthFresh } from '../../lib/api';
 /**
  * @file [id].tsx (Workspace)
  * @author Rahul Kumar Sahoo
@@ -58,7 +59,7 @@ export default function ProblemWorkspace() {
   const router = useRouter();
   const { id } = router.query;
   const { data: session } = useSession();
-  const { theme } = useTheme();
+  const { resolvedTheme } = useTheme();
 
   const [problem, setProblem] = useState<Problem | null>(null);
   const [code, setCode] = useState('// Competitive Programming Workspace Initialized\n');
@@ -123,9 +124,10 @@ export default function ProblemWorkspace() {
     if (!id) return;
     
     // Connect to synchronization socket for live collaboration
-    const newSocket = io(API_BASE_URL, { transports: ['websocket', 'polling'], reconnection: true, reconnectionDelayMax: 5000, timeout: 10000 });
+    const newSocket = io(API_BASE_URL, { auth: cb => { void getApiSocketToken().then(token => cb({ token })); }, transports: ['websocket', 'polling'], reconnection: true, reconnectionDelayMax: 5000, timeout: 10000 });
     setSocket(newSocket);
-    newSocket.emit('join-workspace', id);
+    const stopAuthRefresh = keepSocketAuthFresh(newSocket);
+    newSocket.on('connect', () => newSocket.emit('join-workspace', id));
 
     newSocket.on('remote-code-update', (newCode: string) => {
       setCode(newCode);
@@ -183,7 +185,7 @@ export default function ProblemWorkspace() {
     // Extremely important: Detach socket listener on unmount to prevent rapid memory leaks
     return () => { 
       newSocket.off('remote-code-update');
-      newSocket.disconnect(); 
+      stopAuthRefresh(); newSocket.disconnect();
     };
   }, [id, session]);
 
@@ -309,7 +311,7 @@ export default function ProblemWorkspace() {
   const monacoLanguage = language;
   const problemDescriptionHtml = problem.descriptionHtml || problem.description || problem.content || '';
   const hasDescription = problemDescriptionHtml && problemDescriptionHtml.replace(/<[^>]*>/g, '').trim().length > 10;
-  const editorTheme = theme === 'light' ? 'light' : 'vs-dark';
+  const editorTheme = resolvedTheme === 'light' ? 'light' : 'vs-dark';
 
   return (
     <main className="workspace-container">

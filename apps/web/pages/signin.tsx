@@ -21,6 +21,8 @@ export default function SignInPage() {
   const [loading, setLoading] = useState(false);
 
   const apiBase = getApiBaseUrlForClient();
+  const authError = router.query.error;
+  const displayedError = error || (authError === 'AccessDenied' ? 'Google sign-in could not verify or synchronize your account. Check that the API is running and that the web and API NEXTAUTH_SECRET values match, then retry.' : authError ? 'Sign-in could not be completed. Please try again.' : '');
 
   async function handleAuthSubmit(e: FormEvent) {
     e.preventDefault();
@@ -58,7 +60,7 @@ export default function SignInPage() {
         }
       } catch (err) {
         setLoading(false);
-        return setError('Network connection to auth server failed.');
+        return setError('Cannot reach the authentication API at ' + apiBase + '. Check that the API server is running.');
       }
     }
 
@@ -84,7 +86,7 @@ export default function SignInPage() {
     setError('');
     try {
       // 1. Silently attempt to register the guest account
-      await fetch(`${apiBase}/api/v2/auth/register`, {
+      const registration = await fetch(`${apiBase}/api/v2/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ 
@@ -95,6 +97,15 @@ export default function SignInPage() {
         })
       });
 
+      if (!registration.ok) {
+        const data = await registration.json().catch(() => ({}));
+        if (registration.status !== 400 || data.error !== 'Username or email handle already registered.') {
+          setError('Guest account setup failed (HTTP ' + registration.status + '). Check the API and database logs.');
+          setLoading(false);
+          return;
+        }
+      }
+
       // 2. Log them in instantly
       const res = await signIn('credentials', { 
         redirect: false, 
@@ -102,15 +113,15 @@ export default function SignInPage() {
         password: 'GuestPassword123!' 
       });
 
-      if (res?.error) {
-        setError('Guest environment initialization failed.');
+      if (!res?.ok || res.error) {
+        setError('Guest sign-in failed. Check API credentials, database availability, and NextAuth configuration.');
         setLoading(false);
       } else {
         // Redirect to Home Page
         router.push('/');
       }
     } catch (err) {
-      setError('Network error during guest login.');
+      setError('Cannot reach the authentication API at ' + apiBase + '. Check that the API server is running on port 4000.');
       setLoading(false);
     }
   }
@@ -187,7 +198,7 @@ export default function SignInPage() {
                 </div>
               )}
 
-              {error && <p style={{ color: '#ef4444', fontSize: 14, marginTop: -8, marginBottom: 12 }}>{error}</p>}
+              {displayedError && <p role="alert" style={{ color: '#ef4444', fontSize: 14, marginTop: -8, marginBottom: 12 }}>{displayedError}</p>}
               
               <button type="submit" disabled={loading} style={{ width: '100%', padding: 14, borderRadius: 16, border: '1px solid var(--border-color)', background: 'var(--bg-panel-solid)', color: 'var(--text-main)', fontWeight: 800, cursor: 'pointer', opacity: loading ? 0.6 : 1, transition: '0.2s' }}>
                 {loading ? 'Processing...' : mode === 'signin' ? 'Sign In' : 'Create Account'}

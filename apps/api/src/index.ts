@@ -20,6 +20,8 @@ import rateLimit from 'express-rate-limit';
 import { prisma } from './prisma/client';
 import { mountV2Routes } from './routes/v2';
 import { startQueueWorkers } from './workers/index';
+import { socketAccount } from './modules/auth/socketIdentity';
+import { setupContestSockets } from './modules/contests/contestSocketService';
 import { setupDuelSockets } from './modules/duel/duelSocketService';
 import { upsertGoogleUser } from './storage';
 import { loginUser } from './modules/auth/authService';
@@ -89,24 +91,36 @@ app.use((req: Request, res: Response, next: NextFunction) => {
 
 app.use(express.json({ limit: '10mb' }));
 
-app.use((req: Request, res: Response, next: NextFunction) => {
+app.use(async (req: Request, res: Response, next: NextFunction) => {
+  delete req.headers['x-user-email'];
+  delete req.headers['x-user-id'];
+  delete req.headers['x-user-name'];
   const authHeader = req.headers.authorization;
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    const token = authHeader.split(' ')[1];
-    try {
-      const signingSecret = getSigningSecret();
-      const decoded = jwt.verify(token, signingSecret) as jwt.JwtPayload;
-      req.user = decoded; 
-      req.headers['x-user-email'] = decoded.email;
-      // ...
-    } catch (err) {
-      console.error('❌ [AUTH] Token verification failed:', err);
-    }
+  if (!authHeader) return next();
+  let claims: jwt.JwtPayload;
+  try {
+    if (!authHeader.startsWith('Bearer ')) throw new Error('Invalid auth scheme');
+    claims = jwt.verify(authHeader.slice(7), getSigningSecret(), { algorithms: ['HS256'] }) as jwt.JwtPayload;
+    if (typeof claims.email !== 'string' || claims.purpose) throw new Error('Invalid identity');
+  } catch {
+    return res.status(401).json({ error: 'Invalid or expired session. Please sign in again.' });
   }
+  try {
+    const account = await prisma.user.findUnique({ where: { email: claims.email.trim().toLowerCase() }, select: { id: true, email: true, name: true, role: true, bannedUntil: true } });
+    if (!account || (claims.id && claims.id !== account.id)) return res.status(401).json({ error: 'Account could not be verified.' });
+    if (account.bannedUntil && account.bannedUntil > new Date()) return res.status(403).json({ error: 'Account access temporarily restricted.' });
+    req.user = { id: account.id, email: account.email, name: account.name, role: account.role };
+    req.headers['x-user-email'] = account.email;
+  } catch { return res.status(503).json({ error: 'Account verification temporarily unavailable.' }); }
   next();
 });
 
 app.use('/api/v2/ai', aiLimiter);
+const authLimiter = rateLimit({ windowMs: 60_000, limit: 10, standardHeaders: true, legacyHeaders: false });
+app.use('/api/v2/auth', authLimiter);
+app.use('/api/auth/login', authLimiter);
+const executionLimiter = rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: true, legacyHeaders: false });
+app.use(['/api/v2/execute', '/api/v2/submissions/run-samples', '/api/v2/submissions/execute-raw'], executionLimiter);
 app.use('/api/v2/interview/*/mock', aiLimiter);
 
 // Live telemetry for the admin Monitoring tab: every authenticated request
@@ -163,36 +177,42 @@ async function broadcastLiveViewers(roomId: string) {
 // Enhanced WebSocket Pipeline for Multiplayer Coding Rooms
 io.on('connection', (socket) => {
 
+  socket.on('refresh-auth', (token: unknown) => {
+    try {
+      if (typeof token !== 'string') throw new Error('Missing token');
+      const previous = jwt.verify(socket.handshake.auth?.token, getSigningSecret(), { algorithms: ['HS256'], ignoreExpiration: true }) as jwt.JwtPayload;
+      const next = jwt.verify(token, getSigningSecret(), { algorithms: ['HS256'] }) as jwt.JwtPayload;
+      if (previous.purpose || next.purpose || typeof next.email !== 'string' || previous.email !== next.email) throw new Error('Identity changed');
+      socket.handshake.auth.token = token;
+    } catch { socket.disconnect(true); }
+  });
+
   // Account Notifications Room
-  socket.on('join-personal-notifications', (email: string) => {
-    socket.join(`user:${email}`);
+  socket.on('join-personal-notifications', async () => {
+    const account = await socketAccount(socket);
+    if (account) await socket.join(`user:${account.email}`);
   });
 
   // Collaborative Coding Workspace Room
-  socket.on('join-workspace', (problemId: string) => {
-    socket.join(`workspace:${problemId}`);
+  socket.on('join-workspace', async (problemId: string) => {
+    const account = await socketAccount(socket);
+    if (account && typeof problemId === 'string' && problemId.length <= 128) await socket.join(`workspace:${account.id}:${problemId}`);
   });
 
   // Broadcast code updates to all peers in the room except the sender
-  socket.on('local-code-update', (data: { roomId: string; code: string }) => {
-    socket.to(`workspace:${data.roomId}`).emit('remote-code-update', data.code);
+  socket.on('local-code-update', async (data: { roomId: string; code: string }) => {
+    const account = await socketAccount(socket);
+    if (!account || typeof data?.roomId !== 'string' || typeof data.code !== 'string' || data.code.length > 100000) return;
+    const room = `workspace:${account.id}:${data.roomId}`;
+    if (socket.rooms.has(room)) socket.to(room).emit('remote-code-update', data.code);
   });
 
   socket.on('joinSubmission', async (submissionId: unknown) => {
     if (process.env.SUBMISSION_SOCKET_EVENTS_ENABLED !== 'true') return;
     if (typeof submissionId !== 'string' || submissionId.length < 1 || submissionId.length > 128) return;
 
-    const token = socket.handshake.auth?.token;
-    if (typeof token !== 'string' || !token) return;
-    let identity: jwt.JwtPayload;
-    try {
-      identity = jwt.verify(
-        token,
-        getSigningSecret()
-      ) as jwt.JwtPayload;
-    } catch {
-      return;
-    }
+    const identity = await socketAccount(socket);
+    if (!identity) return;
 
     try {
       const submission = await prisma.submission.findUnique({
@@ -205,7 +225,7 @@ io.on('connection', (socket) => {
         }
       });
       if (!submission || !canJoinSubmissionRoom({
-        id: typeof identity.id === 'string' ? identity.id : typeof identity.sub === 'string' ? identity.sub : undefined,
+        id: identity.id,
         email: typeof identity.email === 'string' ? identity.email : undefined
       }, {
         userId: submission.userId,
@@ -248,6 +268,7 @@ io.on('connection', (socket) => {
 
 startQueueWorkers(io);
 setupDuelSockets(io);
+setupContestSockets(io);
 mountV2Routes(app, io);
 
 app.use('/uploads', express.static(path.join(process.cwd(), 'public', 'uploads')));
@@ -255,7 +276,10 @@ app.get('/', (_req: Request, res: Response) => res.json({ status: 'ok', app: 'Di
 
 app.post('/api/auth/google', async (req: Request, res: Response) => { 
   try { 
-    const user = await upsertGoogleUser(req.body); 
+    const assertion = String(req.headers['x-google-assertion'] || '');
+    const claims = jwt.verify(assertion, getSigningSecret(), { algorithms: ['HS256'], audience: 'divinecode-google-sync', issuer: 'divinecode-web' }) as jwt.JwtPayload;
+    if (claims.purpose !== 'google-sync' || typeof claims.email !== 'string') return res.status(401).json({ error: 'Unauthorized' });
+    const user = await upsertGoogleUser({ email: claims.email, name: claims.name, avatar: claims.avatar });
     res.json({ ok: true, user }); 
   } catch (e) { 
     res.status(400).json({ ok: false, error: 'Auth failed' }); 

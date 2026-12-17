@@ -1,3 +1,6 @@
+import { catalogQuery, filterCatalog, getCodeforcesCatalog, resolveCatalogProblems, catalogContestInput } from '../modules/external-sync/codeforcesCatalog';
+import rateLimit from 'express-rate-limit';
+import { projectMentorRouter } from './projectMentorRoutes';
 // apps/api/src/routes/v2.ts
 import { Express, NextFunction, Request, Response, Router } from 'express';
 import { Server } from 'socket.io';
@@ -33,6 +36,9 @@ import { scrapeProblemFromUrl } from '../modules/external-sync/problemScraper';
 import { generateToughTestCases } from '../modules/ai/aiService';
 import { ContestStatus } from '@prisma/client';
 import axios from 'axios';
+import { validateExternalProblemUrl, externalFetchOptions } from '../utils/externalProblemUrl';
+import { publicTestcases } from '../utils/publicProblemData';
+import { safeProblemHtml } from '../utils/safeProblemHtml';
 import { z } from 'zod';
 import multer from 'multer';
 import path from 'path';
@@ -78,6 +84,7 @@ const storage = multer.diskStorage({
 
 const upload = multer({ 
   storage,
+  fileFilter: (_req, file, cb) => cb(null, /\.(png|jpe?g|webp|gif)$/i.test(file.originalname) && /^image\/(png|jpeg|webp|gif)$/.test(file.mimetype)),
   limits: { fileSize: 5 * 1024 * 1024 } 
 });
 
@@ -131,7 +138,7 @@ async function resolveViewerUserId(viewer: ReturnType<typeof viewerFromRequest>,
 async function resolvedViewerFromRequest(req: Request, createIfMissing = false) {
   const viewer = viewerFromRequest(req);
   const resolvedUserId = await resolveViewerUserId(viewer, createIfMissing);
-  return { ...viewer, userId: resolvedUserId || viewer.userId };
+  return { ...viewer, userId: resolvedUserId };
 }
 
 async function requireContestOwner(req: Request) {
@@ -164,9 +171,8 @@ async function requireJudgeAccess(submissionId: string, req: Request) {
   if (viewer.email && submission.user?.email === viewer.email) return;
   if (viewer.userId && submission.userId === viewer.userId) return;
   
-  if (submission.contest) {
-    if (!canManageContest(submission.contest, viewer)) throw new Error('Only the contest owner can perform this action');
-  }
+  if (submission.contest && canManageContest(submission.contest, viewer)) return;
+  throw new Error('Unauthorized to judge this submission');
 }
 
 export function mountV2Routes(app: Express, io: Server) {
@@ -721,7 +727,7 @@ export function mountV2Routes(app: Express, io: Server) {
     res.json({ success: true, virtualContestId: virtualContest.id });
   }));
 
-  router.post('/upload-image', upload.single('image'), asyncRoute(async (req, res) => {
+  router.post('/upload-image', (req, res, next) => { if (!req.user) return res.status(401).json({ error: 'Sign in first' }); next(); }, upload.single('image'), asyncRoute(async (req, res) => {
     if (!req.file) return res.status(400).json({ error: 'No image provided' });
     const imageUrl = `/uploads/${req.file.filename}`;
     res.status(200).json({ success: true, url: imageUrl });
@@ -730,15 +736,17 @@ export function mountV2Routes(app: Express, io: Server) {
   router.get('/proxy/problem', async (req, res) => {
     const url = req.query.url as string;
     if (!url) return res.status(400).json({ error: 'URL required' });
+    let safeUrl: string;
+    try { safeUrl = validateExternalProblemUrl(url); } catch { return res.status(400).json({ error: 'Unsupported coding platform URL' }); }
     try {
-      const { data } = await axios.get(url, { 
+      const { data } = await axios.get(safeUrl, { ...externalFetchOptions,
         headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko)' }, 
         timeout: 5000 
       });
-      res.json({ success: true, html: data });
+      res.json({ success: true, html: safeProblemHtml(data) });
     } catch (e) {
       console.warn(`[Proxy] Scrape failed for ${url}, sending fallback.`);
-      res.json({ requiresRedirect: true, url });
+      res.json({ requiresRedirect: true, url: safeUrl });
     }
   });
 
@@ -781,6 +789,16 @@ export function mountV2Routes(app: Express, io: Server) {
       res.json({ success: false, videos: [] });
     }
   });
+
+  router.get('/problems/catalog', rateLimit({ windowMs: 60_000, limit: 40, standardHeaders: true, legacyHeaders: false }), asyncRoute(async (req, res) => {
+    const query = catalogQuery.safeParse(req.query);
+    if (!query.success) return res.status(400).json({ error: 'Invalid topic, rating range or pagination.' });
+    try {
+      const catalog = await getCodeforcesCatalog();
+      res.setHeader('Cache-Control', 'public, max-age=60');
+      return res.json({ ...filterCatalog(catalog.problems, query.data), source: 'Codeforces', fetchedAt: new Date(catalog.fetchedAt).toISOString(), stale: Date.now() - catalog.fetchedAt >= 15 * 60_000 });
+    } catch { return res.status(503).json({ error: 'Codeforces is temporarily unavailable. Try again in one minute.' }); }
+  }));
 
   router.get('/problems/lookup', asyncRoute(async (req, res) => {
     const { platform, code } = req.query;
@@ -836,6 +854,12 @@ export function mountV2Routes(app: Express, io: Server) {
     if (!viewer.userId) throw new Error("Unauthorized: Must be logged in to create a mashup.");
 
     const payload = { ...req.body, ownerUserId: viewer.userId };
+    if (req.body.catalogProblemIds !== undefined) {
+      const ids = z.array(z.string()).min(1).max(26).safeParse(req.body.catalogProblemIds);
+      if (!ids.success || new Set(ids.data).size !== ids.data.length) return res.status(400).json({ error: 'Choose 1–26 distinct catalog problems.' });
+      try { payload.problems = (await resolveCatalogProblems(ids.data)).map(catalogContestInput); }
+      catch { return res.status(400).json({ error: 'Unable to validate the selected catalog problems. Refresh the catalog and try again.' }); }
+    }
     const contest = await createContestV2(payload);
     req.app.get('io')?.emit('global_ticker', `⚡ Mashup Room Created: "${contest.title}" by ${viewer.name}`);
 
@@ -946,7 +970,18 @@ export function mountV2Routes(app: Express, io: Server) {
     const existingCount = await prisma.contestProblem.count({ where: { contestId } });
     const nextLabel = String.fromCharCode(65 + existingCount);
 
+    if (type === 'URL' && req.body.catalogId) {
+      let selected;
+      try { [selected] = await resolveCatalogProblems([String(req.body.catalogId)]); }
+      catch { return res.status(400).json({ error: 'Catalog problem unavailable. Refresh and retry.' }); }
+      const duplicate = await prisma.contestProblem.findFirst({ where: { contestId, OR: [{ externalId: selected.id }, { externalUrl: selected.url }] } });
+      if (duplicate) return res.status(409).json({ error: 'Problem already included in this contest.' });
+      const contest = await addContestProblemV2(contestId, catalogContestInput(selected), viewer.userId);
+      return res.json(sanitizeContestForViewer(contest!, viewer));
+    }
+
     if (type === 'URL' && url) {
+      try { validateExternalProblemUrl(url); } catch { return res.status(400).json({ error: "Unsupported coding platform URL" }); }
       let scrapedTitle = 'External Problem Resource';
       let scrapedHtml = `<div style="text-align:center;"><a href="${url}">View Problem Here</a></div>`;
       let platform = 'OTHER';
@@ -1028,17 +1063,13 @@ export function mountV2Routes(app: Express, io: Server) {
     if (type === 'CUSTOM' && customData) {
       let customCases = customData.testcases || [];
       
-      if (customData.generateAiTests && customData.description.length > 20) {
-         const aiCases = await generateToughTestCases(customData.description);
-         if (aiCases && aiCases.length > 0) {
-            const formattedAiCases = aiCases.map((c: any) => ({ ...c, isPublic: false }));
-            customCases = [...customCases, ...formattedAiCases];
-         }
+      if (!Array.isArray(customCases) || !customCases.length || customCases.length > 100 || customCases.some((c: any) => typeof c?.input !== 'string' || typeof c?.expectedOutput !== 'string')) {
+        return res.status(400).json({ error: 'Provide 1–100 reviewed test cases with expected outputs before publishing.' });
       }
 
       const problem = await prisma.problem.create({
         data: {
-          title: customData.title, description: customData.description, platform: 'DIVINECODE', source: 'INTERNAL', problemCode: `CUSTOM-${Date.now()}`, visibility: 'PUBLIC',
+          title: customData.title, description: safeProblemHtml(customData.description), platform: 'DIVINECODE', source: 'INTERNAL', problemCode: `CUSTOM-${Date.now()}`, visibility: 'PUBLIC',
           testcases: { 
             create: customCases.map((c: any, i: number) => ({ 
               input: c.input, 
@@ -1057,7 +1088,7 @@ export function mountV2Routes(app: Express, io: Server) {
           problemId: problem.id, 
           points: 100, 
           titleSnapshot: problem.title, 
-          customDescription: customData.description,
+          customDescription: safeProblemHtml(customData.description),
           index: existingCount, 
           label: nextLabel, 
           platform: 'DIVINECODE',
@@ -1070,13 +1101,6 @@ export function mountV2Routes(app: Express, io: Server) {
     }
 
     res.status(400).json({ error: 'Bad type parsing' });
-  }));
-
-  router.put('/contests/:id/problems/:problemId/reorder', asyncRoute(async (req, res) => {
-    const viewer = await requireContestOwner(req);
-    const { direction } = req.body;
-    const contest = await reorderContestProblemV2(req.params.id, req.params.problemId, direction, viewer.userId);
-    res.json(sanitizeContestForViewer(contest!, viewer));
   }));
 
   router.post('/contests/:id/problems/:problemId/unlock-testcase', asyncRoute(async (req, res) => {
@@ -1193,36 +1217,13 @@ export function mountV2Routes(app: Express, io: Server) {
     if (!viewer.userId) throw new Error("Unauthorized");
 
     const { problemId, answerIndices } = req.body;
-
-    const contestProblem = await prisma.contestProblem.findUnique({
-      where: { id: problemId },
-      include: { interviewQuestion: true }
-    });
-
-    if (!contestProblem || !contestProblem.interviewQuestion) {
-        throw new Error("MCQ problem not found");
-    }
-
-    const correctIndices = contestProblem.interviewQuestion.correctIndices || [];
-    const isCorrect = correctIndices.sort().toString() === (answerIndices || []).sort().toString();
-    const verdict = isCorrect ? 'ACCEPTED' : 'WRONG_ANSWER';
-    const points = isCorrect ? contestProblem.points : 0;
-
-    const submission = await prisma.submission.create({
-      data: {
-        contestId: req.params.id,
-        contestProblemId: problemId,
-        userId: viewer.userId,
-        verdict: verdict,
-        language: 'MCQ',
-        code: JSON.stringify(answerIndices),
-        status: 'FINISHED',
-        manualPoints: points
-      }
-    });
-
-    await recomputeContestStandings(req.params.id);
-    res.json({ success: true, isCorrect, submission });
+    if (typeof problemId !== 'string' || !Array.isArray(answerIndices) || !answerIndices.length || answerIndices.length > 20 || answerIndices.some((n: unknown) => !Number.isInteger(n) || Number(n) < 0)) return res.status(400).json({ error: 'Invalid answer' });
+    const problem = await prisma.contestProblem.findUnique({ where: { id: problemId } });
+    if (!problem?.isMCQ || problem.contestId !== req.params.id) return res.status(404).json({ error: 'MCQ problem not found' });
+    const submission = await createQueuedContestSubmission({ contestId: req.params.id, contestProblemId: problemId, viewer, language: 'mcq', code: JSON.stringify(answerIndices) });
+    if (!('id' in submission)) return res.status(400).json({ error: 'Not an internal problem' });
+    const result = await judgeQueuedSubmission(submission.id);
+    res.json({ success: true, isCorrect: result.submission.verdict === 'ACCEPTED', submission: result.submission });
   }));
 
   router.post('/execute', asyncRoute(async (req, res) => {
@@ -1251,8 +1252,8 @@ export function mountV2Routes(app: Express, io: Server) {
           isMCQ: false,
           platform: aiProblem.platform || 'DIVINECODE',
           externalUrl: aiProblem.originalUrl || null,
-          customDescription: aiProblem.descriptionHtml || '', 
-          customTestCases: aiProblem.testcases || []
+          customDescription: safeProblemHtml(aiProblem.descriptionHtml),
+          customTestCases: publicTestcases(aiProblem.testcases)
         });
       }
 
@@ -1270,8 +1271,8 @@ export function mountV2Routes(app: Express, io: Server) {
           isMCQ: false,
           platform: baseProblem.platform || 'DIVINECODE',
           externalUrl: baseProblem.url || null,
-          customDescription: baseProblem.description || '', 
-          customTestCases: baseProblem.testcases || []
+          customDescription: safeProblemHtml(baseProblem.description),
+          customTestCases: publicTestcases(baseProblem.testcases)
         });
       }
 
@@ -1285,8 +1286,8 @@ export function mountV2Routes(app: Express, io: Server) {
       isMCQ: problem.isMCQ,
       platform: problem.platform,
       externalUrl: problem.externalUrl || null,
-      customDescription: problem.customDescription || null,
-      customTestCases: problem.customTestCases || null
+      customDescription: safeProblemHtml(problem.customDescription),
+      customTestCases: publicTestcases(problem.customTestCases)
     };
 
     if (problem.isMCQ && problem.interviewQuestion) {
@@ -1294,7 +1295,6 @@ export function mountV2Routes(app: Express, io: Server) {
         id: problem.interviewQuestion.id,
         prompt: problem.interviewQuestion.prompt,
         options: problem.interviewQuestion.options || [],
-        correctIndices: problem.interviewQuestion.correctIndices || [],
         isMultiple: problem.interviewQuestion.isMultiple,
         mcqTimeLimitSeconds: problem.mcqTimeLimitSeconds
       };
@@ -1304,7 +1304,7 @@ export function mountV2Routes(app: Express, io: Server) {
       response.redirectUrl = problem.externalUrl;
       response.requiresRedirect = true;
       try {
-        const { status } = await axios.head(problem.externalUrl, { timeout: 5000 });
+        const { status } = await axios.head(validateExternalProblemUrl(problem.externalUrl), externalFetchOptions);
         response.isAccessible = status >= 200 && status < 400;
       } catch (err) {
         response.isAccessible = false;
@@ -1335,5 +1335,6 @@ export function mountV2Routes(app: Express, io: Server) {
   app.use('/api/v2/profile', profileRouter);
   app.use('/api/v2/feedback', feedbackRouter);
   app.use('/api/v2', aiRouter);
+  app.use('/api/v2/ai/project', projectMentorRouter);
 
 }

@@ -1,3 +1,5 @@
+jest.mock('../../queues/redis', () => ({ getSharedRedisConnection: jest.fn(() => ({})) }));
+jest.mock('../../prisma/client', () => ({ prisma: {} }));
 import { resolveAuditActorId } from './contestService';
 
 describe('resolveAuditActorId', () => {

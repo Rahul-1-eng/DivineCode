@@ -229,6 +229,7 @@ model Submission {
   @@index([contestProblemId])
   @@index([teamId])
   @@index([contestId, createdAt])
+  @@index([contestId, status])
   @@index([userId])
 }
 
@@ -402,6 +403,7 @@ model Contest {
   clarifications               ContestClarification[]
 
   @@index([status, startTime])
+  @@index([status, endTime])
   @@index([createdById])
 }
 

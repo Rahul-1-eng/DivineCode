@@ -79,9 +79,9 @@ export async function submitToWandbox(input: { sourceCode: string; language: str
     const transientFailure = error.name === 'AbortError' || error instanceof TypeError || /Wandbox temporarily unavailable/.test(error.message || '');
     if (options.retryTransientFailures && transientFailure) throw error;
     if (error.name === 'AbortError') {
-      return { verdict: 'TIME_LIMIT_EXCEEDED', stderr: 'Execution Timed Out (>12.00s limit)' };
+      return { status: 'JUDGE_ERROR', stderr: 'Execution provider timed out' };
     }
-    return { verdict: 'RUNTIME_ERROR', stderr: `Execution engine offline: ${error.message}` };
+    return { status: 'JUDGE_ERROR', stderr: 'Execution provider unavailable' };
   }
 }
 
@@ -111,54 +111,6 @@ function evaluateVerdict(status: string, stdout: string | null | undefined, expe
   return Verdict.JUDGE_ERROR;
 }
 
-async function finalizeVerdict(submissionId: string, verdict: Verdict) {
-  const submission = await prisma.submission.findUnique({
-    where: { id: submissionId }, 
-    include: { participant: true, team: true, problem: true, contestProblem: true } 
-  });
-
-  if (!submission || !submission.participant) return;
-
-  await prisma.submission.update({ where: { id: submissionId }, data: { verdict } });
-
-  if (verdict !== Verdict.ACCEPTED && verdict !== Verdict.COMPILATION_ERROR) {
-    await prisma.contestStanding.updateMany({ 
-      where: { participantId: submission.participantId }, 
-      data: { penalty: { increment: 50 }, testcasePenalty: { increment: 50 } } 
-    });
-    
-    if (submission.teamId) {
-      await prisma.contestTeam.update({ where: { id: submission.teamId }, data: { penalty: { increment: 50 } } });
-    }
-    return;
-  }
-
-  if (verdict === Verdict.ACCEPTED) {
-    const teamId = submission.teamId;
-    const problemId = submission.contestProblemId;
-
-    const pointsToAward = submission.contestProblem?.points || submission.problem?.rating || 100;
-
-    if (teamId && problemId) {
-      try {
-        await prisma.teamProblemSolve.create({
-          data: { teamId: teamId, contestProblemId: problemId, firstSolverId: submission.userId }
-        });
-        
-        await prisma.contestTeam.update({ 
-          where: { id: teamId }, 
-          data: { score: { increment: pointsToAward } } 
-        });
-      } catch (err) {} 
-    }
-
-    await prisma.contestStanding.updateMany({ 
-      where: { participantId: submission.participantId }, 
-      data: { individualScore: { increment: pointsToAward }, individualSolved: { increment: 1 } } 
-    });
-  }
-}
-
 export async function judgeQueuedSubmission(submissionId: string, options: JudgeExecutionOptions = {}) {
   const submission = await prisma.submission.findUnique({
     where: { id: submissionId },
@@ -166,7 +118,11 @@ export async function judgeQueuedSubmission(submissionId: string, options: Judge
   });
 
   if (!submission) throw new Error('Submission not found');
-  
+  if (submission.status === SubmissionStatus.FINISHED) {
+    const testResults = await prisma.submissionTestResult.findMany({ where: { submissionId }, orderBy: { index: 'asc' } });
+    return { submission, standings: null, testResults };
+  }
+
   if (submission.language === 'mcq') {
     let correctIndices: number[] = [];
     
@@ -205,7 +161,6 @@ export async function judgeQueuedSubmission(submissionId: string, options: Judge
     const verdict = isCorrect ? Verdict.ACCEPTED : Verdict.WRONG_ANSWER;
     const judged = await prisma.submission.update({ where: { id: submission.id }, data: { status: 'FINISHED', verdict, judgeMessage: isCorrect ? 'Correct Answer' : 'Incorrect Answer', judgedAt: new Date() } });
     
-    await finalizeVerdict(judged.id, verdict);
     const standings = submission.contestId ? await recomputeContestStandings(submission.contestId) : null;
     return { submission: judged, standings };
   }
@@ -226,32 +181,13 @@ export async function judgeQueuedSubmission(submissionId: string, options: Judge
      } catch (e) {}
   }
 
-  // FORCE CAP: Prevent Wandbox API timeouts by limiting given test cases to a maximum of 6
-  if (testcases.length > 6) {
-      testcases = testcases.slice(0, 6);
-  }
-  
-  const hasDescription = submission.contestProblem?.customDescription || submission.problem?.description;
-  if (testcases.length === 0 && hasDescription) {
-    const descriptionForAi = submission.contestProblem?.customDescription || submission.problem?.description || submission.contestProblem?.titleSnapshot || '';
-    if (descriptionForAi) {
-      await prisma.submission.update({ where: { id: submission.id }, data: { status: 'RUNNING', judgeMessage: 'Generating dynamic test cases via AI...' } });
-     const aiCases = await generateToughTestCases(descriptionForAi);
-      if (aiCases && aiCases.length > 0) {
-         // FORCE CAP: Limit dynamically generated AI cases to 4
-         testcases = aiCases.slice(0, 4).map((tc: any, i: number) => ({ id: `ai-${i}`, input: tc.input, expectedOutput: tc.expectedOutput })) as any;
-      }
-    }
-  }
-
-  if (testcases.length === 0) {
-    const res = await submitToWandbox({ sourceCode: submission.code, language: submission.language, stdin: "1\n" }, options);
-    const verdict = res.status === 'ACCEPTED' ? Verdict.ACCEPTED : Verdict.RUNTIME_ERROR;
-    const judged = await prisma.submission.update({ where: { id: submission.id }, data: { status: 'FINISHED', verdict, judgeMessage: res.stderr || 'Executed successfully. No internal test cases to validate against.' } });
-    
-    await finalizeVerdict(judged.id, verdict);
-    const standings = submission.contestId ? await recomputeContestStandings(submission.contestId) : null;
-    return { submission: judged, standings };
+  // Grading must use every validated test. No AI-generated oracle or unchecked run is an acceptance.
+  if (!Array.isArray(testcases) || !testcases.length || testcases.some(tc => typeof tc.input !== 'string' || typeof tc.expectedOutput !== 'string')) {
+    const judged = await prisma.submission.update({
+      where: { id: submission.id },
+      data: { status: 'FINISHED', verdict: Verdict.JUDGE_ERROR, judgeMessage: 'No validated test cases are available. Ask the contest organizer.', judgedAt: new Date() }
+    });
+    return { submission: judged, standings: null, testResults: [] };
   }
 
  await prisma.submission.update({ where: { id: submission.id }, data: { status: 'RUNNING', verdict: Verdict.PENDING } });
@@ -261,15 +197,16 @@ export async function judgeQueuedSubmission(submissionId: string, options: Judge
   let fullTestResults = [];
 
   const CHUNK_SIZE = 6; // Increased chunk size to process standard cases much faster
-  const MAX_GRADING_TIME_MS = 60000; // 20 seconds maximum grading limit
+  const MAX_GRADING_TIME_MS = 60000;
   const gradingStartTime = Date.now();
 
   for (let i = 0; i < testcases.length; i += CHUNK_SIZE) {
-    // TIME OUT FALLBACK: If grading takes too long, verify the given test cases and skip the remaining AI generated ones.
+    // Never award acceptance when the grading budget expires.
     if (Date.now() - gradingStartTime > MAX_GRADING_TIME_MS) {
-        console.warn(`[JUDGE] Grading timed out for submission ${submission.id}. Truncating remaining AI testcases.`);
+        console.warn(`[JUDGE] Grading timed out for submission ${submission.id}. Mandatory tests incomplete.`);
         if (finalVerdict === Verdict.ACCEPTED) {
-            detailedMessage = `Passed ${i} test cases (Time limit reached: Verified given test cases, truncated remaining AI tests to save time).`;
+            finalVerdict = Verdict.JUDGE_ERROR;
+            detailedMessage = "Judging budget exhausted before all mandatory test cases completed. Please retry.";
         }
         break;
     }
@@ -286,16 +223,16 @@ export async function judgeQueuedSubmission(submissionId: string, options: Judge
     for (const res of results) {
       fullTestResults.push({
         submissionId: submission.id,
-        testcaseId: res.testcase.id || `tc-${res.index}`,
+        testcaseId: submission.problem?.testcases?.some(tc => tc.id === res.testcase.id) ? res.testcase.id : null,
         index: res.index,
         verdict: res.localVerdict,
-        stdout: res.result.stdout?.substring(0, 500) || null,
-        stderr: res.result.stderr?.substring(0, 500) || res.result.compile_output?.substring(0, 500) || null
+        stdout: (res.testcase.isPublic === true || (res.testcase.isPublic !== false && res.testcase.type === 'SAMPLE')) && res.testcase.type !== 'HIDDEN' ? res.result.stdout?.substring(0, 500) || null : null,
+        stderr: res.localVerdict === Verdict.COMPILATION_ERROR ? res.result.compile_output?.substring(0, 500) || null : (res.testcase.isPublic === true || (res.testcase.isPublic !== false && res.testcase.type === 'SAMPLE')) && res.testcase.type !== 'HIDDEN' ? res.result.stderr?.substring(0, 500) || null : null
       });
 
       if (res.localVerdict !== Verdict.ACCEPTED && finalVerdict === Verdict.ACCEPTED) {
         finalVerdict = res.localVerdict;
-        detailedMessage = res.result.compile_output || res.result.stderr || `Failed on testcase ${res.index + 1}`;
+        detailedMessage = res.localVerdict === Verdict.COMPILATION_ERROR ? res.result.compile_output || 'Compilation error' : `Failed on testcase ${res.index + 1}`;
       }
     }
 
@@ -304,7 +241,7 @@ export async function judgeQueuedSubmission(submissionId: string, options: Judge
     }
   }
 
-  await prisma.submissionTestResult.createMany({ data: fullTestResults });
+  await prisma.submissionTestResult.createMany({ data: fullTestResults, skipDuplicates: true });
 
   const judged = await prisma.submission.update({
     where: { id: submission.id },
@@ -312,7 +249,6 @@ export async function judgeQueuedSubmission(submissionId: string, options: Judge
     data: { status: 'FINISHED', verdict: finalVerdict as any, judgeMessage: detailedMessage || `Passed all ${testcases.length} system tests!`, judgedAt: new Date() }
   });
 
-  await finalizeVerdict(judged.id, finalVerdict);
   const standings = submission.contestId ? await recomputeContestStandings(submission.contestId) : null;
   
   if (finalVerdict === Verdict.ACCEPTED) {

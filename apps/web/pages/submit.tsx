@@ -1,3 +1,4 @@
+import { fetchApiResponse } from '../lib/api';
 /**
  * @file submit.tsx
  * @author Rahul Kumar Sahoo
@@ -45,7 +46,7 @@ export default function SubmitPage() {
   
   useEffect(() => {
     if (!contestId || status === 'loading') return;
-    fetch(`${API_V2_BASE_URL}/contests/${contestId}${viewerQuery(session)}`)
+    fetchApiResponse(`${API_V2_BASE_URL}/contests/${contestId}${viewerQuery(session)}`)
       .then((r) => r.json())
       .then((data) => { 
         setContest(data); 
@@ -57,7 +58,7 @@ export default function SubmitPage() {
         
         setProblem(p);
         if (p?.externalUrl && p?.requiresRedirect) {
-           fetch(`${API_V2_BASE_URL}/proxy/problem?url=${encodeURIComponent(p.externalUrl)}`)
+           fetchApiResponse(`${API_V2_BASE_URL}/proxy/problem?url=${encodeURIComponent(p.externalUrl)}`)
              .then(res => res.json())
              .then((data) => { if (data.html) setProxiedHtml(data.html); })
              .catch(() => {});
@@ -96,7 +97,7 @@ export default function SubmitPage() {
 
     setSubmitting(true);
     try {
-      const res = await fetch(`${API_V2_BASE_URL}/contests/${contestId}/submissions`, { 
+      const res = await fetchApiResponse(`${API_V2_BASE_URL}/contests/${contestId}/submissions`, {
         method: 'POST', 
         headers: viewerHeaders(session), 
         body: JSON.stringify({ code: isMCQ ? String(selectedOption) : code, language: isMCQ ? 'mcq' : language, contestProblemId: problemId }) 
@@ -115,7 +116,7 @@ export default function SubmitPage() {
            const controller = new AbortController();
            const timeoutId = setTimeout(() => controller.abort(), 25000);
            try {
-             const judge = await fetch(`${API_V2_BASE_URL}/submissions/${data.id}/judge?wait=true`, {
+             const judge = await fetchApiResponse(`${API_V2_BASE_URL}/submissions/${data.id}/judge?wait=true`, {
                method: 'POST',
                headers: viewerHeaders(session),
                signal: controller.signal

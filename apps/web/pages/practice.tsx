@@ -9,6 +9,7 @@ import { useSession } from 'next-auth/react';
 import { motion, AnimatePresence } from 'framer-motion';
 import toast, { Toaster } from 'react-hot-toast';
 import { fetchApi, fetchApiWithRetry, guestDemosEnabled, phase0RecoveryEnabled } from '../lib/api';
+import ProblemCatalog from '../components/ProblemCatalog';
 import FloatingWindow from '../components/FloatingWindow';
 import ContextLoader, { ServerWakingBanner } from '../components/ContextLoader';
 import ChessGame from '../components/games/ChessGame';
@@ -42,7 +43,7 @@ export default function PracticePage() {
   const [serverWaking, setServerWaking] = useState(false);
   
   // Tab State
-  const [activeTab, setActiveTab] = useState<'coding' | 'logical' | 'community'>('coding');
+  const [activeTab, setActiveTab] = useState<'coding' | 'catalog' | 'logical' | 'community'>('coding');
   const [communityProblems, setCommunityProblems] = useState<any[]>([]);
   const [communityError, setCommunityError] = useState('');
   const [logicalMode, setLogicalMode] = useState<'daily'|'sliding'|'base'|'bigo'|'chess'|'mines'|'memory'>('daily');
@@ -384,10 +385,12 @@ export default function PracticePage() {
         {/* Master Tab Bar */}
         <div style={{ display: 'flex', gap: 15, marginBottom: 25, borderBottom: '1px solid var(--border-color)', paddingBottom: 15, overflowX: 'auto', whiteSpace: 'nowrap' }}>
           <button onClick={() => setActiveTab('coding')} style={activeTab === 'coding' ? activeTabStyle : inactiveTabStyle}>Terminal & Coding Problems</button>
+          <button onClick={() => setActiveTab('catalog')} style={activeTab === 'catalog' ? activeTabStyle : inactiveTabStyle}>Contest preparation</button>
           <button onClick={() => setActiveTab('logical')} style={activeTab === 'logical' ? activeTabStyle : inactiveTabStyle}>Logical & Reasoning Games</button>
           <button onClick={() => setActiveTab('community')} style={activeTab === 'community' ? activeTabStyle : inactiveTabStyle}>🌍 Community Hub</button>
         </div>
 
+        {activeTab === 'catalog' && <section style={{ background:'var(--bg-panel)',padding:'clamp(14px,3vw,30px)',border:'1px solid var(--border-color)',borderRadius:16 }}><ProblemCatalog/><a href="/contests/create" style={{color:'var(--accent-primary)',fontWeight:600}}>Create a practice contest from suggested problems →</a></section>}
         {/* COMMUNITY HUB SECTION */}
         {activeTab === 'community' && (
           <section style={{ background: 'var(--bg-panel)', padding: 30, borderRadius: 16, border: '1px solid var(--border-color)' }}>

@@ -72,6 +72,8 @@ export default function VoiceInterviewer({ currentQuestion, code, onSuccess }: V
   const [transcript, setTranscript] = useState('');
   const [chatLog, setChatLog] = useState<ChatTranscript[]>([]);
   const [isSupported, setIsSupported] = useState(true);
+  const [typedAnswer, setTypedAnswer] = useState('');
+  const requestInFlight = useRef(false);
   const [metrics, setMetrics] = useState<EvaluationMetrics | null>(null);
   const [videoError, setVideoError] = useState(false);
   
@@ -143,11 +145,14 @@ export default function VoiceInterviewer({ currentQuestion, code, onSuccess }: V
 
   // 2. Inference & Evaluation Pipeline
   const processAudioToAi = useCallback(async (userText: string) => {
+    if (requestInFlight.current) return;
     if (userText.trim().length < 10) {
       toast.error("Audio buffer insufficient for technical evaluation.");
       return;
     }
 
+    requestInFlight.current = true;
+    setMetrics(null);
     setChatLog(prev => [...prev, { role: 'candidate', text: userText }]);
     setTranscript('');
     transcriptBuffer.current = '';
@@ -181,17 +186,17 @@ export default function VoiceInterviewer({ currentQuestion, code, onSuccess }: V
         
         executeSpeechSynthesis(aiResponseText);
       } else {
-        const fallbackText = 'The voice evaluation service is temporarily unavailable, but your response has been recorded. Please summarize the core idea, the complexity, and a small example.';
+        const fallbackText = 'The evaluation service is temporarily unavailable. Your answer is available in the text box for retry. Please summarize the core idea, the complexity, and a small example.';
         setChatLog(prev => [...prev, { role: 'interviewer', text: fallbackText }]);
-        setMetrics({ tech: 60, fluency: 60, tips: 'AI evaluation unavailable. Focus on clarity and complexity.' });
+        setTypedAnswer(userText);
         executeSpeechSynthesis(fallbackText);
       }
     } catch (err) {
-      const fallbackText = 'The voice evaluation service is temporarily unavailable, but your response has been recorded. Please summarize your thought process and time complexity.';
+      const fallbackText = 'The evaluation service is temporarily unavailable. Your answer is available in the text box for retry. Please summarize your thought process and time complexity.';
       setChatLog(prev => [...prev, { role: 'interviewer', text: fallbackText }]);
-      setMetrics({ tech: 60, fluency: 60, tips: 'Fallback mode enabled while the AI service is unavailable.' });
+      setTypedAnswer(userText);
       executeSpeechSynthesis(fallbackText); // onEnd clears isAiSpeaking
-    }
+    } finally { requestInFlight.current = false; }
   }, [chatLog, currentQuestion.id, code, onSuccess]);
 
   // 3. Audio Synthesis Execution — delegated to the shared lib/voice.ts engine
@@ -234,18 +239,6 @@ export default function VoiceInterviewer({ currentQuestion, code, onSuccess }: V
       }
     }
   };
-
-  if (!isSupported) {
-    return (
-      <div style={STYLES.unsupportedPane}>
-        <div style={{ fontSize: 48, marginBottom: 16 }}>🎙️</div>
-        <h3 style={{ color: 'var(--text-main)', fontSize: 20, marginBottom: 8 }}>API Compatibility Fault</h3>
-        <p style={{ color: 'var(--text-muted)', maxWidth: 400, margin: '0 auto', lineHeight: 1.5 }}>
-          The real-time neural audio processing engine requires Chromium-based native Web Speech API support (Chrome, Edge, or Arc).
-        </p>
-      </div>
-    );
-  }
 
   return (
     <div style={STYLES.container}>
@@ -330,12 +323,17 @@ export default function VoiceInterviewer({ currentQuestion, code, onSuccess }: V
 
       <button 
         onClick={toggleMic} 
-        disabled={isAiSpeaking}
+        disabled={isAiSpeaking || !isSupported}
         style={{ ...STYLES.toggleBtn, background: isListening ? '#ef4444' : 'var(--accent-primary)', color: isListening ? '#fff' : '#020617', boxShadow: isListening ? '0 10px 30px rgba(239,68,68,0.4)' : '0 10px 30px var(--accent-glow)', opacity: isAiSpeaking ? 0.5 : 1 }}
       >
         {isListening ? '🛑 Finalize & Submit Transmission' : '🎤 Initialize Audio Stream'}
       </button>
 
+      <div style={{ marginTop: 20, textAlign: 'left', position: 'relative', zIndex: 2 }}>
+        <label htmlFor="typed-interview-answer">Type or edit your answer {!isSupported ? '(microphone not supported)' : '(optional)'}</label>
+        <textarea id="typed-interview-answer" value={typedAnswer} onChange={e => setTypedAnswer(e.target.value)} maxLength={5000} rows={4} style={{ width:'100%', boxSizing:'border-box', margin:'8px 0', padding:12, color:'var(--text-main)', background:'var(--bg-card)', border:'1px solid var(--border-color)', borderRadius:10 }} />
+        <button disabled={isAiSpeaking || isListening || typedAnswer.trim().length < 10} onClick={() => { const answer = typedAnswer; setTypedAnswer(''); void processAudioToAi(answer); }}>Submit written answer</button>
+      </div>
       {/* Post-Inference Telemetry */}
       {metrics && (
         <div style={STYLES.metricsGrid}>
