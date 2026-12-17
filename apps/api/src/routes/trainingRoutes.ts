@@ -1,0 +1,82 @@
+import { Router } from 'express';
+import rateLimit from 'express-rate-limit';
+import { prisma } from '../prisma/client';
+import { isCompetitor } from '../modules/standings/standingRules';
+import { viewerFromRequest } from '../modules/contests/contestRules';
+import { getCodeforcesCatalog } from '../modules/external-sync/codeforcesCatalog';
+import { buildPlan, indexCatalog, missedProblems, planSchema, selectionSchema } from '../modules/training/plan';
+
+export const trainingRouter = Router();
+trainingRouter.use(rateLimit({ windowMs:60_000, limit:60, standardHeaders:true, legacyHeaders:false }));
+trainingRouter.use((_req,res,next) => {
+  res.set('Cache-Control','private, no-store');
+  next();
+});
+
+trainingRouter.post('/plan', async (req,res) => {
+  const input = planSchema.safeParse(req.body);
+  if (!input.success) return res.status(400).json({error:'Check your practice settings.'});
+  const { userId } = viewerFromRequest(req);
+  const catalog = await getCodeforcesCatalog().catch(() => null);
+  if (!catalog) return res.status(503).json({error:'Codeforces is unavailable. Retry in a minute or open a saved set.'});
+  try {
+    const attempts = userId ? await prisma.submission.findMany({
+      where:{ userId, status:'FINISHED', isPlagiarized:false,
+        verdict:{ in:['ACCEPTED','WRONG_ANSWER','TIME_LIMIT_EXCEEDED','RUNTIME_ERROR','MEMORY_LIMIT_EXCEEDED','PRESENTATION_ERROR'] },
+        contestProblem:{ platform:'CODEFORCES', contest:{ status:'ENDED' } } },
+      select:{ verdict:true, contestProblem:{ select:{externalId:true,externalUrl:true} } },
+      orderBy:[{createdAt:'desc'},{id:'desc'}], take:500
+    }) : [];
+    return res.json({ ...buildPlan(catalog.problems,input.data,attempts), personalized:!!userId,
+      fetchedAt:catalog.fetchedAt, stale:Date.now()-catalog.fetchedAt >= 900_000 });
+  } catch {
+    return res.status(503).json({error:'Could not read your contest history. Please retry.'});
+  }
+});
+
+trainingRouter.get('/set', async (req,res) => {
+  const input = selectionSchema.safeParse(typeof req.query.ids === 'string' ? req.query.ids.split(',') : null);
+  if (!input.success) return res.status(400).json({error:'This practice link is invalid.'});
+  const catalog = await getCodeforcesCatalog().catch(() => null);
+  if (!catalog) return res.status(503).json({error:'Codeforces is unavailable. Try again in a minute.'});
+  const byId = indexCatalog(catalog.problems);
+  const problems = input.data.map(id => byId.get(id));
+  if (problems.some(p => !p)) return res.status(404).json({error:'A problem in this set is no longer in the rated catalog.'});
+  return res.json({ problems, fetchedAt:catalog.fetchedAt, stale:Date.now()-catalog.fetchedAt >= 900_000 });
+});
+
+trainingRouter.get('/results/:id', async (req,res) => {
+  const { userId } = viewerFromRequest(req);
+  if (!userId) return res.status(401).json({error:'Sign in to see your contest result.'});
+  try {
+    const p = await prisma.contestParticipant.findUnique({
+      where:{contestId_userId:{contestId:req.params.id,userId}},
+      select:{
+        ratingBefore:true, ratingAfter:true, score:true, teamId:true, isOfficial:true, role:true,
+        standing:{select:{rank:true,solved:true,score:true,penalty:true,solvedProblemIds:true,individualSolved:true}},
+        contest:{select:{title:true,endTime:true,status:true,isRated:true,rewardsProcessedAt:true,
+          problems:{where:{platform:'CODEFORCES'},orderBy:{index:'asc'},select:{id:true,externalId:true,externalUrl:true}}}}
+      }
+    });
+    if (!p) return res.status(404).json({error:'No entry for your account in this contest.'});
+    if (p.contest.status !== 'ENDED' || !p.contest.rewardsProcessedAt || (!p.standing && isCompetitor(p)))
+      return res.status(409).json({error:'The contest has not finished processing results yet.'});
+    const rewarded = p.isOfficial && p.ratingBefore != null && p.ratingAfter != null;
+    const ratingStatus = !p.contest.isRated ? 'unrated'
+      : rewarded ? 'rated'
+      : p.role === 'OWNER' && !p.teamId ? 'organizer'
+      : !p.isOfficial || p.role === 'OBSERVER' ? 'unofficial'
+      : 'missing';
+    if (!isCompetitor(p) || !p.standing) {
+      return res.json({contestName:p.contest.title, date:p.contest.endTime, team:!!p.teamId,
+        ratingStatus, ratingBefore:null, ratingAfter:null, coins:null, rank:null, missed:[]});
+    }
+    const {solvedProblemIds, ...standing} = p.standing;
+    return res.json({ ...standing, contestName:p.contest.title, date:p.contest.endTime, team:!!p.teamId,
+      ratingStatus,
+      ratingBefore:ratingStatus === 'rated' ? p.ratingBefore : null,
+      ratingAfter:ratingStatus === 'rated' ? p.ratingAfter : null,
+      coins:rewarded ? p.score : null,
+      missed:missedProblems(p.contest.problems,solvedProblemIds) });
+  } catch { return res.status(503).json({error:'Could not load this result. Try again.'}); }
+});

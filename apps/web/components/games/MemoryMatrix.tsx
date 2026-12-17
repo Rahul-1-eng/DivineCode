@@ -64,10 +64,10 @@ export default function MemoryMatrix() {
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16, padding: '10px 0' }}>
       <div style={{ display: 'flex', gap: 18, fontWeight: 800, color: 'var(--text-main)' }}>
         <span>Level <span style={{ color: 'var(--accent-primary)' }}>{level}</span></span>
-        <span>Best <span style={{ color: '#4ade80' }}>{best}</span></span>
+        <span>Best <span style={{ color: 'var(--tone-positive, #4ade80)' }}>{best}</span></span>
       </div>
 
-      <div style={{ minHeight: 26, fontWeight: 700, color: phase === 'lost' ? '#f87171' : phase === 'showing' ? '#fbbf24' : 'var(--text-muted)' }}>
+      <div style={{ minHeight: 26, fontWeight: 700, color: phase === 'lost' ? 'var(--tone-danger, #f87171)' : phase === 'showing' ? 'var(--tone-gold, #fbbf24)' : 'var(--text-muted)' }}>
         {phase === 'idle' && 'Memorize the flashing tiles, then tap them back.'}
         {phase === 'showing' && '👀 Memorize the pattern…'}
         {phase === 'recall' && `Recall! ${pattern.size - picked.size} tile(s) left`}
@@ -104,7 +104,7 @@ export default function MemoryMatrix() {
       {(phase === 'idle' || phase === 'lost') && (
         <button
           onClick={() => startLevel(phase === 'lost' ? 1 : level)}
-          style={{ background: 'var(--accent-primary)', color: '#000', border: 'none', padding: '12px 28px', borderRadius: 999, fontWeight: 900, fontSize: 15, cursor: 'pointer' }}
+          style={{ background: 'var(--accent-primary)', color: 'var(--on-accent, #000)', border: 'none', padding: '12px 28px', borderRadius: 999, fontWeight: 900, fontSize: 15, cursor: 'pointer' }}
         >
           {phase === 'lost' ? '🔄 Try Again' : '▶ Start'}
         </button>

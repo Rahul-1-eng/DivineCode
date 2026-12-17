@@ -17,7 +17,7 @@ import { fetchApi, openSubmissionSocket, waitForSubmissionStatus } from '../../.
 
 export async function getServerSideProps() { return { props: {} }; }
 
-const Editor = dynamic(() => import('@monaco-editor/react'), { ssr: false, loading: () => <div style={{padding: 20, color: 'var(--text-muted)'}}>Loading Editor...</div> });
+const Editor = dynamic(() => import('../../../../lib/monaco'), { ssr: false, loading: () => <div style={{padding: 20, color: 'var(--text-muted)'}}>Loading Editor...</div> });
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:4000';
 const ICE_SERVERS = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:global.stun.twilio.com:3478' }] };
@@ -761,7 +761,7 @@ export default function ContestProblemWorkspace() {
       {aiDebugResult && (
         <div style={modalOverlay}>
           <div style={{...modalContent, border: '1px solid #a855f7'}}>
-            <h2 style={{ margin: '0 0 10px 0', color: '#a855f7' }}>🤖 AI Debug Analysis</h2>
+            <h2 style={{ margin: '0 0 10px 0', color: 'var(--tone-violet, #a855f7)' }}>🤖 AI Debug Analysis</h2>
             
             <strong style={{ color: 'var(--text-main)' }}>Hint:</strong>
             <p style={{ color: 'var(--text-muted)', marginBottom: 15 }}>{aiDebugResult.hint}</p>
@@ -770,7 +770,7 @@ export default function ContestProblemWorkspace() {
             <pre style={{ background: 'var(--bg-card)', padding: 10, borderRadius: 8, color: 'var(--text-main)', marginTop: 5, whiteSpace: 'pre-wrap', border: '1px solid var(--border-color)' }}>{aiDebugResult.input}</pre>
 
             <strong style={{ color: 'var(--text-main)' }}>Expected Output:</strong>
-            <pre style={{ background: 'var(--bg-card)', padding: 10, borderRadius: 8, color: '#4ade80', marginTop: 5, whiteSpace: 'pre-wrap', border: '1px solid var(--border-color)' }}>{aiDebugResult.expectedOutput}</pre>
+            <pre style={{ background: 'var(--bg-card)', padding: 10, borderRadius: 8, color: 'var(--tone-positive, #4ade80)', marginTop: 5, whiteSpace: 'pre-wrap', border: '1px solid var(--border-color)' }}>{aiDebugResult.expectedOutput}</pre>
 
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 20 }}>
               <button onClick={() => setAiDebugResult(null)} style={{...primaryBtn, background: '#a855f7'}}>Dismiss</button>
@@ -782,7 +782,7 @@ export default function ContestProblemWorkspace() {
       {judgeVerdict && (
         <div style={modalOverlay}>
           <div style={{...modalContent, border: `1px solid ${judgeVerdict.status.includes('Accept') ? '#4ade80' : '#f87171'}`}}>
-            <h2 style={{ margin: '0 0 10px 0', color: judgeVerdict.status.includes('Accept') ? '#4ade80' : '#f87171' }}>{judgeVerdict.status}</h2>
+            <h2 style={{ margin: '0 0 10px 0', color: judgeVerdict.status.includes('Accept') ? 'var(--tone-positive, #4ade80)' : 'var(--tone-danger, #f87171)' }}>{judgeVerdict.status}</h2>
             <pre style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', padding: 15, borderRadius: 8, color: 'var(--text-main)', whiteSpace: 'pre-wrap', maxHeight: '40vh', overflow: 'auto' }}>
               {judgeVerdict.message}
             </pre>
@@ -801,7 +801,7 @@ export default function ContestProblemWorkspace() {
               This is a live Codeforces problem. Submit your solution directly on their platform. Once accepted, click below to sync your points back here.
             </p>
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-              <a href={problem.externalUrl} target="_blank" rel="noreferrer" style={{...primaryBtn, flex: 1, background: 'var(--accent-primary)', color: '#0f172a'}}>1. Submit on Codeforces</a>
+              <a href={problem.externalUrl} target="_blank" rel="noreferrer" style={{...primaryBtn, flex: 1, background: 'var(--accent-primary)', color: 'var(--on-accent, #0f172a)'}}>1. Submit on Codeforces</a>
               <button onClick={handleSyncCodeforces} disabled={isSyncing} style={{...primaryBtn, flex: 1, background: '#10b981'}}>{isSyncing ? 'Syncing...' : '2. Sync Accepted Result'}</button>
             </div>
             <button onClick={() => setShowCfModal(false)} style={{...ghostBtn, width: '100%', marginTop: 10}}>Cancel</button>
@@ -823,7 +823,7 @@ export default function ContestProblemWorkspace() {
         <div style={{ display: 'flex', gap: 10, flex: '1 0 auto', justifyContent: 'flex-end' }}>
           {!isMCQ && (
             <>
-              <button onClick={handleAiDebug} disabled={aiDebuggerLoading} style={{...ghostBtn, borderColor: '#a855f7', color: '#a855f7'}}>
+              <button onClick={handleAiDebug} disabled={aiDebuggerLoading} style={{...ghostBtn, borderColor: '#a855f7', color: 'var(--tone-violet, #a855f7)'}}>
                 {aiDebuggerLoading ? '🤖 Analyzing...' : '🤖 AI Debug'}
               </button>
               <select value={language} onChange={(e) => setLanguage(e.target.value)} style={selectBox}>
@@ -831,7 +831,7 @@ export default function ContestProblemWorkspace() {
                 <option value="python">Python 3</option>
                 <option value="java">Java</option>
               </select>
-              <button onClick={sendToCPH} style={{...ghostBtn, borderColor: '#10b981', color: '#10b981'}}>⚡ Send to CPH</button>
+              <button onClick={sendToCPH} style={{...ghostBtn, borderColor: '#10b981', color: 'var(--tone-positive, #10b981)'}}>⚡ Send to CPH</button>
               <button onClick={runAllTestcases} style={ghostBtn}>Run Test Cases</button>
               <button onClick={runCustomCode} style={runBtn}>Terminal ▶</button>
               <button onClick={handleSubmitCode} disabled={submitting} style={submitBtn}>{submitting ? 'Judging...' : 'Submit 🚀'}</button>
@@ -846,7 +846,7 @@ export default function ContestProblemWorkspace() {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 30 }}>
               <strong style={{ color: 'var(--accent-primary)', fontSize: 16, textTransform: 'uppercase', letterSpacing: '0.1em' }}>Question {problem?.label || ''}</strong>
               {problem?.mcqTimeLimitSeconds > 0 && (
-                 <div style={{ fontSize: 24, fontWeight: 'bold', color: questionTimeLeft < 30 ? '#ef4444' : '#fbbf24', background: questionTimeLeft < 30 ? 'rgba(239, 68, 68, 0.1)' : 'rgba(251,191,36,0.1)', padding: '5px 15px', borderRadius: 8 }}>
+                 <div style={{ fontSize: 24, fontWeight: 'bold', color: questionTimeLeft < 30 ? 'var(--tone-danger, #ef4444)' : 'var(--tone-gold, #fbbf24)', background: questionTimeLeft < 30 ? 'rgba(239, 68, 68, 0.1)' : 'rgba(251,191,36,0.1)', padding: '5px 15px', borderRadius: 8 }}>
                    {Math.floor(questionTimeLeft / 60)}:{(questionTimeLeft % 60).toString().padStart(2, '0')}
                  </div>
               )}
@@ -862,7 +862,7 @@ export default function ContestProblemWorkspace() {
                   </button>
                 ))
               ) : (
-                <div style={{ padding: '20px', background: 'rgba(239, 68, 68, 0.1)', border: '1px solid #ef4444', borderRadius: 12, color: '#ef4444' }}>
+                <div style={{ padding: '20px', background: 'rgba(239, 68, 68, 0.1)', border: '1px solid #ef4444', borderRadius: 12, color: 'var(--tone-danger, #ef4444)' }}>
                   <p style={{ margin: 0, fontWeight: 'bold' }}>No options were provided for this question.</p>
                 </div>
               )}
@@ -972,7 +972,7 @@ export default function ContestProblemWorkspace() {
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
                        <strong style={{ color: 'var(--text-main)', fontSize: 14 }}>Test Case {index + 1}</strong>
                        {tc.status !== 'idle' && (
-                         <span style={{ color: tc.status === 'passed' ? '#4ade80' : tc.status === 'failed' ? '#f87171' : '#eab308', fontSize: 12, fontWeight: 'bold', textTransform: 'uppercase', padding: '2px 8px', background: 'rgba(128,128,128,0.1)', borderRadius: 12 }}>
+                         <span style={{ color: tc.status === 'passed' ? 'var(--tone-positive, #4ade80)' : tc.status === 'failed' ? 'var(--tone-danger, #f87171)' : 'var(--tone-gold, #eab308)', fontSize: 12, fontWeight: 'bold', textTransform: 'uppercase', padding: '2px 8px', background: 'rgba(128,128,128,0.1)', borderRadius: 12 }}>
                            {tc.status}
                          </span>
                        )}
@@ -985,7 +985,7 @@ export default function ContestProblemWorkspace() {
                     {tc.status !== 'idle' && (
                       <>
                         <div style={{ color: 'var(--text-muted)', fontSize: 12, marginTop: 8, marginBottom: 4 }}>Actual Output:</div>
-                        <pre style={{ margin: 0, padding: 8, background: tc.status === 'passed' ? 'rgba(74, 222, 128, 0.1)' : 'rgba(248, 113, 113, 0.1)', border: `1px solid ${tc.status === 'passed' ? '#4ade80' : '#f87171'}`, borderRadius: 4, color: tc.status === 'passed' ? '#4ade80' : '#f87171', fontSize: 12, whiteSpace: 'pre-wrap' }}>
+                        <pre style={{ margin: 0, padding: 8, background: tc.status === 'passed' ? 'rgba(74, 222, 128, 0.1)' : 'rgba(248, 113, 113, 0.1)', border: `1px solid ${tc.status === 'passed' ? '#4ade80' : '#f87171'}`, borderRadius: 4, color: tc.status === 'passed' ? 'var(--tone-positive, #4ade80)' : 'var(--tone-danger, #f87171)', fontSize: 12, whiteSpace: 'pre-wrap' }}>
                           {tc.output || '[No Output / Execution Failed]'}
                         </pre>
                       </>
@@ -1005,7 +1005,7 @@ export default function ContestProblemWorkspace() {
                     </div>
                     <div style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
                        <div style={{ color: 'var(--text-muted)', fontSize: 12, marginBottom: 4 }}>Terminal Output:</div>
-                       <pre style={{ flex: 1, margin: 0, padding: 12, background: 'var(--bg-panel-solid)', color: '#4ade80', fontFamily: 'monospace', fontSize: 13, whiteSpace: 'pre-wrap', border: '1px solid var(--border-color)', borderRadius: 8, minHeight: 120, overflowY: 'auto' }}>{terminalOutput}</pre>
+                       <pre style={{ flex: 1, margin: 0, padding: 12, background: 'var(--bg-panel-solid)', color: 'var(--tone-positive, #4ade80)', fontFamily: 'monospace', fontSize: 13, whiteSpace: 'pre-wrap', border: '1px solid var(--border-color)', borderRadius: 8, minHeight: 120, overflowY: 'auto' }}>{terminalOutput}</pre>
                     </div>
                   </div>
                 )}
@@ -1018,17 +1018,17 @@ export default function ContestProblemWorkspace() {
       {/* Global / Team Chat Component */}
       <div style={{ position: 'fixed', bottom: 24, right: 24, zIndex: 999 }}>
         {isChatOpen ? (
-          <motion.div initial={{ opacity: 0, scale: 0.9, y: 20 }} animate={{ opacity: 1, scale: 1, y: 0 }} style={{ width: 'clamp(280px, 90vw, 340px)', height: 'clamp(300px, 80vh, 480px)', background: 'var(--bg-panel-solid)', border: '1px solid var(--accent-primary)', borderRadius: 16, display: 'flex', flexDirection: 'column', overflow: 'hidden', boxShadow: '0 10px 25px rgba(0,0,0,0.5)' }}>
+          <motion.div initial={{ opacity: 0, scale: 0.9, y: 20 }} animate={{ opacity: 1, scale: 1, y: 0 }} style={{ width: 'clamp(280px, 90vw, 340px)', height: 'clamp(300px, 80vh, 480px)', background: 'var(--bg-panel-solid)', border: '1px solid var(--accent-primary)', borderRadius: 16, display: 'flex', flexDirection: 'column', overflow: 'hidden', boxShadow: 'var(--light-shadow, 0 10px 25px rgba(0,0,0,0.5))' }}>
             
             <div style={{ background: 'var(--bg-panel)', padding: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border-color)' }}>
               <strong style={{ color: 'var(--accent-primary)' }}>{contest?.viewerMember?.teamId ? 'Team Chat' : 'Global Chat'}</strong>
               <div style={{ display: 'flex', gap: 8 }}>
                 {contest?.viewerMember?.teamId && (
-                  <button onClick={toggleVoice} style={{ background: voiceStatus === 'connected' ? 'rgba(74,222,128,0.2)' : 'var(--bg-card)', color: voiceStatus === 'connected' ? '#4ade80' : 'var(--text-main)', border: `1px solid ${voiceStatus === 'connected' ? '#4ade80' : 'transparent'}`, borderRadius: 6, padding: '4px 8px', fontSize: 12, cursor: 'pointer' }}>
+                  <button onClick={toggleVoice} style={{ background: voiceStatus === 'connected' ? 'rgba(74,222,128,0.2)' : 'var(--bg-card)', color: voiceStatus === 'connected' ? 'var(--tone-positive, #4ade80)' : 'var(--text-main)', border: `1px solid ${voiceStatus === 'connected' ? '#4ade80' : 'transparent'}`, borderRadius: 6, padding: '4px 8px', fontSize: 12, cursor: 'pointer' }}>
                     {voiceStatus === 'connected' ? '🟢 Voice On' : voiceStatus === 'connecting' ? '⏳ Connecting...' : '🎤 Join Voice'}
                   </button>
                 )}
-                <button onClick={() => setIsChatOpen(false)} style={{ background: 'transparent', border: 'none', color: '#f87171', cursor: 'pointer', fontSize: 18 }}>✖</button>
+                <button onClick={() => setIsChatOpen(false)} style={{ background: 'transparent', border: 'none', color: 'var(--tone-danger, #f87171)', cursor: 'pointer', fontSize: 18 }}>✖</button>
               </div>
             </div>
             <div style={{ flex: 1, padding: 12, overflowY: 'auto', color: 'var(--text-muted)', fontSize: 14 }}>
@@ -1057,11 +1057,11 @@ export default function ContestProblemWorkspace() {
             </div>
             <div style={{ padding: 12, borderTop: '1px solid var(--border-color)', display: 'flex', gap: 8, background: 'var(--bg-panel)' }}>
               <input value={chatInput} onChange={e => setChatInput(e.target.value)} onKeyDown={e => e.key === 'Enter' && handleSendMessage()} placeholder="Type a message..." style={{ width: '100%', padding: '8px 10px', borderRadius: 6, background: 'var(--bg-card)', color: 'var(--text-main)', border: '1px solid var(--border-color)', outline: 'none' }} />
-              <button onClick={handleSendMessage} style={{ background: 'var(--accent-primary)', color: '#000', border: 'none', padding: '8px 14px', borderRadius: 6, cursor: 'pointer', fontWeight: 'bold' }}>Send</button>
+              <button onClick={handleSendMessage} style={{ background: 'var(--accent-primary)', color: 'var(--on-accent, #000)', border: 'none', padding: '8px 14px', borderRadius: 6, cursor: 'pointer', fontWeight: 'bold' }}>Send</button>
             </div>
           </motion.div>
         ) : (
-          <motion.button whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }} onClick={() => setIsChatOpen(true)} style={{ background: 'var(--accent-primary)', color: '#000', border: 'none', borderRadius: '50%', width: 56, height: 56, cursor: 'pointer', boxShadow: '0 4px 12px var(--accent-glow)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <motion.button whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }} onClick={() => setIsChatOpen(true)} style={{ background: 'var(--accent-primary)', color: 'var(--on-accent, #000)', border: 'none', borderRadius: '50%', width: 56, height: 56, cursor: 'pointer', boxShadow: '0 4px 12px var(--accent-glow)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
             <svg width="24" height="24" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"></path></svg>
           </motion.button>
         )}
@@ -1073,14 +1073,14 @@ export default function ContestProblemWorkspace() {
 // Styles
 const headerBar: CSSProperties = { display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '0 20px', backgroundColor: 'var(--bg-panel-solid)', borderBottom: '1px solid var(--border-color)', height: 60, minHeight: 60, boxSizing: 'border-box' };
 const btnDark: CSSProperties = { background: 'var(--button-ghost-bg)', border: '1px solid var(--button-ghost-border)', color: 'var(--text-main)', padding: '8px 14px', cursor: 'pointer', fontWeight: 'bold', borderRadius: 4, whiteSpace: 'nowrap' };
-const timerBox: CSSProperties = { background: 'rgba(239, 68, 68, 0.1)', color: '#ef4444', padding: '6px 12px', borderRadius: 6, fontWeight: 'bold', whiteSpace: 'nowrap' };
+const timerBox: CSSProperties = { background: 'rgba(239, 68, 68, 0.1)', color: 'var(--tone-danger, #ef4444)', padding: '6px 12px', borderRadius: 6, fontWeight: 'bold', whiteSpace: 'nowrap' };
 const submitBtn: CSSProperties = { background: '#10b981', border: 'none', color: '#fff', padding: '8px 16px', fontWeight: 'bold', cursor: 'pointer', borderRadius: 4, whiteSpace: 'nowrap' };
-const runBtn: CSSProperties = { background: 'var(--accent-primary)', border: 'none', color: '#000', padding: '8px 16px', fontWeight: 'bold', cursor: 'pointer', borderRadius: 4, whiteSpace: 'nowrap' };
+const runBtn: CSSProperties = { background: 'var(--accent-primary)', border: 'none', color: 'var(--on-accent, #000)', padding: '8px 16px', fontWeight: 'bold', cursor: 'pointer', borderRadius: 4, whiteSpace: 'nowrap' };
 const ghostBtn: CSSProperties = { background: 'transparent', border: '1px solid var(--border-color)', color: 'var(--text-main)', padding: '8px 16px', fontWeight: 'bold', cursor: 'pointer', borderRadius: 4, whiteSpace: 'nowrap' };
 const selectBox: CSSProperties = { background: 'var(--bg-card)', color: 'var(--text-main)', border: '1px solid var(--border-color)', padding: '8px', outline: 'none', borderRadius: 4 };
 const tabsHeader: CSSProperties = { display: 'flex', borderBottom: '1px solid var(--border-color)', background: 'var(--bg-panel-solid)' };
 const activeTabStyle: CSSProperties = { flex: 1, background: 'var(--bg-panel)', border: 'none', borderTop: '2px solid var(--accent-primary)', color: 'var(--accent-primary)', padding: '10px', cursor: 'pointer', fontWeight: 'bold', fontSize: 12, letterSpacing: 1 };
 const inactiveTabStyle: CSSProperties = { flex: 1, background: 'transparent', border: 'none', color: 'var(--text-muted)', padding: '10px', cursor: 'pointer', fontSize: 12, letterSpacing: 1, borderTop: '2px solid transparent' };
 const modalOverlay: CSSProperties = { position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(2, 6, 23, 0.8)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 20 };
-const modalContent: CSSProperties = { background: 'var(--bg-panel-solid)', padding: 30, borderRadius: 16, border: '1px solid var(--border-color)', width: '100%', maxWidth: 500, boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)' };
-const primaryBtn: CSSProperties = { background: 'var(--accent-primary)', color: '#000', border: 'none', padding: '10px 16px', borderRadius: 8, cursor: 'pointer', fontWeight: 'bold', textDecoration: 'none', textAlign: 'center', display: 'inline-block' };
+const modalContent: CSSProperties = { background: 'var(--bg-panel-solid)', padding: 30, borderRadius: 16, border: '1px solid var(--border-color)', width: '100%', maxWidth: 500, boxShadow: 'var(--light-shadow, 0 25px 50px -12px rgba(0, 0, 0, 0.5))' };
+const primaryBtn: CSSProperties = { background: 'var(--accent-primary)', color: 'var(--on-accent, #000)', border: 'none', padding: '10px 16px', borderRadius: 8, cursor: 'pointer', fontWeight: 'bold', textDecoration: 'none', textAlign: 'center', display: 'inline-block' };

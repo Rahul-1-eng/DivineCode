@@ -462,7 +462,7 @@ export default function DuelPage() {
       <section style={arena}>
         <div style={hud}>
           <span style={botMode || connected ? online : offline}>{botMode ? 'LOCAL BOT' : connected ? 'SERVER ONLINE' : guestDemosEnabled() ? 'SERVER OFFLINE · BOT AVAILABLE' : 'SERVER OFFLINE'}</span>
-          <strong style={{ flex: '1 1 auto', textAlign: 'center', color: time <= 0 ? '#ef4444' : 'var(--text-main)' }}>{status}</strong>
+          <strong style={{ flex: '1 1 auto', textAlign: 'center', color: time <= 0 ? 'var(--tone-danger, #ef4444)' : 'var(--text-main)' }}>{status}</strong>
           <span style={{ fontSize: 14, color: 'var(--text-muted)' }}>{roomId || 'Match not started'}</span>
         </div>
         
@@ -534,7 +534,7 @@ export default function DuelPage() {
                     <p style={{ margin: 0, fontSize: 13, color: 'var(--text-muted)' }}>Select exactly 7 questions for the duel:</p>
                     {selectedQuestionIds.map((val, idx) => (
                       <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                        <span style={{ color: '#fbbf24', fontWeight: 'bold', width: 20 }}>{idx + 1}.</span>
+                        <span style={{ color: 'var(--tone-gold, #fbbf24)', fontWeight: 'bold', width: 20 }}>{idx + 1}.</span>
                         <select 
                           value={val} 
                           onChange={(e) => {
@@ -628,10 +628,10 @@ export default function DuelPage() {
                       border: isLocked ? '1px solid #ef4444' : optionBtn.border
                     }}
                   >
-                    <span style={{...letter, color: isLocked ? '#ef4444' : 'var(--accent-primary)', background: isLocked ? 'rgba(239, 68, 68, 0.15)' : letter.background}}>
+                    <span style={{...letter, color: isLocked ? 'var(--tone-danger, #ef4444)' : 'var(--accent-primary)', background: isLocked ? 'rgba(239, 68, 68, 0.15)' : letter.background}}>
                       {String.fromCharCode(65 + index)}
                     </span>
-                    <span style={{ flex: 1, wordBreak: 'break-word', color: isLocked ? '#fca5a5' : 'var(--text-main)' }}>{opt}</span>
+                    <span style={{ flex: 1, wordBreak: 'break-word', color: isLocked ? 'var(--tone-danger, #fca5a5)' : 'var(--text-main)' }}>{opt}</span>
                   </button>
                 );
               })}
@@ -643,15 +643,15 @@ export default function DuelPage() {
       {duelMode === 'playing' && (
         <div style={{ position: 'fixed', bottom: 24, right: 24, zIndex: 999 }}>
           {isChatOpen ? (
-            <motion.div initial={{ opacity: 0, scale: 0.9, y: 20 }} animate={{ opacity: 1, scale: 1, y: 0 }} style={{ width: 'clamp(280px, 90vw, 320px)', height: 'clamp(300px, 80vh, 400px)', background: 'var(--bg-panel-solid)', border: '1px solid var(--accent-primary)', borderRadius: 16, display: 'flex', flexDirection: 'column', overflow: 'hidden', boxShadow: '0 10px 25px rgba(0,0,0,0.5)' }}>
+            <motion.div initial={{ opacity: 0, scale: 0.9, y: 20 }} animate={{ opacity: 1, scale: 1, y: 0 }} style={{ width: 'clamp(280px, 90vw, 320px)', height: 'clamp(300px, 80vh, 400px)', background: 'var(--bg-panel-solid)', border: '1px solid var(--accent-primary)', borderRadius: 16, display: 'flex', flexDirection: 'column', overflow: 'hidden', boxShadow: 'var(--light-shadow, 0 10px 25px rgba(0,0,0,0.5))' }}>
               
               <div style={{ background: 'var(--bg-panel)', padding: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border-color)' }}>
                 <strong style={{ color: 'var(--accent-primary)' }}>Duel Comm Link</strong>
                 <div style={{ display: 'flex', gap: 8 }}>
-                  <button onClick={toggleVoice} style={{ background: voiceStatus === 'connected' ? 'rgba(74,222,128,0.2)' : 'var(--bg-card)', color: voiceStatus === 'connected' ? '#4ade80' : 'var(--text-main)', border: `1px solid ${voiceStatus === 'connected' ? '#4ade80' : 'transparent'}`, borderRadius: 6, padding: '4px 8px', fontSize: 12, cursor: 'pointer' }}>
+                  <button onClick={toggleVoice} style={{ background: voiceStatus === 'connected' ? 'rgba(74,222,128,0.2)' : 'var(--bg-card)', color: voiceStatus === 'connected' ? 'var(--tone-positive, #4ade80)' : 'var(--text-main)', border: `1px solid ${voiceStatus === 'connected' ? '#4ade80' : 'transparent'}`, borderRadius: 6, padding: '4px 8px', fontSize: 12, cursor: 'pointer' }}>
                     {voiceStatus === 'connected' ? '🟢 Voice On' : voiceStatus === 'connecting' ? '⏳ Connecting...' : '🎤 Join Voice'}
                   </button>
-                  <button onClick={() => setIsChatOpen(false)} style={{ background: 'transparent', border: 'none', color: '#f87171', cursor: 'pointer', fontSize: 18 }}>✖</button>
+                  <button onClick={() => setIsChatOpen(false)} style={{ background: 'transparent', border: 'none', color: 'var(--tone-danger, #f87171)', cursor: 'pointer', fontSize: 18 }}>✖</button>
                 </div>
               </div>
 
@@ -687,11 +687,11 @@ export default function DuelPage() {
                   📷<input type="file" accept="image/*" style={{ display: 'none' }} onChange={handleImageUpload} />
                 </label>
                 <input value={chatInput} onChange={e => setChatInput(e.target.value)} onKeyDown={e => e.key === 'Enter' && handleSendMessage()} placeholder="Type message..." style={{ flex: 1, padding: '8px 10px', borderRadius: 6, background: 'var(--bg-card)', color: 'var(--text-main)', border: '1px solid var(--border-color)', outline: 'none' }} />
-                <button onClick={handleSendMessage} style={{ background: 'var(--accent-primary)', color: '#000', border: 'none', padding: '8px 14px', borderRadius: 6, cursor: 'pointer', fontWeight: 'bold' }}>↑</button>
+                <button onClick={handleSendMessage} style={{ background: 'var(--accent-primary)', color: 'var(--on-accent, #000)', border: 'none', padding: '8px 14px', borderRadius: 6, cursor: 'pointer', fontWeight: 'bold' }}>↑</button>
               </div>
             </motion.div>
           ) : (
-            <motion.button whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }} onClick={() => setIsChatOpen(true)} style={{ background: 'var(--accent-primary)', color: '#000', border: 'none', borderRadius: '50%', width: 56, height: 56, cursor: 'pointer', boxShadow: '0 4px 12px var(--accent-glow)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <motion.button whileHover={{ scale: 1.05 }} whileTap={{ scale: 0.95 }} onClick={() => setIsChatOpen(true)} style={{ background: 'var(--accent-primary)', color: 'var(--on-accent, #000)', border: 'none', borderRadius: '50%', width: 56, height: 56, cursor: 'pointer', boxShadow: '0 4px 12px var(--accent-glow)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
               <svg width="24" height="24" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"></path></svg>
             </motion.button>
           )}
@@ -705,15 +705,15 @@ const page: CSSProperties = { minHeight: '100vh', padding: 'clamp(16px, 4vw, 32p
 const nav: CSSProperties = { maxWidth: 1180, margin: '0 auto 28px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' };
 const brand: CSSProperties = { color: 'var(--text-main)', textDecoration: 'none', fontWeight: 950, fontSize: 'clamp(18px, 4vw, 24px)' };
 const userPill: CSSProperties = { padding: '10px 14px', borderRadius: 999, background: 'var(--bg-panel)', border: '1px solid var(--border-color)', fontSize: 14 };
-const arena: CSSProperties = { maxWidth: 1180, margin: '0 auto', padding: 'clamp(16px, 4vw, 26px)', borderRadius: 32, background: 'var(--bg-panel-solid)', border: '1px solid var(--border-color)', boxShadow: '0 30px 100px rgba(0,0,0,.1)', boxSizing: 'border-box' };
+const arena: CSSProperties = { maxWidth: 1180, margin: '0 auto', padding: 'clamp(16px, 4vw, 26px)', borderRadius: 32, background: 'var(--bg-panel-solid)', border: '1px solid var(--border-color)', boxShadow: 'var(--light-shadow, 0 30px 100px rgba(0,0,0,.1))', boxSizing: 'border-box' };
 const hud: CSSProperties = { display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'center', flexWrap: 'wrap', padding: 16, borderRadius: 22, background: 'var(--bg-panel)' };
-const online: CSSProperties = { color: '#22c55e', fontWeight: 900, fontSize: 13 };
-const offline: CSSProperties = { color: '#ef4444', fontWeight: 900, fontSize: 13 };
+const online: CSSProperties = { color: 'var(--tone-positive, #22c55e)', fontWeight: 900, fontSize: 13 };
+const offline: CSSProperties = { color: 'var(--tone-danger, #ef4444)', fontWeight: 900, fontSize: 13 };
 const versusContainer: CSSProperties = { display: 'flex', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', gap: 16, margin: '24px 0' };
 const playerCard: CSSProperties = { flex: '1 1 250px', padding: 'clamp(16px, 3vw, 24px)', borderRadius: 26, background: 'var(--bg-card)', border: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', gap: 8, boxSizing: 'border-box' };
 const leaderCard: CSSProperties = { ...playerCard, border: '1px solid var(--accent-primary)', background: 'var(--accent-glow)' };
 const vsBadgeContainer: CSSProperties = { display: 'flex', justifyContent: 'center', flex: '0 0 auto', padding: '10px 0' };
-const vsBadge: CSSProperties = { width: 64, height: 64, borderRadius: 999, display: 'flex', justifyContent: 'center', alignItems: 'center', background: 'linear-gradient(135deg,#f97316,#22d3ee)', color: '#020617', fontWeight: 950, boxShadow: '0 15px 50px rgba(0,0,0,.2)', fontSize: 20 };
+const vsBadge: CSSProperties = { width: 64, height: 64, borderRadius: 999, display: 'flex', justifyContent: 'center', alignItems: 'center', background: 'linear-gradient(135deg,#f97316,#22d3ee)', color: '#020617', fontWeight: 950, boxShadow: 'var(--light-shadow, 0 15px 50px rgba(0,0,0,.2))', fontSize: 20 };
 const controlsContainer: CSSProperties = { marginTop: 20 };
 const configCard: CSSProperties = { padding: 20, borderRadius: 20, background: 'var(--bg-panel)', border: '1px solid var(--border-color)' };
 const selectInput: CSSProperties = { flex: 1, padding: 12, borderRadius: 12, border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'var(--text-main)', fontSize: 14, outline: 'none' };
@@ -724,7 +724,7 @@ const backBtn: CSSProperties = { background: 'transparent', border: 'none', colo
 const feedbackBox: CSSProperties = { marginTop: 16, padding: 15, borderRadius: 18, background: 'var(--accent-glow)', border: '1px solid var(--accent-primary)', color: 'var(--text-main)', textAlign: 'center', fontWeight: 'bold' };
 const questionCard: CSSProperties = { marginTop: 24, padding: 'clamp(16px, 4vw, 26px)', borderRadius: 28, background: 'var(--bg-panel)', border: '1px solid var(--border-color)', boxSizing: 'border-box' };
 const progress: CSSProperties = { fontWeight: 900, marginBottom: 12, display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8, fontSize: 14 };
-const timer: CSSProperties = { color: '#fbbf24' };
+const timer: CSSProperties = { color: 'var(--tone-gold, #fbbf24)' };
 const bar: CSSProperties = { height: 8, borderRadius: 999, background: 'var(--border-color)', overflow: 'hidden' };
 const barFill: CSSProperties = { display: 'block', height: '100%', background: 'linear-gradient(135deg,#f97316,#22d3ee)' };
 const optionGrid: CSSProperties = { display: 'flex', flexWrap: 'wrap', gap: 14 };

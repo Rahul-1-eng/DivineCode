@@ -526,7 +526,7 @@ export default function ContestEditPage() {
 const page: CSSProperties = { minHeight: '100vh', width: '100%', maxWidth: '100vw', overflowX: 'hidden', padding: 'clamp(16px, 4vw, 32px)', fontFamily: 'Inter, Arial, sans-serif', color: 'var(--text-main)', background: 'var(--bg-main)', boxSizing: 'border-box' };
 const nav: CSSProperties = { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24, flexWrap: 'wrap', gap: 12 };
 const link: CSSProperties = { color: 'var(--accent-primary)', textDecoration: 'none', fontWeight: 900, fontSize: 16 };
-const danger: CSSProperties = { background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.4)', color: '#f87171', padding: '8px 16px', borderRadius: 8, cursor: 'pointer', fontWeight: 'bold', transition: 'all 0.2s' };
+const danger: CSSProperties = { background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.4)', color: 'var(--tone-danger, #f87171)', padding: '8px 16px', borderRadius: 8, cursor: 'pointer', fontWeight: 'bold', transition: 'all 0.2s' };
 const primary: CSSProperties = { 
   display: 'inline-block', 
   padding: '12px 24px', 
@@ -543,7 +543,7 @@ const primary: CSSProperties = {
 const ghost: CSSProperties = { background: 'transparent', color: 'var(--text-muted)', border: '1px solid var(--border-color)', padding: '8px 16px', borderRadius: 8, cursor: 'pointer', fontWeight: 'bold', transition: 'all 0.2s' };
 const hero: CSSProperties = { padding: 'clamp(20px, 4vw, 30px)', borderRadius: 24, background: 'var(--bg-panel)', border: '1px solid var(--border-color)', marginBottom: 24 };
 const eyebrow: CSSProperties = { color: 'var(--accent-primary)', fontWeight: 900, letterSpacing: '.14em', textTransform: 'uppercase', margin: '0 0 10px 0' };
-const panel: CSSProperties = { background: 'var(--bg-panel)', padding: 'clamp(16px, 4vw, 24px)', borderRadius: 24, border: '1px solid var(--border-color)', marginBottom: 24, boxShadow: '0 10px 30px rgba(0,0,0,.1)' };
+const panel: CSSProperties = { background: 'var(--bg-panel)', padding: 'clamp(16px, 4vw, 24px)', borderRadius: 24, border: '1px solid var(--border-color)', marginBottom: 24, boxShadow: 'var(--light-shadow, 0 10px 30px rgba(0,0,0,.1))' };
 const input: CSSProperties = { width: '100%', padding: 14, borderRadius: 12, border: '1px solid var(--border-color)', background: 'var(--bg-main)', color: 'var(--text-main)', marginBottom: 16, outline: 'none', boxSizing: 'border-box' };
 const inline: CSSProperties = { display: 'flex', gap: 12, alignItems: 'center' };
 const row: CSSProperties = { display: 'flex', alignItems: 'center', gap: 16, padding: '16px 0', borderBottom: '1px solid var(--border-color)' };

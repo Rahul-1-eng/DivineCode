@@ -76,13 +76,13 @@ function PreContestGlickoPreview({ contestId, participantCount }: { contestId: s
           {loadingPreview ? 'Estimating…' : 'Estimate rating'}
         </button>
       </form>
-      {previewError && <p role="alert" style={{ color: '#f87171', marginBottom: 0 }}>{previewError}</p>}
+      {previewError && <p role="alert" style={{ color: 'var(--tone-danger, #f87171)', marginBottom: 0 }}>{previewError}</p>}
       {preview && (
         <div aria-live="polite" style={{ marginTop: 16, padding: 14, borderRadius: 10, background: 'var(--bg-card)', border: '1px solid var(--border-color)' }}>
           <strong style={{ color: 'var(--text-main)' }}>
             {Math.round(preview.ratingBefore)} → {Math.round(preview.estimatedRatingAfter)}
           </strong>
-          <span style={{ marginLeft: 10, color: preview.estimatedChange >= 0 ? '#4ade80' : '#f87171' }}>
+          <span style={{ marginLeft: 10, color: preview.estimatedChange >= 0 ? 'var(--tone-positive, #4ade80)' : 'var(--tone-danger, #f87171)' }}>
             ({preview.estimatedChange >= 0 ? '+' : ''}{preview.estimatedChange.toFixed(1)})
           </span>
           <p style={{ color: 'var(--text-muted)', fontSize: 12, margin: '8px 0 0' }}>{preview.assumptions}</p>
@@ -109,7 +109,7 @@ export function PostContestAiRecommendations({ contestId, contestStatus }: { con
 
   return (
     <div style={{ marginBottom: '18px', background: 'rgba(99,102,241,0.05)', border: '1px solid rgba(99,102,241,0.3)', padding: '24px', borderRadius: '16px' }}>
-      <h2 style={{ display: 'flex', alignItems: 'center', gap: '10px', color: '#a5b4fc', margin: '0 0 10px 0' }}>🤖 AI Tutor Recommendations</h2>
+      <h2 style={{ display: 'flex', alignItems: 'center', gap: '10px', color: 'var(--tone-violet, #a5b4fc)', margin: '0 0 10px 0' }}>🤖 AI Tutor Recommendations</h2>
       <p style={{ color: 'var(--text-muted)', marginBottom: '20px' }}>Based on the mechanics of today's problems, practice these to level up:</p>
       {loading ? ( <div style={{ color: 'var(--text-muted)' }}>Analyzing contest data...</div> ) : (
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '15px' }}>
@@ -157,7 +157,7 @@ export default function ContestRoomPage() {
   const [regTeamName, setRegTeamName] = useState('');
   const [regTeamId, setRegTeamId] = useState('');
   const [regInviteCode, setRegInviteCode] = useState('');
-  const [isOfficial, setIsOfficial] = useState(false);
+
 
   const [ownerMode, setOwnerMode] = useState<'ADMIN' | 'PARTICIPANT'>('ADMIN');
 
@@ -313,7 +313,7 @@ export default function ContestRoomPage() {
     setSyncing(true);
 
     let endpoint = `/api/v2/contests/${id}/register`;
-    const payload: any = { codeforcesHandle: regHandle.trim(), isOfficial };
+    const payload: any = { codeforcesHandle: regHandle.trim(), isOfficial: regMode !== 'TEAM_REQUEST' };
 
     if (regMode === 'SOLO') payload.teamName = 'Individuals';
     if (regMode === 'TEAM_NEW') {
@@ -853,7 +853,7 @@ export default function ContestRoomPage() {
   }, [contest, submissions, memberById]);
 
   const individualStandings = useMemo(() => {
-    return (contest?.standings || []).sort((a: any, b: any) => a.rank - b.rank).map((s: any) => ({
+    return [...(contest?.standings || [])].sort((a: any, b: any) => a.rank - b.rank).map((s: any) => ({
       ...s, name: memberById[s.memberId]?.name || memberById[s.memberId]?.user?.name || 'Unknown', team: memberById[s.memberId]?.teamName || memberById[s.memberId]?.team || 'Individuals'
     }));
   }, [contest, memberById]);
@@ -862,11 +862,11 @@ export default function ContestRoomPage() {
     const grouped: Record<string, any> = {};
     (contest?.standings || []).forEach((standing: any) => {
       const member = memberById[standing.memberId] || {};
-      const team = member.teamName || member.team || 'Individuals';
-      
-      if (!grouped[team]) {
-        grouped[team] = { 
-            team, 
+      const key = member.teamId ? 'team:'+member.teamId : 'solo:'+standing.memberId;
+      const team = member.teamId ? member.teamName || member.team : member.name || standing.name;
+      if (!grouped[key]) {
+        grouped[key] = {
+            key, team, rank: standing.rank,
             solved: standing.solved || 0, 
             penalty: standing.penalty || 0, 
             score: standing.score || 0, 
@@ -874,7 +874,7 @@ export default function ContestRoomPage() {
         };
       }
       
-      grouped[team].players.push({ 
+      grouped[key].players.push({
           ...standing, 
           codeforcesHandle: member.codeforcesHandle || member.externalHandle?.handle, 
           team, 
@@ -889,7 +889,7 @@ export default function ContestRoomPage() {
           ...team, 
           players: team.players.sort((a: any, b: any) => b.score - a.score || a.penalty - b.penalty) 
       }))
-      .sort((a: any, b: any) => b.score - a.score || a.penalty - b.penalty || a.team.localeCompare(b.team));
+      .sort((a: any, b: any) => a.rank - b.rank || String(a.team).localeCompare(String(b.team)));
   }, [contest, memberById]);
 
   const canInspectMember = (memberId: string) => {
@@ -932,15 +932,18 @@ export default function ContestRoomPage() {
   const myRank = myStanding?.rank || totalPlayers;
   const percentile = Math.round(((totalPlayers - myRank) / totalPlayers) * 100);
 
-  const ratingBefore = viewerMember?.ratingBefore || viewerMember?.user?.rating || 1200;
-  const ratingAfter = viewerMember?.ratingAfter || ratingBefore;
-  const ratingDelta = ratingAfter - ratingBefore;
+  const ratingBefore = viewerMember?.ratingBefore;
+  const ratingAfter = viewerMember?.ratingAfter;
+  const ratingDelta = ratingBefore != null && ratingAfter != null && contest?.isRated ? ratingAfter-ratingBefore : null;
+  const ratingText = !contest?.isRated ? 'Unrated' : !contest?.resultsReady ? 'Processing' :
+    ratingDelta == null ? 'No rated entry' : String(ratingAfter)+' ('+(ratingDelta>0?'+':'')+ratingDelta+')';
   const glickoRatingBefore = viewerMember?.contestGlickoRatingBefore;
   const glickoRatingAfter = viewerMember?.contestGlickoRatingAfter;
   const glickoRatingDelta = typeof glickoRatingBefore === 'number' && typeof glickoRatingAfter === 'number'
     ? glickoRatingAfter - glickoRatingBefore
     : null;
-  const earnedCoins = viewerMember?.user?.coins || 0;
+  const coins = viewerMember?.coinsEarned;
+  const earnedCoins = coins == null ? '—' : (coins>0?'+':'')+coins;
 
   const performanceMatrix = (contest?.problems || []).map((p: any) => {
     const subs = mySubmissions.filter(s => s.problemId === (p.problemId || p.id) || s.contestProblemId === p.id);
@@ -982,7 +985,7 @@ export default function ContestRoomPage() {
           <div style={{...overlayModal, width: '90%', maxWidth: 900, maxHeight: '85vh', display: 'flex', flexDirection: 'column'}}>
             <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20}}>
               <h2 style={{margin: 0, color: 'var(--text-main)'}}>{selectedMember.name}'s Submissions</h2>
-              <button onClick={() => setSelectedMember(null)} style={{background: 'transparent', border: 'none', color: '#f87171', cursor: 'pointer', fontSize: 24, fontWeight: 'bold'}}>✖</button>
+              <button onClick={() => setSelectedMember(null)} style={{background: 'transparent', border: 'none', color: 'var(--tone-danger, #f87171)', cursor: 'pointer', fontSize: 24, fontWeight: 'bold'}}>✖</button>
             </div>
             <div style={{overflowY: 'auto', flex: 1}}>
                {memberSubmissions.length === 0 ? <p style={{color: 'var(--text-muted)'}}>No visible submissions found.</p> : (
@@ -993,7 +996,7 @@ export default function ContestRoomPage() {
                         <tr key={sub.id} style={clickRow} onClick={() => setSelectedSubmission(sub)}>
                           <td style={td}>{new Date(sub.createdAt).toLocaleString()}</td>
                           <td style={td}>{problemById[sub.problemId]?.label || ''} {canSeeProblemMeta ? problemById[sub.problemId]?.titleSnapshot : ''}</td>
-                          <td style={{...td, color: sub.verdict.includes('ACCEPT') ? '#4ade80' : '#f87171'}}>{sub.verdict}</td>
+                          <td style={{...td, color: sub.verdict.includes('ACCEPT') ? 'var(--tone-positive, #4ade80)' : 'var(--tone-danger, #f87171)'}}>{sub.verdict}</td>
                           <td style={td}>{sub.language}</td>
                           <td style={td}><button style={ghostButton}>View</button></td>
                         </tr>
@@ -1012,8 +1015,8 @@ export default function ContestRoomPage() {
             <a href="/" style={link}>DivineCode</a>
             {isOwner && !isFinal && (
               <div style={{ background: 'var(--bg-panel-solid)', borderRadius: 8, padding: 4, display: 'flex', border: '1px solid var(--border-color)' }}>
-                <button onClick={() => setOwnerMode('ADMIN')} style={{ ...ghostButton, margin: 0, background: ownerMode === 'ADMIN' ? 'var(--accent-primary)' : 'transparent', color: ownerMode === 'ADMIN' ? '#000' : 'var(--text-muted)', border: 'none' }}>🛡️ Edit Mode</button>
-                <button onClick={() => setOwnerMode('PARTICIPANT')} style={{ ...ghostButton, margin: 0, background: ownerMode === 'PARTICIPANT' ? 'var(--accent-primary)' : 'transparent', color: ownerMode === 'PARTICIPANT' ? '#000' : 'var(--text-muted)', border: 'none' }}>🎮 Play Mode</button>
+                <button onClick={() => setOwnerMode('ADMIN')} style={{ ...ghostButton, margin: 0, background: ownerMode === 'ADMIN' ? 'var(--accent-primary)' : 'transparent', color: ownerMode === 'ADMIN' ? 'var(--on-accent, #000)' : 'var(--text-muted)', border: 'none' }}>🛡️ Edit Mode</button>
+                <button onClick={() => setOwnerMode('PARTICIPANT')} style={{ ...ghostButton, margin: 0, background: ownerMode === 'PARTICIPANT' ? 'var(--accent-primary)' : 'transparent', color: ownerMode === 'PARTICIPANT' ? 'var(--on-accent, #000)' : 'var(--text-muted)', border: 'none' }}>🎮 Play Mode</button>
               </div>
             )}
           </div>
@@ -1024,8 +1027,8 @@ export default function ContestRoomPage() {
           <div style={{ background: 'linear-gradient(135deg, rgba(99,102,241,0.2), rgba(34,211,238,0.2))', border: '1px solid var(--accent-primary)', padding: 24, borderRadius: 20, marginBottom: 32, textAlign: 'center', marginTop: 24 }}>
             <h2 style={{ margin: '0 0 8px', color: 'var(--text-main)' }}>🏆 Contest Allocation Finalized!</h2>
             <p style={{ color: 'var(--text-muted)', margin: '0 0 16px 0' }}>
-              Rating Delta: <strong style={{ color: '#4ade80' }}>{ratingDelta >= 0 ? '+' : ''}{ratingDelta} Elo</strong> | 
-              Tokens Awarded: <strong style={{ color: '#fbbf24' }}>🪙 {earnedCoins} Coins</strong>
+              Rating <strong style={{ color: 'var(--tone-positive, #4ade80)' }}>{ratingText}</strong> |
+              Coin change <strong style={{ color: 'var(--tone-gold, #fbbf24)' }}>🪙 {earnedCoins} Coins</strong>
             </p>
             <button 
               onClick={() => router.push(`/contests/${id}`)}
@@ -1039,6 +1042,8 @@ export default function ContestRoomPage() {
         <div style={hero}>
           <div>
             <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 10 }}>
+               <strong style={{color:'var(--accent-primary)',fontSize:14}}>{contest.isRated?'Rated':'Unrated'}</strong>
+               {displayStatus==='ENDED' && viewerMember && <a href={'/contests/'+id+'/final'} style={{color:'var(--accent-primary)'}}>{contest.resultsReady?'View result':'Check results'}</a>}
                {displayStatus === 'SCHEDULED' && <span style={badgeScheduled}>⏳ Scheduled</span>}
                {displayStatus === 'RUNNING' && <span style={badgeLive}>🔴 Ongoing Live</span>}
                {displayStatus === 'ENDED' && <span style={badgeEnded}>✅ Completed</span>}
@@ -1244,27 +1249,27 @@ export default function ContestRoomPage() {
 
         {isFinal && viewerMember && (
           <motion.section initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} style={{ ...panel, marginBottom: 18, background: 'linear-gradient(145deg, var(--bg-panel-solid), var(--bg-panel))', border: '1px solid #6366f1' }}>
-            <h2 style={{ color: '#a5b4fc', margin: '0 0 15px 0' }}>🏆 Post-Contest Performance Report</h2>
+            <h2 style={{ color: 'var(--tone-violet, #a5b4fc)', margin: '0 0 15px 0' }}>🏆 Post-Contest Performance Report</h2>
             
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 15, marginBottom: 20 }}>
               <div style={{ background: 'var(--bg-panel-solid)', padding: 15, borderRadius: 12, border: '1px solid var(--border-color)', textAlign: 'center' }}>
                 <div style={{ color: 'var(--text-muted)', fontSize: 13, marginBottom: 5 }}>Final Rank</div>
-                <div style={{ color: '#fbbf24', fontSize: 32, fontWeight: 'bold' }}>#{myRank}</div>
+                <div style={{ color: 'var(--tone-gold, #fbbf24)', fontSize: 32, fontWeight: 'bold' }}>#{myRank}</div>
               </div>
               <div style={{ background: 'var(--bg-panel-solid)', padding: 15, borderRadius: 12, border: '1px solid var(--border-color)', textAlign: 'center' }}>
                 <div style={{ color: 'var(--text-muted)', fontSize: 13, marginBottom: 5 }}>Percentile</div>
-                <div style={{ color: percentile >= 80 ? '#4ade80' : '#fbbf24', fontSize: 32, fontWeight: 'bold' }}>Top {100 - percentile}%</div>
+                <div style={{ color: percentile >= 80 ? 'var(--tone-positive, #4ade80)' : 'var(--tone-gold, #fbbf24)', fontSize: 32, fontWeight: 'bold' }}>Top {100 - percentile}%</div>
               </div>
               <div style={{ background: 'var(--bg-panel-solid)', padding: 15, borderRadius: 12, border: '1px solid var(--border-color)', textAlign: 'center' }}>
                 <div style={{ color: 'var(--text-muted)', fontSize: 13, marginBottom: 5 }}>Rating Update</div>
-                <div style={{ color: ratingDelta > 0 ? '#4ade80' : ratingDelta < 0 ? '#f87171' : 'var(--text-main)', fontSize: 32, fontWeight: 'bold' }}>
-                  {ratingAfter} <span style={{ fontSize: 16 }}>{ratingDelta > 0 ? `(+${ratingDelta})` : ratingDelta < 0 ? `(${ratingDelta})` : ''}</span>
+                <div style={{ color: ratingDelta > 0 ? 'var(--tone-positive, #4ade80)' : ratingDelta < 0 ? 'var(--tone-danger, #f87171)' : 'var(--text-main)', fontSize: 32, fontWeight: 'bold' }}>
+                  {ratingText}
                 </div>
               </div>
               {glickoRatingDelta !== null && (
                 <div style={{ background: 'var(--bg-panel-solid)', padding: 15, borderRadius: 12, border: '1px solid var(--border-color)', textAlign: 'center' }}>
                   <div style={{ color: 'var(--text-muted)', fontSize: 13, marginBottom: 5 }}>Contest Glicko-2</div>
-                  <div style={{ color: glickoRatingDelta > 0 ? '#4ade80' : glickoRatingDelta < 0 ? '#f87171' : 'var(--text-main)', fontSize: 32, fontWeight: 'bold' }}>
+                  <div style={{ color: glickoRatingDelta > 0 ? 'var(--tone-positive, #4ade80)' : glickoRatingDelta < 0 ? 'var(--tone-danger, #f87171)' : 'var(--text-main)', fontSize: 32, fontWeight: 'bold' }}>
                     {Math.round(glickoRatingAfter)} <span style={{ fontSize: 16 }}>{glickoRatingDelta > 0 ? `(+${glickoRatingDelta.toFixed(1)})` : `(${glickoRatingDelta.toFixed(1)})`}</span>
                   </div>
                   <div style={{ color: 'var(--text-muted)', fontSize: 12 }}>
@@ -1275,7 +1280,7 @@ export default function ContestRoomPage() {
               )}
               <div style={{ background: 'var(--bg-panel-solid)', padding: 15, borderRadius: 12, border: '1px solid var(--border-color)', textAlign: 'center' }}>
                 <div style={{ color: 'var(--text-muted)', fontSize: 13, marginBottom: 5 }}>Coins Earned</div>
-                <div style={{ color: '#fcd34d', fontSize: 32, fontWeight: 'bold' }}>+💰{earnedCoins}</div>
+                <div style={{ color: 'var(--tone-gold, #fcd34d)', fontSize: 32, fontWeight: 'bold' }}>{earnedCoins}</div>
               </div>
             </div>
 
@@ -1284,7 +1289,7 @@ export default function ContestRoomPage() {
               {performanceMatrix.map(pm => (
                 <div key={pm.label} style={{ background: pm.status === 'Correct' ? 'rgba(74, 222, 128, 0.15)' : pm.status === 'Wrong' ? 'rgba(248, 113, 113, 0.15)' : 'var(--bg-card)', border: `1px solid ${pm.status === 'Correct' ? '#4ade80' : pm.status === 'Wrong' ? '#f87171' : 'var(--border-color)'}`, padding: 12, borderRadius: 8, textAlign: 'center' }}>
                   <strong style={{ display: 'block', color: 'var(--text-main)', fontSize: 18 }}>{pm.label}</strong>
-                  <span style={{ fontSize: 12, color: pm.status === 'Correct' ? '#4ade80' : pm.status === 'Wrong' ? '#f87171' : 'var(--text-muted)' }}>{pm.status}</span>
+                  <span style={{ fontSize: 12, color: pm.status === 'Correct' ? 'var(--tone-positive, #4ade80)' : pm.status === 'Wrong' ? 'var(--tone-danger, #f87171)' : 'var(--text-muted)' }}>{pm.status}</span>
                 </div>
               ))}
             </div>
@@ -1366,18 +1371,10 @@ export default function ContestRoomPage() {
                 </>
               )}
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 15, marginBottom: 5 }}>
-                <input 
-                  type="checkbox" 
-                  id="ratedCb" 
-                  checked={isOfficial} 
-                  onChange={e => setIsOfficial(e.target.checked)} 
-                  style={{ width: 16, height: 16, cursor: 'pointer' }} 
-                />
-                <label htmlFor="ratedCb" style={{ color: 'var(--text-main)', cursor: 'pointer', fontSize: 14 }}>
-                  Participate as Rated (Earn Coins & Rating Leaderboard)
-                </label>
-              </div>
+              <p style={{color:'var(--text-muted)',lineHeight:1.5}}>
+                {contest.isRated ? 'Rated contest. Official entries count toward Elo.' : 'Unrated contest. Your Elo will stay the same.'}
+                {regMode==='TEAM_REQUEST' && ' Your entry becomes official when the team approves it.'}
+              </p>
 
               <button onClick={registerForContest} disabled={isRegistering} style={{...primaryButton, marginTop: 15}}>{isRegistering ? 'Registering...' : regMode === 'TEAM_REQUEST' ? 'Send Join Request' : 'Complete Registration'}</button>
             </div>
@@ -1421,13 +1418,13 @@ export default function ContestRoomPage() {
 
         {isPendingViewer && !isActuallyOwnerMode ? (
           <section style={{...panel, textAlign: 'center', padding: '50px 20px', border: '1px solid rgba(251, 191, 36, 0.4)', background: 'linear-gradient(180deg, var(--bg-panel-solid), rgba(251,191,36,0.05))'}}>
-            <h2 style={{ color: '#fbbf24', marginTop: 0 }}>Approval pending</h2>
+            <h2 style={{ color: 'var(--tone-gold, #fbbf24)', marginTop: 0 }}>Approval pending</h2>
             <p style={{ color: 'var(--text-muted)', fontSize: 17 }}>Your request to join {viewerMember.teamName || 'this group'} is waiting for the group owner or contest owner.</p>
             <button onClick={unregisterFromContest} style={{...dangerButton, width: 'auto', marginTop: 20}}>Cancel request</button>
           </section>
         ) : isScheduledLockScreen && !isActuallyOwnerMode ? (
           <section style={{...panel, textAlign: 'center', padding: '60px 20px', border: '1px solid rgba(251, 191, 36, 0.4)', background: 'linear-gradient(180deg, var(--bg-panel-solid), rgba(251,191,36,0.05))'}}>
-             <h2 style={{ fontSize: 32, marginBottom: 10, color: '#fbbf24', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 12 }}>Contest has not started yet</h2>
+             <h2 style={{ fontSize: 32, marginBottom: 10, color: 'var(--tone-gold, #fbbf24)', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 12 }}>Contest has not started yet</h2>
              <p style={{color: 'var(--text-muted)', fontSize: 18}}>Problems will be revealed when the countdown reaches zero.</p>
              <div style={{fontSize: 48, fontWeight: 'bold', color: 'var(--accent-primary)', marginTop: 20, fontFamily: 'monospace'}}>{formatCountdown(startTimeMs - nowTick)}</div>
              
@@ -1461,7 +1458,7 @@ export default function ContestRoomPage() {
                 <input value={newProblemCode} onChange={(e) => setNewProblemCode(e.target.value)} placeholder="1805A" style={smallInput} />
                 <button onClick={addProblem} style={primaryButton}>Add Problem</button>
                 
-                <button onClick={generateAIRecommendations} disabled={isRecommending} style={{ ...ghostButton, color: '#fbbf24', borderColor: 'rgba(251, 191, 36, 0.4)' }}>
+                <button onClick={generateAIRecommendations} disabled={isRecommending} style={{ ...ghostButton, color: 'var(--tone-gold, #fbbf24)', borderColor: 'rgba(251, 191, 36, 0.4)' }}>
                   {isRecommending ? '✨ Curating...' : '✨ Suggest Missing Problems'}
                 </button>
 
@@ -1470,12 +1467,12 @@ export default function ContestRoomPage() {
                   <div key={m.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'var(--bg-card)', padding: '8px 12px', borderRadius: 8, marginBottom: 8, border: '1px solid var(--border-color)' }}>
                     <p style={{ color: 'var(--text-main)', margin: 0, lineHeight: '1.4' }}>
                       <strong style={{ color: m.isOfficial ? 'var(--text-main)' : 'var(--text-muted)' }}>{m.user?.name || m.name || m.displayName || 'Unknown Player'}</strong>
-                      {!m.isOfficial && <span style={{ color: '#f87171', fontSize: 12, marginLeft: 8 }}>[PENDING APPROVAL]</span>}<br/>
+                      {!m.isOfficial && <span style={{ color: 'var(--tone-danger, #f87171)', fontSize: 12, marginLeft: 8 }}>[PENDING APPROVAL]</span>}<br/>
                       <span style={{ color: 'var(--accent-primary)', fontSize: 13 }}>{m.teamName || m.team || 'Individuals'} - CF: {m.externalHandle?.handle || m.codeforcesHandle || m.handle || 'missing'}</span>
                     </p>
                    {canApproveMember(m) && (
                       <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                        <span style={{ color: '#f87171', fontSize: 11, fontWeight: 'bold' }}>Pending</span>
+                        <span style={{ color: 'var(--tone-danger, #f87171)', fontSize: 11, fontWeight: 'bold' }}>Pending</span>
                         <button 
                       disabled={syncing} 
                       onClick={() => approveMember(m.id)} 
@@ -1511,7 +1508,7 @@ export default function ContestRoomPage() {
                   <h3 style={{ margin: '0 0 10px 0', color: 'var(--text-muted)' }}>Contest Breakdown</h3>
                   <div style={{ display: 'flex', gap: '20px' }}>
                     <span style={{ color: 'var(--text-main)' }}>Coding Problems: <strong style={{ color: 'var(--accent-primary)'}}>{codingCount}</strong></span>
-                    <span style={{ color: 'var(--text-main)' }}>Theory / MCQs: <strong style={{ color: '#fbbf24'}}>{mcqCount}</strong></span>
+                    <span style={{ color: 'var(--text-main)' }}>Theory / MCQs: <strong style={{ color: 'var(--tone-gold, #fbbf24)'}}>{mcqCount}</strong></span>
                   </div>
                 </div>
 
@@ -1536,7 +1533,7 @@ export default function ContestRoomPage() {
                         </div>
                         
                         {isSolvedByTeam && (
-                          <div style={{ display: 'flex', alignItems: 'center', color: '#4ade80', fontWeight: 'bold' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', color: 'var(--tone-positive, #4ade80)', fontWeight: 'bold' }}>
                             <svg style={{ width: 20, height: 20, marginRight: 4 }} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M5 13l4 4L19 7" /></svg>
                             Solved
                           </div>
@@ -1546,7 +1543,7 @@ export default function ContestRoomPage() {
                           <a href={safeProblemHref} style={primaryLink}>{isSolvedByTeam ? 'Review problem' : 'Open problem'}</a>
                           {isActuallyOwnerMode && displayStatus !== 'ENDED' && (
                             <>
-                              <button onClick={() => generateAITestcases(p.problemId || p.id)} disabled={generatingTcFor === (p.problemId || p.id)} style={{...ghostButton, color: '#a5b4fc', borderColor: 'rgba(99, 102, 241, 0.4)'}}>
+                              <button onClick={() => generateAITestcases(p.problemId || p.id)} disabled={generatingTcFor === (p.problemId || p.id)} style={{...ghostButton, color: 'var(--tone-violet, #a5b4fc)', borderColor: 'rgba(99, 102, 241, 0.4)'}}>
                                 {generatingTcFor === (p.problemId || p.id) ? 'Generating...' : '🤖 Generate Hidden Test Cases'}
                               </button>
                               <button onClick={() => replaceProblem(p.id)} style={ghostButton}>Replace</button>
@@ -1582,12 +1579,12 @@ export default function ContestRoomPage() {
                     {standingsMode === 'individual' && individualStandings.length === 0 && <tr><td colSpan={5} style={{ ...td, textAlign: 'center', color: 'var(--text-muted)' }}>No individuals on the board yet.</td></tr>}
 
                     {standingsMode === 'team' 
-                      ? teamStandings.map((team: any, i: number) => (
-                          <Fragment key={team.team}>
-                            <tr onClick={() => setOpenTeam(openTeam === team.team ? null : team.team)} style={clickRow}>
-                              <td style={td}>#{i + 1}</td><td style={td}>{team.team}</td><td style={td}>{team.solved}</td><td style={td}>{team.penalty}</td><td style={{...td, color: '#fbbf24', fontWeight: 'bold'}}>{team.score}</td>
+                      ? teamStandings.map((team: any) => (
+                          <Fragment key={team.key}>
+                            <tr onClick={() => setOpenTeam(openTeam === team.key ? null : team.key)} style={clickRow}>
+                              <td style={td}>#{team.rank}</td><td style={td}>{team.team}</td><td style={td}>{team.solved}</td><td style={td}>{team.penalty}</td><td style={{...td, color: 'var(--tone-gold, #fbbf24)', fontWeight: 'bold'}}>{team.score}</td>
                             </tr>
-                            {openTeam === team.team && team.players.map((player: any, pi: number) => (
+                            {openTeam === team.key && team.players.map((player: any, pi: number) => (
                               <tr key={player.memberId} onClick={() => canInspectMember(player.memberId) && setSelectedMember(player)} style={canInspectMember(player.memberId) ? subRow : mutedRow}>
                                 <td style={td}>#{pi + 1}</td><td style={td}>{player.name}</td><td style={td}>{player.solved}</td><td style={td}>{player.penalty}</td><td style={td}>{player.score}</td>
                               </tr>
@@ -1596,7 +1593,7 @@ export default function ContestRoomPage() {
                         ))
                       : individualStandings.map((player: any) => (
                           <tr key={player.memberId} onClick={() => canInspectMember(player.memberId) && setSelectedMember(player)} style={canInspectMember(player.memberId) ? clickRow : mutedRow}>
-                            <td style={td}>#{player.rank}</td><td style={td}>{player.name} <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>({player.team})</span></td><td style={td}>{player.solved || 0}</td><td style={td}>{player.penalty || 0}</td><td style={{...td, color: '#fbbf24', fontWeight: 'bold'}}>{player.score || 0}</td>
+                            <td style={td}>#{player.rank}</td><td style={td}>{player.name} <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>({player.team})</span></td><td style={td}>{player.solved || 0}</td><td style={td}>{player.penalty || 0}</td><td style={{...td, color: 'var(--tone-gold, #fbbf24)', fontWeight: 'bold'}}>{player.score || 0}</td>
                           </tr>
                         ))
                     }
@@ -1630,7 +1627,7 @@ export default function ContestRoomPage() {
                           <td style={td}>{sub.userId}</td>
                           <td style={td}>{problemById[sub.problemId]?.label || sub.problemId}</td>
                           <td style={td}>
-                            <strong style={{ color: String(sub.verdict).includes('ACCEPT') ? '#4ade80' : '#f87171' }}>
+                            <strong style={{ color: String(sub.verdict).includes('ACCEPT') ? 'var(--tone-positive, #4ade80)' : 'var(--tone-danger, #f87171)' }}>
                               {sub.verdict}
                             </strong>
                           </td>
@@ -1670,27 +1667,27 @@ export default function ContestRoomPage() {
                   </div>
                 )}
                 
-                {selectedSubmission.manualPoints !== null && selectedSubmission.manualPoints !== undefined && <p style={{ color: '#fbbf24', marginTop: 10 }}><b>Manual Override Points:</b> {selectedSubmission.manualPoints}</p>}
+                {selectedSubmission.manualPoints !== null && selectedSubmission.manualPoints !== undefined && <p style={{ color: 'var(--tone-gold, #fbbf24)', marginTop: 10 }}><b>Manual Override Points:</b> {selectedSubmission.manualPoints}</p>}
                 
                 {isActuallyOwnerMode && selectedSubmission.externalSubmissionId && <a href={`https://codeforces.com/contest/${problemById[selectedSubmission.problemId]?.contestCode}/submission/${selectedSubmission.externalSubmissionId}`} target="_blank" rel="noreferrer" style={{...primaryLink, marginTop: 10}}>Open Codeforces submission</a>}
                 
                 {isFinal && !isActuallyOwnerMode && selectedSubmission.userId !== (session?.user?.name || session?.user?.email) && (
                   <div style={{ marginTop: 16, borderTop: '1px solid var(--border-color)', paddingTop: 16 }}>
-                    <h4 style={{ margin: '0 0 8px 0', color: '#f87171' }}>Report Discrepancy</h4>
+                    <h4 style={{ margin: '0 0 8px 0', color: 'var(--tone-danger, #f87171)' }}>Report Discrepancy</h4>
                     <div style={{ display: 'flex', gap: 8 }}>
                       <input style={{...smallInput, marginBottom: 0}} placeholder="Suspected AI, Hardcoded, etc." value={reportReason} onChange={e => setReportReason(e.target.value)} />
-                      <button style={{...ghostButton, borderColor: 'rgba(248,113,113,.4)', color: '#fecaca', marginBottom: 0}} onClick={submitReport}>Report</button>
+                      <button style={{...ghostButton, borderColor: 'rgba(248,113,113,.4)', color: 'var(--tone-danger, #fecaca)', marginBottom: 0}} onClick={submitReport}>Report</button>
                     </div>
                   </div>
                 )}
 
                 {isActuallyOwnerMode && (
                   <div style={{ marginTop: 16, borderTop: '1px solid var(--border-color)', paddingTop: 16 }}>
-                    <h4 style={{ margin: '0 0 8px 0', color: '#fbbf24' }}>Owner Controls</h4>
+                    <h4 style={{ margin: '0 0 8px 0', color: 'var(--tone-gold, #fbbf24)' }}>Owner Controls</h4>
                     {selectedSubmission.reports?.length > 0 && (
                       <div style={{ marginBottom: 12, padding: 12, background: 'rgba(248,113,113,.1)', borderRadius: 8, border: '1px solid rgba(248,113,113,.3)' }}>
-                        <strong style={{ color: '#f87171', display: 'block', marginBottom: 6 }}>Flagged by peers:</strong>
-                        {selectedSubmission.reports.map((r: any) => <p key={r.id} style={{ margin: '4px 0', fontSize: 13, color: '#fecaca' }}>- {r.reason}</p>)}
+                        <strong style={{ color: 'var(--tone-danger, #f87171)', display: 'block', marginBottom: 6 }}>Flagged by peers:</strong>
+                        {selectedSubmission.reports.map((r: any) => <p key={r.id} style={{ margin: '4px 0', fontSize: 13, color: 'var(--tone-danger, #fecaca)' }}>- {r.reason}</p>)}
                       </div>
                     )}
                     <div style={{ display: 'flex', gap: 8 }}>
@@ -1708,17 +1705,17 @@ export default function ContestRoomPage() {
       {!isFinal && (
         <div style={{ position: 'fixed', bottom: 24, right: 24, zIndex: 999 }}>
           {isChatOpen ? (
-            <motion.div initial={{ opacity: 0, scale: 0.9, y: 20 }} animate={{ opacity: 1, scale: 1, y: 0 }} style={{ width: 320, height: 400, background: 'var(--bg-panel-solid)', border: '1px solid #6366f1', borderRadius: 16, display: 'flex', flexDirection: 'column', overflow: 'hidden', boxShadow: '0 10px 25px rgba(0,0,0,0.5)' }}>
+            <motion.div initial={{ opacity: 0, scale: 0.9, y: 20 }} animate={{ opacity: 1, scale: 1, y: 0 }} style={{ width: 320, height: 400, background: 'var(--bg-panel-solid)', border: '1px solid #6366f1', borderRadius: 16, display: 'flex', flexDirection: 'column', overflow: 'hidden', boxShadow: 'var(--light-shadow, 0 10px 25px rgba(0,0,0,0.5))' }}>
               
               <div style={{ background: 'var(--bg-panel)', padding: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border-color)' }}>
-                <strong style={{ color: '#a5b4fc' }}>{contest?.viewerMember?.teamId ? 'Team Chat' : 'Global Contest Chat'}</strong>
+                <strong style={{ color: 'var(--tone-violet, #a5b4fc)' }}>{contest?.viewerMember?.teamId ? 'Team Chat' : 'Global Contest Chat'}</strong>
                 <div style={{ display: 'flex', gap: 8 }}>
                   {contest?.viewerMember?.teamId && (
-                    <button onClick={toggleVoice} style={{ background: voiceStatus === 'connected' ? 'rgba(74,222,128,0.2)' : 'var(--bg-card)', color: voiceStatus === 'connected' ? '#4ade80' : 'var(--text-main)', border: `1px solid ${voiceStatus === 'connected' ? '#4ade80' : 'transparent'}`, borderRadius: 6, padding: '4px 8px', fontSize: 12, cursor: 'pointer' }}>
+                    <button onClick={toggleVoice} style={{ background: voiceStatus === 'connected' ? 'rgba(74,222,128,0.2)' : 'var(--bg-card)', color: voiceStatus === 'connected' ? 'var(--tone-positive, #4ade80)' : 'var(--text-main)', border: `1px solid ${voiceStatus === 'connected' ? '#4ade80' : 'transparent'}`, borderRadius: 6, padding: '4px 8px', fontSize: 12, cursor: 'pointer' }}>
                       {voiceStatus === 'connected' ? '🟢 Voice On' : voiceStatus === 'connecting' ? '⏳ Connecting...' : '🎤 Join Voice'}
                     </button>
                   )}
-                  <button onClick={() => setIsChatOpen(false)} style={{ background: 'transparent', border: 'none', color: '#f87171', cursor: 'pointer', fontSize: 18 }}>✖</button>
+                  <button onClick={() => setIsChatOpen(false)} style={{ background: 'transparent', border: 'none', color: 'var(--tone-danger, #f87171)', cursor: 'pointer', fontSize: 18 }}>✖</button>
                 </div>
               </div>
 
@@ -1740,7 +1737,7 @@ export default function ContestRoomPage() {
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                       {lobbyMessages.map((msg, i) => (
                         <motion.div initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} key={i} style={{ background: 'var(--bg-card)', padding: '8px 12px', borderRadius: 8 }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4, fontSize: 12 }}><strong style={{ color: '#a5b4fc' }}>{msg.sender}</strong></div>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4, fontSize: 12 }}><strong style={{ color: 'var(--tone-violet, #a5b4fc)' }}>{msg.sender}</strong></div>
                           <div style={{ color: 'var(--text-main)', wordBreak: 'break-word' }}>{msg.text}</div>
                         </motion.div>
                       ))}
@@ -1773,7 +1770,7 @@ const link: CSSProperties = { color: 'var(--accent-primary)', textDecoration: 'n
 const primaryLink: CSSProperties = { display: 'inline-block', padding: '11px 15px', borderRadius: 999, border: 0, background: 'linear-gradient(135deg,#a5b4fc,#22d3ee)', color: '#020617', fontWeight: 900, cursor: 'pointer', textDecoration: 'none' };
 const primaryButton: CSSProperties = { ...primaryLink, width: '100%', marginBottom: 10 };
 const ghostButton: CSSProperties = { padding: '11px 15px', borderRadius: 999, border: '1px solid var(--button-ghost-border)', background: 'var(--button-ghost-bg)', color: 'var(--text-main)', fontWeight: 800, cursor: 'pointer', marginBottom: 10 };
-const dangerButton: CSSProperties = { ...ghostButton, width: '100%', border: '1px solid rgba(248,113,113,.4)', color: '#fecaca' };
+const dangerButton: CSSProperties = { ...ghostButton, width: '100%', border: '1px solid rgba(248,113,113,.4)', color: 'var(--tone-danger, #fecaca)' };
 const smallInput: CSSProperties = { width: '100%', padding: 11, marginBottom: 10, border: '1px solid var(--border-color)', borderRadius: 12, background: 'var(--bg-card)', color: 'var(--text-main)', outline: 'none' };
 const eyebrow: CSSProperties = { color: 'var(--accent-primary)', fontWeight: 800, letterSpacing: '.1em', textTransform: 'uppercase' };
 const hero: CSSProperties = { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 18, flexWrap: 'wrap', margin: '24px 0' };
@@ -1790,11 +1787,11 @@ const subRow: CSSProperties = { cursor: 'pointer', background: 'var(--accent-glo
 const mutedRow: CSSProperties = { opacity: .58, cursor: 'not-allowed' };
 const detailCard: CSSProperties = { marginTop: 10, padding: 16, borderRadius: 18, background: 'var(--bg-card)', border: '1px solid var(--border-color)', display: 'grid', gap: 6 };
 const overlay: CSSProperties = { position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: 'rgba(2,6,23,0.8)', backdropFilter: 'blur(4px)', display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 50 };
-const overlayModal: CSSProperties = { padding: 30, backgroundColor: 'var(--bg-panel-solid)', border: '1px solid var(--accent-glow)', borderRadius: 20, textAlign: 'center', boxShadow: '0 20px 40px rgba(0,0,0,0.5)' };
+const overlayModal: CSSProperties = { padding: 30, backgroundColor: 'var(--bg-panel-solid)', border: '1px solid var(--accent-glow)', borderRadius: 20, textAlign: 'center', boxShadow: 'var(--light-shadow, 0 20px 40px rgba(0,0,0,0.5))' };
 
-const badgeScheduled: CSSProperties = { background: 'rgba(251, 191, 36, 0.1)', color: '#fbbf24', padding: '4px 10px', borderRadius: 8, border: '1px solid rgba(251, 191, 36, 0.4)', fontSize: 12, fontWeight: 'bold' };
-const badgeLive: CSSProperties = { background: 'rgba(248, 113, 113, 0.1)', color: '#f87171', padding: '4px 10px', borderRadius: 8, border: '1px solid rgba(248, 113, 113, 0.4)', fontSize: 12, fontWeight: 'bold' };
-const badgeEnded: CSSProperties = { background: 'rgba(74, 222, 128, 0.1)', color: '#4ade80', padding: '4px 10px', borderRadius: 8, border: '1px solid rgba(74, 222, 128, 0.4)', fontSize: 12, fontWeight: 'bold' };
-const activeTabBox: CSSProperties = { padding: '12px 18px', background: 'var(--accent-primary)', color: '#000', borderRadius: 12, fontWeight: 'bold', border: 'none', cursor: 'pointer', flex: 1 };
+const badgeScheduled: CSSProperties = { background: 'rgba(251, 191, 36, 0.1)', color: 'var(--tone-gold, #fbbf24)', padding: '4px 10px', borderRadius: 8, border: '1px solid rgba(251, 191, 36, 0.4)', fontSize: 12, fontWeight: 'bold' };
+const badgeLive: CSSProperties = { background: 'rgba(248, 113, 113, 0.1)', color: 'var(--tone-danger, #f87171)', padding: '4px 10px', borderRadius: 8, border: '1px solid rgba(248, 113, 113, 0.4)', fontSize: 12, fontWeight: 'bold' };
+const badgeEnded: CSSProperties = { background: 'rgba(74, 222, 128, 0.1)', color: 'var(--tone-positive, #4ade80)', padding: '4px 10px', borderRadius: 8, border: '1px solid rgba(74, 222, 128, 0.4)', fontSize: 12, fontWeight: 'bold' };
+const activeTabBox: CSSProperties = { padding: '12px 18px', background: 'var(--accent-primary)', color: 'var(--on-accent, #000)', borderRadius: 12, fontWeight: 'bold', border: 'none', cursor: 'pointer', flex: 1 };
 const inactiveTabBox: CSSProperties = { padding: '12px 18px', background: 'var(--bg-card)', color: 'var(--text-muted)', borderRadius: 12, border: '1px solid var(--border-color)', cursor: 'pointer', flex: 1 };
 const tcLabel: CSSProperties = { fontSize: 12, color: 'var(--text-muted)', marginBottom: 4, display: 'block' };

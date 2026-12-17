@@ -16,7 +16,7 @@ import { fetchApi } from '../../lib/api';
 // -----------------------------------------------------------------------------
 const STYLES: Record<string, React.CSSProperties> = {
   main: { minHeight: '100vh', padding: 'clamp(20px, 5vw, 60px)', background: 'var(--bg-main-gradient)', color: 'var(--text-main)', display: 'flex', justifyContent: 'center', alignItems: 'center', boxSizing: 'border-box' },
-  card: { maxWidth: 650, width: '100%', background: 'var(--bg-panel-solid)', padding: 'clamp(30px, 5vw, 50px)', borderRadius: 24, border: '1px solid var(--border-color)', boxShadow: '0 20px 40px rgba(0,0,0,0.3)', position: 'relative', overflow: 'hidden' },
+  card: { maxWidth: 650, width: '100%', background: 'var(--bg-panel-solid)', padding: 'clamp(30px, 5vw, 50px)', borderRadius: 24, border: '1px solid var(--border-color)', boxShadow: 'var(--light-shadow, 0 20px 40px rgba(0,0,0,0.3))', position: 'relative', overflow: 'hidden' },
   title: { fontSize: 'clamp(28px, 4vw, 36px)', margin: '10px 0', color: 'var(--text-main)', fontWeight: 900, letterSpacing: '-0.02em' },
   subtitle: { color: 'var(--text-muted)', fontSize: 16, lineHeight: 1.6, marginBottom: 30 },
   featureBox: { background: 'var(--bg-card)', padding: 25, borderRadius: 16, border: '1px solid var(--border-color)', marginBottom: 35 },
@@ -257,40 +257,40 @@ export default function AiRecruiterGateway() {
             <motion.div key="step0" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20, transition: { duration: 0.2 } }}>
               <div style={{ textAlign: 'center', marginBottom: 35 }}>
                 <div style={{ fontSize: 54, marginBottom: 15, filter: 'drop-shadow(0 0 20px rgba(165, 180, 252, 0.4))' }}>🎯</div>
-                <h1 style={STYLES.title}>Neural Recruiter Core</h1>
-                <p style={STYLES.subtitle}>A fully dynamic, 3-round technical interview simulator engineered to mirror real FAANG loops.</p>
+                <h1 style={STYLES.title}>Mock interview</h1>
+                <p style={STYLES.subtitle}>Practice three interview rounds, then review your answers and feedback.</p>
               </div>
 
               <div style={STYLES.featureBox}>
-                <h3 style={{ margin: '0 0 15px 0', color: 'var(--accent-primary)', fontSize: 15, textTransform: 'uppercase', letterSpacing: 1 }}>Session Architecture</h3>
+                <h3 style={{ margin: '0 0 15px 0', color: 'var(--accent-primary)', fontSize: 15, textTransform: 'uppercase', letterSpacing: 1 }}>What to expect</h3>
                 <ul style={{ color: 'var(--text-main)', paddingLeft: 20, lineHeight: 1.8, margin: 0, fontSize: 15 }}>
-                  <li><strong>Round 1:</strong> Data Structures & Algorithms (Split-Screen IDE)</li>
-                  <li><strong>Round 2:</strong> Resume & System Design Deep Dive</li>
-                  <li><strong>Round 3:</strong> Behavioral & Scenario Resolution</li>
-                  <li><strong>Telemetry:</strong> Post-mortem analysis and Hire/No-Hire verdict</li>
+                  <li><strong>Round 1</strong> · Solve a coding problem in the editor</li>
+                  <li><strong>Round 2</strong> · Discuss your résumé and system design</li>
+                  <li><strong>Round 3</strong> · Work through a behavioral question</li>
+                  <li><strong>Feedback</strong> · Strengths, areas to improve and an interview verdict</li>
                 </ul>
               </div>
 
               {entitlement?.luckyDeal?.label && (
-                <div style={{ marginBottom: 18, padding: '12px 18px', borderRadius: 12, background: 'rgba(74,222,128,0.09)', border: '1px solid rgba(74,222,128,0.4)', color: '#4ade80', fontWeight: 700, fontSize: 13.5, textAlign: 'center' }}>
+                <div style={{ marginBottom: 18, padding: '12px 18px', borderRadius: 12, background: 'rgba(74,222,128,0.09)', border: '1px solid rgba(74,222,128,0.4)', color: 'var(--tone-positive, #4ade80)', fontWeight: 700, fontSize: 13.5, textAlign: 'center' }}>
                   {entitlement.luckyDeal.label}
                 </div>
               )}
 
               <button onClick={() => setStep(1)} style={STYLES.primaryBtn}>
-                Initialize Sandbox <span style={{ background: 'rgba(0,0,0,0.15)', padding: '4px 12px', borderRadius: 999, fontSize: 13, marginLeft: 5 }}>{priceLabel}</span>
+                Start interview <span style={{ background: 'rgba(0,0,0,0.15)', padding: '4px 12px', borderRadius: 999, fontSize: 13, marginLeft: 5 }}>{priceLabel}</span>
               </button>
 
               {usingFreeTrial && (
-                <p style={{ textAlign: 'center', marginTop: 14, marginBottom: 0, fontSize: 13, color: '#4ade80' }}>
+                <p style={{ textAlign: 'center', marginTop: 14, marginBottom: 0, fontSize: 13, color: 'var(--tone-positive, #4ade80)' }}>
                   🎁 Your first {entitlement.totalFreeTrials} full interviews are free — no coins needed.
                 </p>
               )}
 
               {!!entitlement && !entitlement.isAdmin && !usingFreeTrial && (
                 <p style={{ textAlign: 'center', marginTop: 14, marginBottom: 0, fontSize: 13, color: 'var(--text-muted)' }}>
-                  Balance: <strong style={{ color: '#fbbf24' }}>{entitlement.coins} 🪙</strong>
-                  {' '}· <a onClick={() => router.push('/coins')} style={{ color: '#22d3ee', cursor: 'pointer', textDecoration: 'underline dotted' }}>
+                  Balance: <strong style={{ color: 'var(--tone-gold, #fbbf24)' }}>{entitlement.coins} 🪙</strong>
+                  {' '}· <a onClick={() => router.push('/coins')} style={{ color: 'var(--tone-link, #22d3ee)', cursor: 'pointer', textDecoration: 'underline dotted' }}>
                     Buy coins — 50 for ₹10 →
                   </a>
                 </p>
@@ -300,7 +300,7 @@ export default function AiRecruiterGateway() {
                 onClick={() => router.push('/recruiter/book')}
                 style={{ width: '100%', marginTop: 18, padding: '15px', borderRadius: 999, border: '1px solid var(--border-color)', background: 'transparent', color: 'var(--text-main)', fontWeight: 700, fontSize: 14, cursor: 'pointer' }}
               >
-                🧑‍💼 Want the real thing? Book a session with a human recruiter →
+                Book a live session with a recruiter →
               </button>
             </motion.div>
           )}
@@ -355,7 +355,7 @@ export default function AiRecruiterGateway() {
                       <span style={{ fontSize: 20 }}>📄</span>
                       <div style={{ minWidth: 0 }}>
                         <div style={{ fontWeight: 700, fontSize: 14, color: 'var(--text-main)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{resumeName}</div>
-                        <div style={{ fontSize: 12, color: '#4ade80' }}>
+                        <div style={{ fontSize: 12, color: 'var(--tone-positive, #4ade80)' }}>
                           {Array.isArray(resumeParsed?.skills) && resumeParsed.skills.length > 0
                             ? `Parsed · ${resumeParsed.skills.length} skills · ${resumeParsed.projects?.length || 0} projects extracted`
                             : 'Text captured for the Round 2 deep dive'}
@@ -432,7 +432,7 @@ export default function AiRecruiterGateway() {
                         {otpBusy ? 'Verifying…' : '✓ Verify'}
                       </button>
                       {otpChannel === 'EMAIL' && (
-                        <span style={{ flexBasis: '100%', fontSize: 12, color: '#22d3ee' }}>
+                        <span style={{ flexBasis: '100%', fontSize: 12, color: 'var(--tone-link, #22d3ee)' }}>
                           📧 SMS gateway not configured — the OTP landed in your email inbox.
                         </span>
                       )}

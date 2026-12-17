@@ -76,7 +76,7 @@ export function getAutoFinalizeQueue() {
   if (!autoFinalizeQueue) {
     autoFinalizeQueue = new Queue('auto-finalize', {
       connection: getSharedRedisConnection(),
-      defaultJobOptions: { removeOnComplete: true }
+      defaultJobOptions: { attempts:3, backoff:{type:"exponential",delay:3000}, removeOnComplete:true, removeOnFail:100 }
     });
   }
   return autoFinalizeQueue;
@@ -123,12 +123,12 @@ export async function startCronJobs() {
 }
 
 export async function enqueueJudgeSubmission(submissionId: string) {
-  const job = await getJudgeQueue().add('judge-submission', { submissionId }, { jobId: `judge:${submissionId}` });
+  const job = await getJudgeQueue().add('judge-submission', { submissionId }, { jobId: `judge-${submissionId}` });
   return { id: String(job.id), name: job.name, queue: QUEUE_NAMES.judge };
 }
 
 export async function getJudgeSubmissionJobState(submissionId: string) {
-  const job = await getJudgeQueue().getJob(`judge:${submissionId}`);
+  const job = await getJudgeQueue().getJob(`judge-${submissionId}`) || await getJudgeQueue().getJob(`judge:${submissionId}`);
   return job ? job.getState() : null;
 }
 

@@ -113,10 +113,10 @@ export default function Minesweeper() {
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 14, padding: '10px 0' }}>
       <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'center' }}>
         <span style={{ fontFamily: 'monospace', fontSize: 20, color: 'var(--accent-primary)', fontWeight: 800 }}>⏱ {String(Math.floor(seconds / 60)).padStart(2, '0')}:{String(seconds % 60).padStart(2, '0')}</span>
-        <span style={{ fontFamily: 'monospace', fontSize: 20, color: '#f87171', fontWeight: 800 }}>🚩 {flagsLeft}</span>
+        <span style={{ fontFamily: 'monospace', fontSize: 20, color: 'var(--tone-danger, #f87171)', fontWeight: 800 }}>🚩 {flagsLeft}</span>
         <button
           onClick={() => setFlagMode(f => !f)}
-          style={{ background: flagMode ? 'rgba(248,113,113,0.15)' : 'var(--bg-card)', border: `1px solid ${flagMode ? '#f87171' : 'var(--border-color)'}`, color: flagMode ? '#f87171' : 'var(--text-muted)', padding: '8px 16px', borderRadius: 999, fontWeight: 'bold', cursor: 'pointer' }}
+          style={{ background: flagMode ? 'rgba(248,113,113,0.15)' : 'var(--bg-card)', border: `1px solid ${flagMode ? '#f87171' : 'var(--border-color)'}`, color: flagMode ? 'var(--tone-danger, #f87171)' : 'var(--text-muted)', padding: '8px 16px', borderRadius: 999, fontWeight: 'bold', cursor: 'pointer' }}
         >
           🚩 Flag mode {flagMode ? 'ON' : 'off'}
         </button>
@@ -125,7 +125,7 @@ export default function Minesweeper() {
 
       {(dead || won) && (
         <motion.div initial={{ scale: 0.8, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}
-          style={{ fontWeight: 900, fontSize: 18, color: won ? '#4ade80' : '#f87171' }}>
+          style={{ fontWeight: 900, fontSize: 18, color: won ? 'var(--tone-positive, #4ade80)' : 'var(--tone-danger, #f87171)' }}>
           {won ? `🎉 Field cleared in ${seconds}s!` : '💥 Boom! Hit a mine.'}
         </motion.div>
       )}
@@ -146,7 +146,7 @@ export default function Minesweeper() {
               background: cell.revealed
                 ? (cell.mine ? '#7f1d1d' : 'var(--bg-panel-solid)')
                 : 'linear-gradient(135deg, #334155, #1e293b)',
-              color: cell.revealed ? NUM_COLORS[cell.adjacent] : '#f87171',
+              color: cell.revealed ? NUM_COLORS[cell.adjacent] : 'var(--tone-danger, #f87171)',
               boxShadow: cell.revealed ? 'none' : 'inset 0 1px 0 rgba(255,255,255,0.08)'
             }}
           >

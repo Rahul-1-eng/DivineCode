@@ -32,3 +32,5 @@ coverage/
 
 # TypeScript
 *.tsbuildinfo
+# Generated during web development and production builds
+apps/web/public/vendor/monaco/

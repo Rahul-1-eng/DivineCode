@@ -127,19 +127,39 @@ export default function SignInPage() {
   }
 
   return (
-    <main style={{ minHeight: '100vh', padding: 28, fontFamily: 'Inter, Arial, sans-serif', color: 'var(--text-main)', background: 'var(--bg-main-gradient)', backgroundColor: 'var(--bg-main)' }}>
+    <main className="auth-page" style={{ minHeight: '100vh', boxSizing:'border-box', padding: 'clamp(16px,4vw,28px)', fontFamily: 'Inter, Arial, sans-serif', color: 'var(--text-main)', background: 'var(--bg-main-gradient)', backgroundColor: 'var(--bg-main)' }}>
       
+      <style jsx>{`
+        section { grid-template-columns: minmax(0,1fr); }
+        .auth-grid {
+          width: 100%;
+          max-width: 1040px;
+          display: grid;
+          grid-template-columns: repeat(2,minmax(0,1fr));
+          gap: 40px;
+          align-items: center;
+          overflow-wrap: anywhere;
+        }
+        .auth-form { min-width: 0; padding: clamp(16px,4vw,30px); }
+        .auth-page input:focus-visible { outline: 2px solid var(--accent-primary) !important; outline-offset: 2px; }
+        @media(max-width: 760px) {
+          .auth-grid { max-width: 460px; grid-template-columns: minmax(0,1fr); gap: 18px; padding: 65px 0 64px; }
+          .auth-intro p, .auth-intro div { display: none; }
+          .auth-intro h1 { font-size: clamp(29px, 7.5vw, 36px) !important; line-height: 1.1 !important; letter-spacing: -.045em !important; margin: 0 !important; }
+          input { font-size: 16px; }
+        }
+      `}</style>
       <a href="/" style={{ display: 'flex', alignItems: 'center', gap: 10, color: 'var(--text-main)', textDecoration: 'none', fontWeight: 900, fontSize: 20 }}>
         <img src="/logo.png" alt="DivineCode Logo" style={{ width: 32, height: 32, objectFit: 'contain' }} />
         DivineCode
       </a>
 
       <section style={{ minHeight: 'calc(100vh - 80px)', display: 'grid', placeItems: 'center' }}>
-        <div style={{ width: '100%', maxWidth: 1040, display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(300px,1fr))', gap: 40, alignItems: 'center' }}>
-          <div>
+        <div className="auth-grid">
+          <div className="auth-intro">
             <p style={{ color: 'var(--accent-primary)', fontWeight: 900, letterSpacing: '.14em', textTransform: 'uppercase', margin: 0 }}>Secure arena access</p>
             <h1 style={{ fontSize: 'clamp(44px,7vw,82px)', lineHeight: .95, margin: '12px 0', letterSpacing: '-.07em', color: 'var(--text-main)' }}>Enter the coding arena.</h1>
-            <p style={{ color: 'var(--text-muted)', fontSize: 18, lineHeight: 1.75 }}>Use Google login for instant profile synchronization, or deploy a localized secure credential layout.</p>
+            <p style={{ color: 'var(--text-muted)', fontSize: 18, lineHeight: 1.75 }}>Sign in with Google or use your DivineCode username and password.</p>
             
             <div style={{ marginTop: 30, padding: 20, background: 'var(--accent-glow)', borderLeft: '4px solid var(--accent-primary)', borderRadius: '0 12px 12px 0' }}>
               <h3 style={{ color: 'var(--accent-primary)', margin: '0 0 8px 0', fontSize: 16 }}>👋 Here for a portfolio review?</h3>
@@ -149,7 +169,7 @@ export default function SignInPage() {
             </div>
           </div>
 
-          <div style={{ padding: 30, borderRadius: 30, border: '1px solid var(--border-color)', background: 'var(--bg-panel)', boxShadow: '0 28px 90px rgba(0,0,0,.15)' }}>
+          <div className="auth-form" style={{ borderRadius: 30, border: '1px solid var(--border-color)', background: 'var(--bg-panel)', boxShadow: 'var(--light-shadow, 0 28px 90px rgba(0,0,0,.15))' }}>
             
             <div style={{ display: 'flex', gap: 20, marginBottom: 24, borderBottom: '1px solid var(--border-color)' }}>
               <button onClick={() => { setMode('signin'); setError(''); }} style={{ background: 'transparent', border: 'none', paddingBottom: 10, borderBottom: mode === 'signin' ? '2px solid var(--accent-primary)' : '2px solid transparent', color: mode === 'signin' ? 'var(--accent-primary)' : 'var(--text-muted)', fontSize: 18, fontWeight: 'bold', cursor: 'pointer', transition: '0.2s' }}>Sign In</button>
@@ -173,19 +193,19 @@ export default function SignInPage() {
             <form onSubmit={handleAuthSubmit}>
               {mode === 'signup' && (
                 <>
-                  <label style={labelStyle}>Full Name</label>
-                  <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Rahul Kumar" style={inputStyle} />
+                  <label htmlFor="auth-name" style={labelStyle}>Full Name</label>
+                  <input id="auth-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Rahul Kumar" style={inputStyle} />
                   
-                  <label style={labelStyle}>Email Address *</label>
-                  <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="coder@example.com" style={inputStyle} required />
+                  <label htmlFor="auth-email" style={labelStyle}>Email Address *</label>
+                  <input id="auth-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="coder@example.com" style={inputStyle} required />
                 </>
               )}
 
-              <label style={labelStyle}>DivineCode Username (Handle) *</label>
-              <input value={handle} onChange={(e) => setHandle(e.target.value)} placeholder="Coder_123" style={inputStyle} required />
+              <label htmlFor="auth-handle" style={labelStyle}>DivineCode Username (Handle) *</label>
+              <input id="auth-handle" value={handle} onChange={(e) => setHandle(e.target.value)} placeholder="Coder_123" style={inputStyle} required />
               
-              <label style={labelStyle}>Password *</label>
-              <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" style={inputStyle} required />
+              <label htmlFor="auth-password" style={labelStyle}>Password *</label>
+              <input id="auth-password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" style={inputStyle} required />
               
               {mode === 'signin' && (
                 <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '-10px', marginBottom: '16px' }}>
@@ -198,7 +218,7 @@ export default function SignInPage() {
                 </div>
               )}
 
-              {displayedError && <p role="alert" style={{ color: '#ef4444', fontSize: 14, marginTop: -8, marginBottom: 12 }}>{displayedError}</p>}
+              {displayedError && <p role="alert" style={{ color: 'var(--tone-danger, #ef4444)', fontSize: 14, marginTop: -8, marginBottom: 12 }}>{displayedError}</p>}
               
               <button type="submit" disabled={loading} style={{ width: '100%', padding: 14, borderRadius: 16, border: '1px solid var(--border-color)', background: 'var(--bg-panel-solid)', color: 'var(--text-main)', fontWeight: 800, cursor: 'pointer', opacity: loading ? 0.6 : 1, transition: '0.2s' }}>
                 {loading ? 'Processing...' : mode === 'signin' ? 'Sign In' : 'Create Account'}

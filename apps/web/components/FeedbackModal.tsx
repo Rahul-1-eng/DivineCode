@@ -82,7 +82,7 @@ export default function FeedbackModal({ kind, refId, open, onClose }: FeedbackMo
             style={{
               width: '100%', maxWidth: 440, background: 'var(--bg-panel-solid, #0f172a)',
               border: '1px solid var(--border-color, #334155)', borderRadius: 20, padding: 28,
-              boxShadow: '0 30px 80px rgba(0,0,0,0.5)'
+              boxShadow: 'var(--light-shadow, 0 30px 80px rgba(0,0,0,0.5))'
             }}
           >
             {done ? (

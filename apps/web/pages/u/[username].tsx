@@ -89,7 +89,7 @@ export default function PublicProfile() {
 
   if (error || !profile) {
     return (
-      <div style={{ minHeight: '100vh', background: 'var(--bg-main)', display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', color: '#f87171', padding: 20, textAlign: 'center' }}>
+      <div style={{ minHeight: '100vh', background: 'var(--bg-main)', display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', color: 'var(--tone-danger, #f87171)', padding: 20, textAlign: 'center' }}>
         <h1 style={{ fontSize: 'clamp(48px, 10vw, 72px)', margin: 0 }}>404</h1>
         <p style={{ color: 'var(--text-muted)' }}>User "{username}" does not exist in the system database.</p>
         <button onClick={() => router.push('/')} style={{ marginTop: 20, background: 'var(--button-ghost-bg)', border: '1px solid var(--button-ghost-border)', color: 'var(--text-main)', padding: '12px 24px', borderRadius: 999, fontWeight: 'bold', cursor: 'pointer' }}>
@@ -147,7 +147,7 @@ export default function PublicProfile() {
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between' }}>
                 <span style={{ color: 'var(--text-muted)' }}>Accuracy</span>
-                <strong style={{ color: '#4ade80' }}>{profile.stats?.accuracy || 0}%</strong>
+                <strong style={{ color: 'var(--tone-positive, #4ade80)' }}>{profile.stats?.accuracy || 0}%</strong>
               </div>
             </div>
 
@@ -189,11 +189,11 @@ export default function PublicProfile() {
                           <td style={{ padding: '16px 8px', color: 'var(--text-main)', fontWeight: 600 }}>{match.contestName}</td>
                           <td style={{ padding: '16px 8px', color: 'var(--text-main)' }}>#{match.rank}</td>
                           <td style={{ padding: '16px 8px', color: 'var(--text-main)' }}>{match.solved}</td>
-                          <td style={{ padding: '16px 8px', fontWeight: 'bold', color: match.ratingDelta > 0 ? '#4ade80' : match.ratingDelta < 0 ? '#f87171' : 'var(--text-muted)' }}>
-                            {match.ratingDelta > 0 ? '+' : ''}{match.ratingDelta}
+                          <td style={{ padding: '16px 8px', fontWeight: 'bold', color: match.ratingDelta > 0 ? 'var(--tone-positive, #4ade80)' : match.ratingDelta < 0 ? 'var(--tone-danger, #f87171)' : 'var(--text-muted)' }}>
+                            {!match.isRated ? 'Unrated' : match.ratingDelta == null ? '—' : (match.ratingDelta>0 ? '+' : '')+match.ratingDelta}
                           </td>
-                          <td style={{ padding: '16px 8px', fontWeight: 'bold', color: '#fbbf24' }}>
-                            +{match.coinsEarned || 0}
+                          <td style={{ padding: '16px 8px', fontWeight: 'bold', color: 'var(--tone-gold, #fbbf24)' }}>
+                            {match.coinsEarned == null ? '—' : (match.coinsEarned>0 ? '+' : '')+match.coinsEarned}
                           </td>
                         </tr>
                       ))}

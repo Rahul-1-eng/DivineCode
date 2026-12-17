@@ -94,7 +94,7 @@ export default function FloatingWindow({
     display: 'flex',
     flexDirection: 'column',
     overflow: 'hidden',
-    boxShadow: '0 20px 50px rgba(0,0,0,0.5)'
+    boxShadow: 'var(--light-shadow, 0 20px 50px rgba(0,0,0,0.5))'
   };
 
   return (

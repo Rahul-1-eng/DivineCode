@@ -241,7 +241,7 @@ export default function JudgePage() {
                     <div key={tc.id} style={tcCard}>
                       <div style={tcHeader}>
                         <strong style={{ color: 'var(--text-main)' }}>Test Case {idx + 1}</strong>
-                        <span style={{ color: tc.status === 'passed' ? '#4ade80' : tc.status === 'failed' || tc.status === 'error' ? '#f87171' : '#eab308', fontWeight: 'bold' }}>{tc.status.toUpperCase()}</span>
+                        <span style={{ color: tc.status === 'passed' ? 'var(--tone-positive, #4ade80)' : tc.status === 'failed' || tc.status === 'error' ? 'var(--tone-danger, #f87171)' : 'var(--tone-gold, #eab308)', fontWeight: 'bold' }}>{tc.status.toUpperCase()}</span>
                       </div>
                       <div style={{ display: 'flex', gap: 10, padding: 10, flexWrap: 'wrap' }}>
                         <div style={{ flex: '1 1 200px' }}><div style={tcLabel}>Input</div><textarea value={tc.input} onChange={e => { const n = [...testcases]; n[idx].input = e.target.value; setTestcases(n); }} style={tcBox} /></div>
@@ -287,7 +287,7 @@ export default function JudgePage() {
 const page: CSSProperties = { display: 'flex', flexDirection: 'column', backgroundColor: 'var(--bg-main)', color: 'var(--text-main)', fontFamily: 'Inter, sans-serif' };
 const headerBar: CSSProperties = { display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 24px', backgroundColor: 'var(--bg-panel-solid)', borderBottom: '1px solid var(--border-color)', zIndex: 10, flexWrap: 'wrap', gap: 10 };
 const brand: CSSProperties = { color: 'var(--accent-primary)', textDecoration: 'none', fontWeight: 'bold' };
-const runBtn: CSSProperties = { background: 'var(--accent-primary)', border: 'none', color: '#000', padding: '10px 20px', borderRadius: 8, fontWeight: 'bold', cursor: 'pointer' };
+const runBtn: CSSProperties = { background: 'var(--accent-primary)', border: 'none', color: 'var(--on-accent, #000)', padding: '10px 20px', borderRadius: 8, fontWeight: 'bold', cursor: 'pointer' };
 const selectBox: CSSProperties = { background: 'var(--bg-panel)', color: 'var(--text-main)', border: '1px solid var(--border-color)', padding: '10px', borderRadius: 8, outline: 'none', fontWeight: 'bold' };
 const paneHeader: CSSProperties = { padding: '12px 20px', background: 'var(--bg-panel-solid)', fontWeight: 'bold', fontSize: 14, color: 'var(--text-muted)', borderBottom: '1px solid var(--border-color)' };
 const codeEditor: CSSProperties = { width: '100%', height: '70vh', flex: 1, background: 'var(--bg-main)', color: 'var(--text-main)', border: 'none', outline: 'none', fontFamily: 'monospace', fontSize: 15, resize: 'none', padding: 15, boxSizing: 'border-box' };

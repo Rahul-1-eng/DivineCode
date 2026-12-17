@@ -14,17 +14,19 @@ export function atmosphereAt(date: Date): { key: string; name: string } {
   return {key:'night',name:'Night'};
 }
 
+const MOTION = 'divinecode-scenery-motion';
 const STORAGE = 'divinecode-adaptive-background';
 export default function AppearanceSettings({ inline=false }: { inline?:boolean }) {
   const { theme, setTheme } = useTheme();
   const router = useRouter();
   const [mounted, setMounted] = useState(false);
+  const [moving,setMoving] = useState(true);
   const [adaptive, setAdaptive] = useState(true);
   const [name, setName] = useState('Adaptive');
   useEffect(() => {
     setMounted(true);
-    try { setAdaptive(localStorage.getItem(STORAGE)!=='off'); } catch {}
-    const sync = (e:StorageEvent) => { if(e.key===STORAGE) setAdaptive(e.newValue!=='off'); };
+    try { setMoving(localStorage.getItem(MOTION)!=='off'); setAdaptive(localStorage.getItem(STORAGE)!=='off'); } catch {}
+    const sync = (e:StorageEvent) => { if(e.key===MOTION) setMoving(e.newValue!=='off'); if(e.key===STORAGE) setAdaptive(e.newValue!=='off'); };
     window.addEventListener('storage',sync);
     return () => window.removeEventListener('storage',sync);
   },[]);
@@ -40,15 +42,33 @@ export default function AppearanceSettings({ inline=false }: { inline?:boolean }
     document.addEventListener('visibilitychange',update);
     return () => { clearInterval(timer);document.removeEventListener('visibilitychange',update); };
   },[mounted,adaptive]);
+  useEffect(() => {
+    if (!mounted) return;
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const update = () => {
+      document.documentElement.dataset.scenery = moving && !media.matches && !document.hidden ? 'on' : 'off';
+    };
+    update();
+    media.addEventListener('change',update);
+    document.addEventListener('visibilitychange',update);
+    return () => { media.removeEventListener('change',update);document.removeEventListener('visibilitychange',update); };
+  },[moving,mounted]);
   if (!mounted || router.pathname.startsWith('/recruiter/session') || router.pathname.startsWith('/recruiter/call')) return null;
 
-  return <details style={inline?{position:'relative',zIndex:50}:{position:'fixed',bottom:16,left:16,zIndex:1100}}>
-    <summary aria-label="Appearance settings" style={{cursor:'pointer',listStyle:'none',border:'1px solid var(--border-color)',background:'var(--bg-panel-solid)',color:'var(--text-main)',borderRadius:10,padding:'9px 13px',fontSize:13,fontWeight:600,boxShadow:'0 3px 12px rgba(0,0,0,.10)'}}>Appearance</summary>
-    <div style={{position:'absolute',...(inline?{top:'calc(100% + 8px)',right:0}:{bottom:'calc(100% + 8px)',left:0}),width:228,maxWidth:'calc(100vw - 32px)',boxSizing:'border-box',background:'var(--bg-panel-solid)',color:'var(--text-main)',border:'1px solid var(--border-color)',boxShadow:'0 8px 30px rgba(0,0,0,.2)',padding:15,borderRadius:12}}>
+  return <details className={inline?'':'appearance-floating'} style={inline?{position:'relative',zIndex:50}:{position:'fixed',bottom:16,left:16,zIndex:1100}}>
+    <summary aria-label="Appearance settings" style={{cursor:'pointer',listStyle:'none',border:'1px solid var(--border-color)',background:'var(--bg-panel-solid)',color:'var(--text-main)',borderRadius:10,padding:'9px 13px',fontSize:13,fontWeight:600,boxShadow:'var(--light-shadow, 0 3px 12px rgba(0,0,0,.10))'}}>
+      <svg aria-hidden="true" className="appearance-symbol" viewBox="0 0 24 24" width="20" height="20">
+        <circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" strokeWidth="1.8"/>
+        <path fill="currentColor" d="M12 3.5a8.5 8.5 0 0 1 0 17Z"/>
+      </svg>
+      <span className="appearance-label">Appearance</span>
+    </summary>
+    <div style={{position:'absolute',...(inline?{top:'calc(100% + 8px)',right:0}:{bottom:'calc(100% + 8px)',left:0}),width:228,maxWidth:'calc(100vw - 32px)',boxSizing:'border-box',background:'var(--bg-panel-solid)',color:'var(--text-main)',border:'1px solid var(--border-color)',boxShadow:'var(--light-shadow, 0 8px 30px rgba(0,0,0,.2))',padding:15,borderRadius:12}}>
       <label htmlFor="dc-color-theme" style={{fontSize:12,color:'var(--text-muted)',fontWeight:600}}>Color mode</label>
       <select id="dc-color-theme" value={theme || 'system'} onChange={e=>setTheme(e.target.value)} style={{display:'block',width:'100%',margin:'6px 0 14px',padding:8,color:'var(--text-main)',background:'var(--bg-card)',border:'1px solid var(--border-color)',borderRadius:6}}><option value="light">Light</option><option value="dark">Dark</option><option value="system">Follow system</option></select>
       <label style={{display:'flex',gap:8,alignItems:'center',fontSize:13}}><input type="checkbox" checked={adaptive} onChange={e=>{const next=e.target.checked;setAdaptive(next);try{localStorage.setItem(STORAGE,next?'on':'off');}catch{}}}/> Adaptive background</label>
-      <p style={{fontSize:12,color:'var(--text-muted)',margin:'8px 0 0'}}>{name}. Follows your local clock and selected calendar days.</p>
+      <label style={{display:'flex',gap:8,alignItems:'center',fontSize:13,marginTop:9}}><input type="checkbox" checked={moving} onChange={e=>{const next=e.target.checked;setMoving(next);try{localStorage.setItem(MOTION,next?'on':'off');}catch{}}}/> Animate scenery</label>
+      <p style={{fontSize:12,color:'var(--text-muted)',margin:'8px 0 0'}}>{name}. Uses local time and calendar dates. Reduced motion follows your device.</p>
     </div>
   </details>;
 }

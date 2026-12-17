@@ -122,6 +122,7 @@ export async function syncCodeforcesContest(contestId: string) {
 
         for (const sub of submissions) {
           const subTime = new Date(sub.creationTimeSeconds * 1000);
+          if (!Number.isFinite(subTime.getTime()) || subTime < contest.startTime || subTime > contest.endTime) continue;
 
           const cfContestId = sub.problem?.contestId;
           const cfIndex = sub.problem?.index;

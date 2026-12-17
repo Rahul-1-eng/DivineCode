@@ -57,12 +57,13 @@ export async function resolvedViewerFromRequest(req: any, createIfMissing = fals
   return { ...viewer, userId: resolvedUserId };
 }
 export function contestEndTime(contest: any) {
+  if (contest?.endTime) return new Date(contest.endTime);
   if (!contest || !contest.startTime) return new Date();
   return new Date(new Date(contest.startTime).getTime() + (contest.durationMinutes || 0) * 60000);
 }
 
 export function contestHasEnded(contest: any, now = new Date()) {
-  return now.getTime() >= contestEndTime(contest).getTime();
+  return contest?.status === 'ENDED' || now.getTime() >= contestEndTime(contest).getTime();
 }
 
 export function contestHasStarted(contest: any, now = new Date()) {
@@ -225,6 +226,7 @@ export function sanitizeContestForViewer(contest: any, viewer: ViewerContext, no
     description: contest.description || '',
     type: contest.type || 'GROUP',
     status: contest.status || 'DRAFT',
+    resultsReady: contest.status === 'ENDED' && !!contest.rewardsProcessedAt,
     startTime: contest.startTime,
     endTime: contestEndTime(contest),
     freezeTime: contest.freezeTime,
@@ -254,6 +256,13 @@ export function sanitizeContestForViewer(contest: any, viewer: ViewerContext, no
           teamId: participant.teamId || null,
           role: participant.role || 'PARTICIPANT',
           isOfficial: Boolean(participant.isOfficial),
+          ...(contest.status === 'ENDED' && contest.rewardsProcessedAt ? {
+            ratingBefore: participant.ratingBefore ?? null,
+            ratingAfter: participant.ratingAfter ?? null,
+            coinsEarned: participant.ratingAfter == null ? null : participant.score,
+            contestGlickoRatingBefore: participant.contestGlickoRatingBefore ?? null,
+            contestGlickoRatingAfter: participant.contestGlickoRatingAfter ?? null
+          } : {}),
           teamInviteCode: participant.teamId && ['OWNER', 'MANAGER'].includes(String(participant.role || '')) ? participant.team?.inviteCode || null : null,
           email: canManage ? participant.user?.email || '' : '',
           codeforcesHandle: participant.externalHandle?.handle || '',

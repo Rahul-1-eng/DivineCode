@@ -7,7 +7,7 @@ describe('claimContestRewards', () => {
 
     await expect(claimContestRewards(tx, 'contest-1')).resolves.toBe(true);
     expect(updateMany).toHaveBeenCalledWith({
-      where: { id: 'contest-1', rewardsProcessedAt: null },
+      where: { id: 'contest-1', status: 'ENDED', rewardsProcessedAt: null },
       data: { rewardsProcessedAt: expect.any(Date) }
     });
   });

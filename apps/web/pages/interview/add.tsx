@@ -95,7 +95,7 @@ export default function AddQuestionPage() {
         <a href="/duel" style={topLink}>← Back to Arena</a>
         
         <h1 style={{ fontSize: 32, margin: '20px 0 10px 0' }}>Add Interview Question</h1>
-        <p style={{ color: '#a8b3c7', marginBottom: 30 }}>Construct a new MCQ for the Duel and Mashup databases.</p>
+        <p style={{ color: 'var(--tone-label, #a8b3c7)', marginBottom: 30 }}>Construct a new MCQ for the Duel and Mashup databases.</p>
 
         <form onSubmit={handleSubmit} style={formCard}>
           <div style={formGroup}>
@@ -127,7 +127,7 @@ export default function AddQuestionPage() {
             <label style={label}>Multiple Choice Options</label>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               {options.map((opt, idx) => (
-                <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: 12, background: 'rgba(2,6,23,.5)', padding: 12, borderRadius: 12, border: '1px solid rgba(148,163,184,.15)' }}>
+                <div key={idx} style={{ display: 'flex', alignItems: 'center', gap: 12, background: 'var(--light-panel, rgba(2,6,23,.5))', padding: 12, borderRadius: 12, border: '1px solid rgba(148,163,184,.15)' }}>
                   <input 
                     type="radio" 
                     name="correctAnswer" 
@@ -142,7 +142,7 @@ export default function AddQuestionPage() {
                     style={{ ...inputStyle, margin: 0, flex: 1 }} 
                     required 
                   />
-                  {correctIndex === idx && <span style={{ color: '#22c55e', fontWeight: 'bold', fontSize: 14 }}>CORRECT</span>}
+                  {correctIndex === idx && <span style={{ color: 'var(--tone-positive, #22c55e)', fontWeight: 'bold', fontSize: 14 }}>CORRECT</span>}
                 </div>
               ))}
             </div>
@@ -170,10 +170,10 @@ export default function AddQuestionPage() {
 }
 
 // STYLES
-const page: CSSProperties = { minHeight: '100vh', padding: '4vw', fontFamily: 'Inter, Arial, sans-serif', color: '#eef2ff', background: 'radial-gradient(circle at top left, rgba(99,102,241,.2), transparent 36rem), #070a16', boxSizing: 'border-box' };
-const topLink: CSSProperties = { color: '#67e8f9', textDecoration: 'none', fontWeight: 900 };
-const formCard: CSSProperties = { padding: 'clamp(20px, 4vw, 40px)', borderRadius: 24, background: 'rgba(15,23,42,.85)', border: '1px solid rgba(148,163,184,.22)', boxSizing: 'border-box' };
+const page: CSSProperties = { minHeight: '100vh', padding: '4vw', fontFamily: 'Inter, Arial, sans-serif', color: 'var(--tone-ink, #eef2ff)', background: 'radial-gradient(circle at top left, rgba(99,102,241,.2), transparent 36rem), #070a16', boxSizing: 'border-box' };
+const topLink: CSSProperties = { color: 'var(--tone-link, #67e8f9)', textDecoration: 'none', fontWeight: 900 };
+const formCard: CSSProperties = { padding: 'clamp(20px, 4vw, 40px)', borderRadius: 24, background: 'var(--light-panel, rgba(15,23,42,.85))', border: '1px solid rgba(148,163,184,.22)', boxSizing: 'border-box' };
 const formGroup: CSSProperties = { marginBottom: 24 };
-const label: CSSProperties = { display: 'block', fontWeight: 'bold', color: '#94a3b8', marginBottom: 8, fontSize: 14, textTransform: 'uppercase', letterSpacing: 1 };
-const inputStyle: CSSProperties = { width: '100%', padding: 16, borderRadius: 14, border: '1px solid rgba(148,163,184,.25)', background: 'rgba(2,6,23,.55)', color: '#fff', fontSize: 16, outline: 'none', boxSizing: 'border-box' };
+const label: CSSProperties = { display: 'block', fontWeight: 'bold', color: 'var(--tone-label, #94a3b8)', marginBottom: 8, fontSize: 14, textTransform: 'uppercase', letterSpacing: 1 };
+const inputStyle: CSSProperties = { width: '100%', padding: 16, borderRadius: 14, border: '1px solid rgba(148,163,184,.25)', background: 'var(--light-panel, rgba(2,6,23,.55))', color: 'var(--tone-ink, #fff)', fontSize: 16, outline: 'none', boxSizing: 'border-box' };
 const primaryBtn: CSSProperties = { padding: '16px 32px', borderRadius: 999, border: 0, background: 'linear-gradient(135deg,#a5b4fc,#22d3ee)', color: '#020617', fontWeight: 900, cursor: 'pointer', fontSize: 16 };

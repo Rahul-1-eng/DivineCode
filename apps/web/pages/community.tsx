@@ -230,7 +230,7 @@ export default function CommunityHubPage() {
         <section style={{ marginBottom: 40 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
             <h2 style={{ margin: 0, fontSize: 20, color: 'var(--text-main)' }}>
-              <span style={{ color: '#ef4444' }}>●</span> DivineLive
+              <span style={{ color: 'var(--tone-danger, #ef4444)' }}>●</span> DivineLive
             </h2>
             <span style={{ fontSize: 12.5, color: 'var(--text-muted)' }}>
               Camera-on rooms — jump in, talk through contest questions, screen-share your approach.
@@ -250,7 +250,7 @@ export default function CommunityHubPage() {
                 <a key={room.id} href={`/live/${room.id}`} style={{ textDecoration: 'none' }}>
                   <div style={{ ...card, padding: 18, gap: 10, border: '1px solid rgba(239,68,68,0.45)', cursor: 'pointer' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11, fontWeight: 900, color: '#ef4444', letterSpacing: 1 }}>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 11, fontWeight: 900, color: 'var(--tone-danger, #ef4444)', letterSpacing: 1 }}>
                         <span style={liveDot} /> LIVE
                       </span>
                       {room.contest && <span style={{ ...tag, fontSize: 11 }}>🏁 {room.contest.title}</span>}
@@ -293,7 +293,7 @@ export default function CommunityHubPage() {
                       </button>
                       <button 
                         onClick={() => handleDeletePost(post.id)}
-                        style={{ background: 'var(--bg-panel-solid)', border: '1px solid rgba(248, 113, 113, 0.5)', color: '#f87171', padding: '6px 10px', borderRadius: '8px', cursor: 'pointer', opacity: 0.9 }}
+                        style={{ background: 'var(--bg-panel-solid)', border: '1px solid rgba(248, 113, 113, 0.5)', color: 'var(--tone-danger, #f87171)', padding: '6px 10px', borderRadius: '8px', cursor: 'pointer', opacity: 0.9 }}
                       >
                         🗑️ Delete
                       </button>
@@ -342,7 +342,7 @@ export default function CommunityHubPage() {
         <div style={modalOverlay}>
           <div style={modalContent}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
-              <h2 style={{ margin: 0, color: 'var(--text-main)' }}><span style={{ color: '#ef4444' }}>●</span> Go Live</h2>
+              <h2 style={{ margin: 0, color: 'var(--text-main)' }}><span style={{ color: 'var(--tone-danger, #ef4444)' }}>●</span> Go Live</h2>
               <button onClick={() => setShowGoLive(false)} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', fontSize: 24, cursor: 'pointer' }}>×</button>
             </div>
 
@@ -428,14 +428,14 @@ const brand: CSSProperties = { color: 'var(--text-main)', textDecoration: 'none'
 const hero: CSSProperties = { padding: 'clamp(30px, 5vw, 60px)', borderRadius: 32, border: '1px solid var(--border-color)', background: 'var(--bg-panel)', marginBottom: 40, boxSizing: 'border-box' };
 const eyebrow: CSSProperties = { color: 'var(--accent-primary)', fontWeight: 900, letterSpacing: '.14em', textTransform: 'uppercase', margin: 0 };
 const grid: CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 24 };
-const card: CSSProperties = { borderRadius: 16, border: '1px solid var(--border-color)', background: 'var(--bg-card)', overflow: 'hidden', display: 'flex', flexDirection: 'column', transition: 'transform 0.2s', boxShadow: '0 10px 30px rgba(0,0,0,0.1)' };
+const card: CSSProperties = { borderRadius: 16, border: '1px solid var(--border-color)', background: 'var(--bg-card)', overflow: 'hidden', display: 'flex', flexDirection: 'column', transition: 'transform 0.2s', boxShadow: 'var(--light-shadow, 0 10px 30px rgba(0,0,0,0.1))' };
 const videoContainer: CSSProperties = { position: 'relative', width: '100%', paddingTop: '56.25%', background: '#000' };
 const tag: CSSProperties = { color: 'var(--accent-primary)', background: 'var(--accent-glow)', padding: '4px 10px', borderRadius: 6, fontWeight: 800, fontSize: 12, border: '1px solid var(--accent-primary)' };
 const button: CSSProperties = { padding: '12px 24px', borderRadius: 999, border: 0, background: 'linear-gradient(135deg,#a5b4fc,#22d3ee)', color: '#000', fontWeight: 900, cursor: 'pointer', fontSize: 15 };
-const goLiveBtn: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 8, padding: '12px 24px', borderRadius: 999, border: '1px solid #ef4444', background: 'rgba(239,68,68,0.12)', color: '#ef4444', fontWeight: 900, cursor: 'pointer', fontSize: 15 };
+const goLiveBtn: CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 8, padding: '12px 24px', borderRadius: 999, border: '1px solid #ef4444', background: 'rgba(239,68,68,0.12)', color: 'var(--tone-danger, #ef4444)', fontWeight: 900, cursor: 'pointer', fontSize: 15 };
 const liveDot: CSSProperties = { width: 8, height: 8, borderRadius: '50%', background: '#ef4444', boxShadow: '0 0 10px #ef4444', display: 'inline-block' };
 const ghostBtn: CSSProperties = { padding: '8px 16px', borderRadius: 999, border: '1px solid var(--border-color)', background: 'var(--bg-panel-solid)', color: 'var(--text-main)', fontWeight: 800, cursor: 'pointer', fontSize: 13, textDecoration: 'none', textAlign: 'center' };
 const label: CSSProperties = { display: 'block', color: 'var(--text-muted)', fontSize: 13, fontWeight: 'bold', marginBottom: 6 };
 const input: CSSProperties = { width: '100%', padding: 14, borderRadius: 12, background: 'var(--bg-panel-solid)', color: 'var(--text-main)', border: '1px solid var(--border-color)', boxSizing: 'border-box', outline: 'none', fontSize: 15, fontFamily: 'inherit' };
 const modalOverlay: CSSProperties = { position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(2,6,23,0.85)', backdropFilter: 'blur(8px)', display: 'flex', justifyContent: 'center', alignItems: 'center', zIndex: 100, padding: 20 };
-const modalContent: CSSProperties = { background: 'var(--bg-panel)', padding: 'clamp(20px, 4vw, 32px)', borderRadius: 24, width: '100%', maxWidth: 550, border: '1px solid var(--border-color)', boxShadow: '0 40px 100px rgba(0,0,0,0.5)', boxSizing: 'border-box', maxHeight: '85vh', overflowY: 'auto' };
+const modalContent: CSSProperties = { background: 'var(--bg-panel)', padding: 'clamp(20px, 4vw, 32px)', borderRadius: 24, width: '100%', maxWidth: 550, border: '1px solid var(--border-color)', boxShadow: 'var(--light-shadow, 0 40px 100px rgba(0,0,0,0.5))', boxSizing: 'border-box', maxHeight: '85vh', overflowY: 'auto' };

@@ -29,12 +29,12 @@ function loadRazorpay(): Promise<void> {
 }
 
 const STATUS_META: Record<string, { label: string; color: string }> = {
-  PENDING_PAYMENT: { label: 'Awaiting Your Payment', color: '#fbbf24' },
-  AWAITING_VERIFICATION: { label: 'Payment Under Verification', color: '#22d3ee' },
-  AWAITING_RECRUITER_CONFIRMATION: { label: 'Waiting for Recruiter to Confirm', color: '#f472b6' },
-  CONFIRMED: { label: 'Confirmed ✓', color: '#4ade80' },
-  COMPLETED: { label: 'Completed', color: '#a5b4fc' },
-  CANCELLED: { label: 'Cancelled', color: '#ef4444' }
+  PENDING_PAYMENT: { label: 'Awaiting Your Payment', color: 'var(--tone-gold, #fbbf24)' },
+  AWAITING_VERIFICATION: { label: 'Payment Under Verification', color: 'var(--tone-link, #22d3ee)' },
+  AWAITING_RECRUITER_CONFIRMATION: { label: 'Waiting for Recruiter to Confirm', color: 'var(--tone-violet, #f472b6)' },
+  CONFIRMED: { label: 'Confirmed ✓', color: 'var(--tone-positive, #4ade80)' },
+  COMPLETED: { label: 'Completed', color: 'var(--tone-violet, #a5b4fc)' },
+  CANCELLED: { label: 'Cancelled', color: 'var(--tone-danger, #ef4444)' }
 };
 
 const STYLES: Record<string, React.CSSProperties> = {
@@ -166,7 +166,7 @@ export default function RecruiterMarketplace() {
         name: order.name,
         description: order.description,
         prefill: order.prefill,
-        theme: { color: '#6366f1' },
+        theme: { color: 'var(--tone-violet, #6366f1)' },
         modal: { ondismiss: () => setPayingBookingId(null) },
         handler: async (resp: any) => {
           try {
@@ -347,7 +347,7 @@ export default function RecruiterMarketplace() {
         </div>
 
         {luckyDeal?.label && (
-          <div style={{ padding: '12px 18px', borderRadius: 12, background: 'rgba(74,222,128,0.09)', border: '1px solid rgba(74,222,128,0.4)', color: '#4ade80', fontWeight: 700, fontSize: 13.5 }}>
+          <div style={{ padding: '12px 18px', borderRadius: 12, background: 'rgba(74,222,128,0.09)', border: '1px solid rgba(74,222,128,0.4)', color: 'var(--tone-positive, #4ade80)', fontWeight: 700, fontSize: 13.5 }}>
             {luckyDeal.label}
           </div>
         )}
@@ -356,7 +356,7 @@ export default function RecruiterMarketplace() {
         <AnimatePresence>
           {payment && (
             <motion.section initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} style={{ ...STYLES.panel, border: '1px solid rgba(251,191,36,0.5)', background: 'rgba(251,191,36,0.06)' }}>
-              <h2 style={{ ...STYLES.sectionTitle, color: '#fbbf24' }}>Complete Your Payment — ₹{payment.amountInr}</h2>
+              <h2 style={{ ...STYLES.sectionTitle, color: 'var(--tone-gold, #fbbf24)' }}>Complete Your Payment — ₹{payment.amountInr}</h2>
 
               {(payment.razorpayAvailable || razorpayAvailable) && (
                 <div style={{ marginBottom: 18, paddingBottom: 18, borderBottom: '1px dashed var(--border-color)' }}>
@@ -401,7 +401,7 @@ export default function RecruiterMarketplace() {
         {/* Admin: applications waiting on a decision */}
         {isAdmin && pendingApps.length > 0 && (
           <section style={{ ...STYLES.panel, border: '1px solid rgba(34,211,238,0.45)' }}>
-            <h2 style={{ ...STYLES.sectionTitle, color: '#22d3ee' }}>Recruiter Applications ({pendingApps.length})</h2>
+            <h2 style={{ ...STYLES.sectionTitle, color: 'var(--tone-link, #22d3ee)' }}>Recruiter Applications ({pendingApps.length})</h2>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               {pendingApps.map(a => (
                 <div key={a.id} style={{ padding: 16, borderRadius: 14, background: 'var(--bg-card)', border: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -417,7 +417,7 @@ export default function RecruiterMarketplace() {
                   {a.expertise?.length > 0 && (
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                       {a.expertise.map((e: string) => (
-                        <span key={e} style={{ fontSize: 11, padding: '3px 10px', borderRadius: 999, background: 'rgba(165,180,252,0.12)', color: '#a5b4fc', border: '1px solid rgba(165,180,252,0.25)' }}>{e}</span>
+                        <span key={e} style={{ fontSize: 11, padding: '3px 10px', borderRadius: 999, background: 'rgba(165,180,252,0.12)', color: 'var(--tone-violet, #a5b4fc)', border: '1px solid rgba(165,180,252,0.25)' }}>{e}</span>
                       ))}
                     </div>
                   )}
@@ -457,7 +457,7 @@ export default function RecruiterMarketplace() {
                   {r.expertise?.length > 0 && (
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                       {r.expertise.map((e: string) => (
-                        <span key={e} style={{ fontSize: 11, padding: '3px 10px', borderRadius: 999, background: 'rgba(165,180,252,0.12)', color: '#a5b4fc', border: '1px solid rgba(165,180,252,0.25)' }}>{e}</span>
+                        <span key={e} style={{ fontSize: 11, padding: '3px 10px', borderRadius: 999, background: 'rgba(165,180,252,0.12)', color: 'var(--tone-violet, #a5b4fc)', border: '1px solid rgba(165,180,252,0.25)' }}>{e}</span>
                       ))}
                     </div>
                   )}
@@ -514,7 +514,7 @@ export default function RecruiterMarketplace() {
             ) : (
               <>
                 {myApplication?.status === 'REJECTED' && (
-                  <p style={{ margin: '0 0 14px 0', fontSize: 13.5, color: '#fbbf24', lineHeight: 1.6 }}>
+                  <p style={{ margin: '0 0 14px 0', fontSize: 13.5, color: 'var(--tone-gold, #fbbf24)', lineHeight: 1.6 }}>
                     Your previous application was not accepted. Update the details below and reapply.
                   </p>
                 )}
@@ -563,7 +563,7 @@ export default function RecruiterMarketplace() {
         {/* Recruiter's own schedule — sessions candidates booked WITH them */}
         {assignedBookings.length > 0 && (
           <section style={{ ...STYLES.panel, border: '1px solid rgba(74,222,128,0.4)' }}>
-            <h2 style={{ ...STYLES.sectionTitle, color: '#4ade80' }}>My Interview Assignments (as Recruiter)</h2>
+            <h2 style={{ ...STYLES.sectionTitle, color: 'var(--tone-positive, #4ade80)' }}>My Interview Assignments (as Recruiter)</h2>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               {assignedBookings.map(b => {
                 const candidatePhone = b.contactPhone || b.user?.phone;
@@ -573,7 +573,7 @@ export default function RecruiterMarketplace() {
                       <strong>{b.user?.name || b.user?.username}</strong>
                       <span style={{ color: 'var(--text-muted)' }}> · {new Date(b.preferredAt).toLocaleString()} · you earn ₹{b.recruiterFeeInr}</span>
                       {candidatePhone && b.status !== 'COMPLETED' && (
-                        <span style={{ display: 'block', fontSize: 12.5, color: '#22d3ee', marginTop: 4 }}>📞 Candidate: {candidatePhone} — call to confirm the meet</span>
+                        <span style={{ display: 'block', fontSize: 12.5, color: 'var(--tone-link, #22d3ee)', marginTop: 4 }}>📞 Candidate: {candidatePhone} — call to confirm the meet</span>
                       )}
                       {b.note && <span style={{ display: 'block', fontSize: 12.5, color: 'var(--text-muted)', marginTop: 4 }}>Focus: {b.note}</span>}
                     </div>
@@ -592,7 +592,7 @@ export default function RecruiterMarketplace() {
                         🎥 Join as Interviewer
                       </button>
                     ) : (
-                      <span style={{ fontSize: 12, fontWeight: 800, color: '#a5b4fc' }}>COMPLETED</span>
+                      <span style={{ fontSize: 12, fontWeight: 800, color: 'var(--tone-violet, #a5b4fc)' }}>COMPLETED</span>
                     )}
                   </div>
                 );

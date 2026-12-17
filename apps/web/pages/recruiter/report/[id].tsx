@@ -13,10 +13,10 @@ import { fetchApi } from '../../../lib/api';
 import FeedbackModal from '../../../components/FeedbackModal';
 
 const REC_META: Record<string, { label: string; color: string; bg: string }> = {
-  STRONG_HIRE: { label: 'Strong Hire', color: '#4ade80', bg: 'rgba(74,222,128,0.12)' },
-  HIRE: { label: 'Hire', color: '#4ade80', bg: 'rgba(74,222,128,0.10)' },
-  LEAN_HIRE: { label: 'Lean Hire', color: '#fbbf24', bg: 'rgba(251,191,36,0.12)' },
-  NO_HIRE: { label: 'No Hire', color: '#ef4444', bg: 'rgba(239,68,68,0.12)' }
+  STRONG_HIRE: { label: 'Strong Hire', color: 'var(--tone-positive, #4ade80)', bg: 'rgba(74,222,128,0.12)' },
+  HIRE: { label: 'Hire', color: 'var(--tone-positive, #4ade80)', bg: 'rgba(74,222,128,0.10)' },
+  LEAN_HIRE: { label: 'Lean Hire', color: 'var(--tone-gold, #fbbf24)', bg: 'rgba(251,191,36,0.12)' },
+  NO_HIRE: { label: 'No Hire', color: 'var(--tone-danger, #ef4444)', bg: 'rgba(239,68,68,0.12)' }
 };
 
 const STYLES: Record<string, React.CSSProperties> = {
@@ -307,7 +307,7 @@ export default function InterviewDebriefReport() {
               <div key={r.order} style={{ background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 14, padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                   <strong style={{ fontSize: 14 }}>R{r.order} · {String(r.type).replace(/_/g, ' ')}</strong>
-                  <span style={{ fontSize: 12, fontWeight: 800, color: r.passed === true ? '#4ade80' : r.passed === false ? '#ef4444' : 'var(--text-muted)' }}>
+                  <span style={{ fontSize: 12, fontWeight: 800, color: r.passed === true ? 'var(--tone-positive, #4ade80)' : r.passed === false ? 'var(--tone-danger, #ef4444)' : 'var(--text-muted)' }}>
                     {r.passed === true ? 'PASSED' : r.passed === false ? 'FAILED' : 'NOT REACHED'}
                   </span>
                 </div>
@@ -335,21 +335,21 @@ export default function InterviewDebriefReport() {
         {/* Strengths & Weaknesses */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(300px, 100%), 1fr))', gap: 24 }}>
           <motion.section initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.14 }} style={STYLES.panel}>
-            <h2 style={{ ...STYLES.sectionTitle, color: '#4ade80' }}>What Worked</h2>
+            <h2 style={{ ...STYLES.sectionTitle, color: 'var(--tone-positive, #4ade80)' }}>What Worked</h2>
             <ul style={{ margin: 0, paddingLeft: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 12 }}>
               {(report.strengths || []).map((s: string, i: number) => (
                 <li key={i} style={{ display: 'flex', gap: 10, lineHeight: 1.6, fontSize: 14.5 }}>
-                  <span style={{ color: '#4ade80', flexShrink: 0 }}>✔</span> {s}
+                  <span style={{ color: 'var(--tone-positive, #4ade80)', flexShrink: 0 }}>✔</span> {s}
                 </li>
               ))}
             </ul>
           </motion.section>
           <motion.section initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.18 }} style={STYLES.panel}>
-            <h2 style={{ ...STYLES.sectionTitle, color: '#ef4444' }}>Where the Loop Broke</h2>
+            <h2 style={{ ...STYLES.sectionTitle, color: 'var(--tone-danger, #ef4444)' }}>Where the Loop Broke</h2>
             <ul style={{ margin: 0, paddingLeft: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 12 }}>
               {(report.weaknesses || []).map((w: string, i: number) => (
                 <li key={i} style={{ display: 'flex', gap: 10, lineHeight: 1.6, fontSize: 14.5 }}>
-                  <span style={{ color: '#ef4444', flexShrink: 0 }}>✘</span> {w}
+                  <span style={{ color: 'var(--tone-danger, #ef4444)', flexShrink: 0 }}>✘</span> {w}
                 </li>
               ))}
             </ul>
@@ -404,7 +404,7 @@ export default function InterviewDebriefReport() {
                     {round.turns.map((t: any, i: number) => (
                       <div key={i} style={{ padding: 12, borderRadius: 10, background: t.role === 'INTERVIEWER' ? 'var(--bg-card)' : 'rgba(165,180,252,0.08)', border: '1px solid var(--border-color)' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 5 }}>
-                          <strong style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: t.role === 'INTERVIEWER' ? 'var(--accent-primary)' : '#a5b4fc' }}>
+                          <strong style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 1, color: t.role === 'INTERVIEWER' ? 'var(--accent-primary)' : 'var(--tone-violet, #a5b4fc)' }}>
                             {t.role === 'INTERVIEWER' ? 'Interviewer' : 'You'}
                           </strong>
                           {t.technicalScore != null && (

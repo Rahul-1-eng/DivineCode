@@ -1,3 +1,5 @@
+import { trainingRouter } from './trainingRoutes';
+import { upcomingContests } from '../modules/external-sync/contestSchedule';
 import { catalogQuery, filterCatalog, getCodeforcesCatalog, resolveCatalogProblems, catalogContestInput } from '../modules/external-sync/codeforcesCatalog';
 import rateLimit from 'express-rate-limit';
 import { projectMentorRouter } from './projectMentorRoutes';
@@ -179,21 +181,10 @@ export function mountV2Routes(app: Express, io: Server) {
   const router = Router();
   const contestAnnouncementsEnabled = process.env.CONTEST_ANNOUNCEMENTS_ENABLED === 'true';
 
-  router.get('/proxy/live-contests', asyncRoute(async (req, res) => {
-    try {
-      const { data } = await axios.get('https://codeforces.com/api/contest.list?gym=false', { timeout: 8000 });
-      if (data.status === 'OK') {
-        const upcoming = data.result
-          .filter((c: any) => c.phase === 'BEFORE')
-          .sort((a: any, b: any) => a.startTimeSeconds - b.startTimeSeconds)
-          .slice(0, 5);
-        return res.json({ success: true, contests: upcoming });
-      }
-      res.json({ success: false, contests: [] });
-    } catch (error) {
-      console.error("[Live Contests Proxy Error]:", error);
-      res.json({ success: false, contests: [] });
-    }
+  router.use('/training', trainingRouter);
+  router.get('/proxy/live-contests', asyncRoute(async (_req, res) => {
+    res.set('Cache-Control','public, max-age=60');
+    return res.json(await upcomingContests());
   }));
 
   io.on('connection', (socket) => {
@@ -853,6 +844,9 @@ export function mountV2Routes(app: Express, io: Server) {
     const viewer = await resolvedViewerFromRequest(req, true);
     if (!viewer.userId) throw new Error("Unauthorized: Must be logged in to create a mashup.");
 
+    if (req.body.isRated !== undefined && typeof req.body.isRated !== 'boolean') {
+      return res.status(400).json({error:'Choose rated or unrated.'});
+    }
     const payload = { ...req.body, ownerUserId: viewer.userId };
     if (req.body.catalogProblemIds !== undefined) {
       const ids = z.array(z.string()).min(1).max(26).safeParse(req.body.catalogProblemIds);
@@ -912,11 +906,17 @@ export function mountV2Routes(app: Express, io: Server) {
     const contest = await prisma.contest.findUnique({ where: { id: req.params.id } });
     if (!contest) throw new Error('Contest not found');
 
-    await prisma.contest.update({ 
-        where: { id: req.params.id }, 
-        data: { status: ContestStatus.ENDED } 
-    });
-    
+    if (contest.status === 'CANCELLED') return res.status(409).json({ error:'Cancelled contests cannot be finalized.' });
+    const pending = await prisma.submission.count({where:{contestId:contest.id,status:{in:['QUEUED','RUNNING']}}});
+    if (pending) return res.status(409).json({ error:'Submissions are still being judged. Retry when judging is complete.' });
+    if (contest.status !== 'ENDED') {
+      const now = new Date();
+      await prisma.contest.update({
+        where: { id: contest.id },
+        data: { status: ContestStatus.ENDED, endTime: contest.endTime > now ? now : contest.endTime }
+      });
+    }
+
     await recomputeContestStandings(req.params.id, { forceRefresh: true });
     const rewards = await processContestRewards(req.params.id);
     const updatedContest = await loadContestForViewer(req.params.id);
@@ -924,7 +924,7 @@ export function mountV2Routes(app: Express, io: Server) {
     
     res.json({ 
       success: true, 
-      message: 'Contest finalized. Ratings and Coins forcefully synced.', 
+      message: 'Contest results are ready.',
       rewards, 
       contest: sanitizeContestForViewer(updatedContest!, viewer) 
     });

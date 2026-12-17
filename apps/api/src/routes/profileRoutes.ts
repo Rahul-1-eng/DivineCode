@@ -122,7 +122,7 @@ profileRouter.get('/me', async (req, res) => {
           orderBy: { createdAt: 'desc' }
         },
         contestParticipants: {
-          where: { standing: { isNot: null } },
+          where: { standing: { isNot: null }, contest:{ status:'ENDED',rewardsProcessedAt:{not:null} } },
           include: { 
             contest: { select: { id: true, title: true, startTime: true, isRated: true } }, 
             standing: true 
@@ -158,8 +158,8 @@ profileRouter.get('/me', async (req, res) => {
     const accuracy = totalAttempts > 0 ? Math.round((totalAccepted / totalAttempts) * 100) : 0;
 
     const matchHistory = user.contestParticipants.map(p => {
-      const rBefore = p.ratingBefore ?? user.rating;
-      const rAfter = p.ratingAfter ?? user.rating;
+      const rBefore = p.ratingBefore;
+      const rAfter = p.ratingAfter;
       return {
         contestId: p.contest.id, 
         contestName: p.contest.title, 
@@ -168,9 +168,9 @@ profileRouter.get('/me', async (req, res) => {
         rank: p.standing?.rank || '-', 
         score: p.standing?.score || 0,
         solved: p.standing?.solved || 0, 
-        ratingDelta: rAfter - rBefore, 
+        ratingDelta: rBefore != null && rAfter != null ? rAfter - rBefore : null,
         ratingAfter: rAfter,
-        coinsEarned: (p as any).coinsEarned || 0 
+        coinsEarned: rAfter != null ? p.score : null
       };
     });
 
@@ -179,8 +179,10 @@ profileRouter.get('/me', async (req, res) => {
       score: tm.ability
     }));
 
+    const {passwordHash, resetPasswordToken, resetPasswordExpires, phoneOtpHash, phoneOtpExpiresAt, ...account} = user;
+    res.set('Cache-Control','private, no-store');
     const responseData = {
-      ...user, 
+      ...account,
       topicMastery: formattedTopicMastery, 
       submissions: user.submissions || [],
       stats: { totalAttempts, totalAccepted, accuracy }, 
@@ -411,7 +413,7 @@ profileRouter.get('/u/:username', async (req, res) => {
           orderBy: { createdAt: 'desc' }
         },
         contestParticipants: {
-          where: { standing: { isNot: null } },
+          where: { standing: { isNot: null }, contest:{ status:'ENDED',rewardsProcessedAt:{not:null} } },
           include: { 
             contest: { select: { id: true, title: true, startTime: true, isRated: true } }, 
             standing: true 
@@ -444,8 +446,8 @@ profileRouter.get('/u/:username', async (req, res) => {
     const accuracy = totalAttempts > 0 ? Math.round((totalAccepted / totalAttempts) * 100) : 0;
 
     const matchHistory = user.contestParticipants.map(p => {
-      const rBefore = p.ratingBefore ?? user.rating;
-      const rAfter = p.ratingAfter ?? user.rating;
+      const rBefore = p.ratingBefore;
+      const rAfter = p.ratingAfter;
       return {
         contestId: p.contest.id, 
         contestName: p.contest.title, 
@@ -454,9 +456,9 @@ profileRouter.get('/u/:username', async (req, res) => {
         rank: p.standing?.rank || '-', 
         score: p.standing?.score || 0,
         solved: p.standing?.solved || 0, 
-        ratingDelta: rAfter - rBefore, 
+        ratingDelta: rBefore != null && rAfter != null ? rAfter - rBefore : null,
         ratingAfter: rAfter,
-        coinsEarned: (p as any).coinsEarned || 0 
+        coinsEarned: rAfter != null ? p.score : null
       };
     });
 
@@ -465,7 +467,7 @@ profileRouter.get('/u/:username', async (req, res) => {
       score: tm.ability
     }));
 
-    const { passwordHash, email, ...safeProfile } = user as any;
+    const { passwordHash, email, resetPasswordToken, resetPasswordExpires, phoneOtpHash, phoneOtpExpiresAt, phone, pendingPhone, ...safeProfile } = user;
 
     const responseData = {
       ...safeProfile,

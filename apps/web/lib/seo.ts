@@ -12,6 +12,10 @@ const PAGE_METADATA: Record<string, { title: string; description: string; indexa
     title: 'Competitive Programming, Contests & AI Interviews',
     description: 'Practice data structures and algorithms, join coding contests and duels, and prepare for technical interviews with DivineCode.'
   },
+  '/training': {
+    title: 'Daily practice and contest review',
+    description: 'Build a Codeforces practice set by topic and difficulty, revisit missed problems and train with friends.'
+  },
   '/practice': {
     title: 'DSA Practice and Coding Challenges',
     description: 'Practice data structures and algorithms with coding challenges, guided hints, and a browser-based coding workspace.'

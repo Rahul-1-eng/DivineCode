@@ -13,7 +13,13 @@ const nextConfig = {
 
 const withPWA = require('next-pwa')({
   dest: 'public',
+  publicExcludes: ['!noprecache/**/*', '!vendor/monaco/**/*'],
   disable: process.env.NODE_ENV === 'development',
+  // Do not cache account, standings, or login responses, including a separate API origin.
+  runtimeCaching: [
+    { urlPattern: ({url}) => url.pathname.startsWith('/api/'), handler: 'NetworkOnly', method: 'GET' },
+    ...require('next-pwa/cache'),
+  ],
   register: true,
   skipWaiting: true,
 });

@@ -85,6 +85,7 @@ export default function ContestsList() {
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
         <h3 style={{ margin: 0, color: 'var(--text-main)', fontSize: 20 }}>{contest.title}</h3>
+        <strong style={{fontSize:13,color:'var(--accent-primary)'}}>{contest.isRated ? 'Rated' : 'Unrated'}</strong>
         {getDynamicStatus(contest) === 'RUNNING' && <span style={badgeLive}>🔴 Live</span>}
         {getDynamicStatus(contest) === 'SCHEDULED' && <span style={badgeScheduled}>⏳ Scheduled</span>}
         {getDynamicStatus(contest) === 'ENDED' && <span style={badgeEnded}>✅ Ended</span>}
@@ -139,7 +140,7 @@ export default function ContestsList() {
             
             {running.length > 0 && (
               <div>
-                <h2 style={{ color: '#f87171', display: 'flex', alignItems: 'center', gap: 8 }}><span style={pulseDot} /> Live Now</h2>
+                <h2 style={{ color: 'var(--tone-danger, #f87171)', display: 'flex', alignItems: 'center', gap: 8 }}><span style={pulseDot} /> Live Now</h2>
                 <div style={gridStyle}>
                   {running.map(c => <ContestCard key={c.id} contest={c} />)}
                 </div>
@@ -148,7 +149,7 @@ export default function ContestsList() {
 
             {scheduled.length > 0 && (
               <div>
-                <h2 style={{ color: '#fbbf24', margin: '0 0 20px 0' }}>⏳ Upcoming Contests</h2>
+                <h2 style={{ color: 'var(--tone-gold, #fbbf24)', margin: '0 0 20px 0' }}>⏳ Upcoming Contests</h2>
                 <div style={gridStyle}>
                   {scheduled.map(c => <ContestCard key={c.id} contest={c} />)}
                 </div>
@@ -226,11 +227,11 @@ export default function ContestsList() {
 const pageStyle: CSSProperties = { minHeight: '100vh', padding: 'clamp(16px, 4vw, 32px)', fontFamily: 'Inter, sans-serif', color: 'var(--text-main)', background: 'var(--bg-main)', boxSizing: 'border-box' };
 const navStyle: CSSProperties = { maxWidth: 1120, margin: '0 auto 40px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 16 };
 const gridStyle: CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 20 };
-const cardStyle: CSSProperties = { background: 'var(--bg-card)', border: '1px solid var(--border-color)', padding: 24, borderRadius: 20, cursor: 'pointer', transition: 'border-color 0.2s', boxShadow: '0 10px 30px rgba(0,0,0,0.05)' };
-const primaryBtn: CSSProperties = { background: 'var(--accent-primary)', color: '#000', padding: '10px 20px', borderRadius: 999, fontWeight: 'bold', textDecoration: 'none', display: 'inline-block', fontSize: 14 };
+const cardStyle: CSSProperties = { background: 'var(--bg-card)', border: '1px solid var(--border-color)', padding: 24, borderRadius: 20, cursor: 'pointer', transition: 'border-color 0.2s', boxShadow: 'var(--light-shadow, 0 10px 30px rgba(0,0,0,0.05))' };
+const primaryBtn: CSSProperties = { background: 'var(--accent-primary)', color: 'var(--on-accent, #000)', padding: '10px 20px', borderRadius: 999, fontWeight: 'bold', textDecoration: 'none', display: 'inline-block', fontSize: 14 };
 
-const badgeLive: CSSProperties = { background: 'rgba(248, 113, 113, 0.1)', color: '#f87171', padding: '4px 10px', borderRadius: 8, border: '1px solid rgba(248, 113, 113, 0.4)', fontSize: 12, fontWeight: 'bold' };
-const badgeScheduled: CSSProperties = { background: 'rgba(251, 191, 36, 0.1)', color: '#fbbf24', padding: '4px 10px', borderRadius: 8, border: '1px solid rgba(251, 191, 36, 0.4)', fontSize: 12, fontWeight: 'bold' };
+const badgeLive: CSSProperties = { background: 'rgba(248, 113, 113, 0.1)', color: 'var(--tone-danger, #f87171)', padding: '4px 10px', borderRadius: 8, border: '1px solid rgba(248, 113, 113, 0.4)', fontSize: 12, fontWeight: 'bold' };
+const badgeScheduled: CSSProperties = { background: 'rgba(251, 191, 36, 0.1)', color: 'var(--tone-gold, #fbbf24)', padding: '4px 10px', borderRadius: 8, border: '1px solid rgba(251, 191, 36, 0.4)', fontSize: 12, fontWeight: 'bold' };
 const badgeEnded: CSSProperties = { background: 'var(--bg-panel-solid)', color: 'var(--text-muted)', padding: '4px 10px', borderRadius: 8, border: '1px solid var(--border-color)', fontSize: 12, fontWeight: 'bold' };
 
 const pulseDot: CSSProperties = { display: 'inline-block', width: 10, height: 10, background: '#f87171', borderRadius: '50%', boxShadow: '0 0 10px #f87171' };

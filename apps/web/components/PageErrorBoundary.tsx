@@ -34,7 +34,7 @@ export default class PageErrorBoundary extends Component<PageErrorBoundaryProps,
           This page hit an unexpected error. Retry the page{this.props.demoHref ? ' or open a read-only demo while the service recovers.' : '.'}
         </p>
         <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-          <button type="button" onClick={this.retry} style={{ padding: '10px 16px', border: 0, borderRadius: 8, cursor: 'pointer', fontWeight: 700, background: 'var(--accent-primary)', color: '#000' }}>
+          <button type="button" onClick={this.retry} style={{ padding: '10px 16px', border: 0, borderRadius: 8, cursor: 'pointer', fontWeight: 700, background: 'var(--accent-primary)', color: 'var(--on-accent, #000)' }}>
             {this.props.retryLabel || 'Retry page'}
           </button>
           {this.props.demoHref && <a href={this.props.demoHref} style={{ alignSelf: 'center', color: 'var(--accent-primary)' }}>Open read-only demo</a>}

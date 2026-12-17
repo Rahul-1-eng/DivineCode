@@ -1,3 +1,4 @@
+import { useTheme } from 'next-themes';
 /**
  * @file [id].tsx
  * @author Rahul Kumar Sahoo
@@ -13,7 +14,7 @@ import toast, { Toaster } from 'react-hot-toast';
 import { fetchApi } from '../../../lib/api';
 import { speakText, stopSpeaking, primeVoices } from '../../../lib/voice';
 
-const Editor = dynamic(() => import('@monaco-editor/react'), {
+const Editor = dynamic(() => import('../../../lib/monaco'), {
   ssr: false,
   loading: () => <div style={{ padding: 20, color: 'var(--text-muted)' }}>Loading interview editor...</div>
 });
@@ -152,13 +153,14 @@ const STYLES: Record<string, React.CSSProperties> = {
   chatLog: { flex: 1, padding: 20, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 16 },
   controlBar: { padding: 20, background: 'var(--bg-panel-solid)', borderTop: '1px solid var(--border-color)', display: 'flex', gap: 12 },
   micBtn: { flex: 1, padding: '16px', borderRadius: 12, border: 'none', fontWeight: 'bold', cursor: 'pointer', transition: 'all 0.2s', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: 10 },
-  endBtn: { padding: '16px', borderRadius: 12, border: '1px solid #ef4444', background: 'rgba(239, 68, 68, 0.1)', color: '#ef4444', fontWeight: 'bold', cursor: 'pointer' },
+  endBtn: { padding: '16px', borderRadius: 12, border: '1px solid #ef4444', background: 'rgba(239, 68, 68, 0.1)', color: 'var(--tone-danger, #ef4444)', fontWeight: 'bold', cursor: 'pointer' },
   retryBanner: { margin: '0 20px', padding: '12px 16px', borderRadius: 12, background: 'rgba(251, 191, 36, 0.1)', border: '1px solid rgba(251, 191, 36, 0.4)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, fontSize: 14 },
   verdictOverlay: { position: 'absolute', inset: 0, background: 'rgba(2, 6, 23, 0.92)', zIndex: 50, display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', padding: 40, textAlign: 'center' },
   centerScreen: { height: '100vh', display: 'flex', flexDirection: 'column', justifyContent: 'center', alignItems: 'center', gap: 20, background: 'var(--bg-main)', color: 'var(--text-main)', padding: 40, textAlign: 'center' }
 };
 
 export default function LiveInterviewSandbox() {
+  const {resolvedTheme} = useTheme();
   const router = useRouter();
   const { id } = router.query;
 
@@ -510,7 +512,7 @@ export default function LiveInterviewSandbox() {
         <p style={{ color: 'var(--text-muted)', maxWidth: 420, lineHeight: 1.6, margin: 0 }}>{loadError.message}</p>
         <div style={{ display: 'flex', gap: 12 }}>
           {loadError.retryable && (
-            <button onClick={loadSession} style={{ padding: '14px 28px', borderRadius: 999, border: 0, background: 'var(--accent-primary)', color: '#020617', fontWeight: 700, cursor: 'pointer' }}>
+            <button onClick={loadSession} style={{ padding: '14px 28px', borderRadius: 999, border: 0, background: 'var(--accent-primary)', color: 'var(--on-accent, #020617)', fontWeight: 700, cursor: 'pointer' }}>
               Retry Connection
             </button>
           )}
@@ -561,7 +563,7 @@ export default function LiveInterviewSandbox() {
             Round {session.currentRound}: {currentRound?.type.replace(/_/g, ' ')}
           </span>
           {(viewer.admin || viewer.recruiter) && !viewer.owner && (
-            <span style={{ background: 'rgba(251, 191, 36, 0.15)', color: '#fbbf24', padding: '4px 10px', borderRadius: 6, fontSize: 13, border: '1px solid rgba(251, 191, 36, 0.4)', fontWeight: 'bold' }}>
+            <span style={{ background: 'rgba(251, 191, 36, 0.15)', color: 'var(--tone-gold, #fbbf24)', padding: '4px 10px', borderRadius: 6, fontSize: 13, border: '1px solid rgba(251, 191, 36, 0.4)', fontWeight: 'bold' }}>
               👁️ {viewer.admin ? 'ADMIN' : 'RECRUITER'} OBSERVER
             </span>
           )}
@@ -586,7 +588,7 @@ export default function LiveInterviewSandbox() {
              <Editor
                 height="100%"
                 language={language === 'javascript' ? 'javascript' : language}
-                theme="vs-dark"
+                theme={resolvedTheme==='light'?'vs':'vs-dark'}
                 value={code}
                 onChange={(val) => setCode(val || '')}
                 options={{ minimap: { enabled: false }, fontSize: 16, padding: { top: 20 } }}
@@ -627,7 +629,7 @@ export default function LiveInterviewSandbox() {
 
               {runResult && (
                 <div style={{ padding: '0 16px 12px 16px', maxHeight: 140, overflowY: 'auto' }}>
-                  <div style={{ fontSize: 12, fontWeight: 800, marginBottom: 6, color: runResult.verdict === 'EXECUTED' || runResult.verdict === 'ACCEPTED' ? '#4ade80' : '#ef4444' }}>
+                  <div style={{ fontSize: 12, fontWeight: 800, marginBottom: 6, color: runResult.verdict === 'EXECUTED' || runResult.verdict === 'ACCEPTED' ? 'var(--tone-positive, #4ade80)' : 'var(--tone-danger, #ef4444)' }}>
                     {runResult.verdict === 'EXECUTED' || runResult.verdict === 'ACCEPTED' ? '✓' : '✗'} {runResult.verdict.replace(/_/g, ' ')}
                   </div>
                   <pre style={{ margin: 0, padding: 12, borderRadius: 8, background: '#0a0a0a', color: '#e2e8f0', fontSize: 12.5, lineHeight: 1.5, whiteSpace: 'pre-wrap', wordBreak: 'break-word', border: '1px solid var(--border-color)' }}>
@@ -662,7 +664,7 @@ export default function LiveInterviewSandbox() {
                 </div>
               ) : (
                 <div key={i} style={{ padding: 12, borderRadius: 12, background: log.role === 'interviewer' ? 'var(--bg-card)' : 'rgba(165,180,252,0.1)', border: `1px solid ${log.role === 'interviewer' ? 'var(--border-color)' : 'rgba(165,180,252,0.3)'}`, color: 'var(--text-main)' }}>
-                  <strong style={{ display: 'block', fontSize: 12, color: log.role === 'interviewer' ? 'var(--accent-primary)' : '#a5b4fc', marginBottom: 4, textTransform: 'uppercase' }}>
+                  <strong style={{ display: 'block', fontSize: 12, color: log.role === 'interviewer' ? 'var(--accent-primary)' : 'var(--tone-violet, #a5b4fc)', marginBottom: 4, textTransform: 'uppercase' }}>
                     {log.role === 'interviewer' ? 'Senior Engineer' : 'Candidate'}
                   </strong>
                   <span style={{ lineHeight: 1.5, fontSize: 15 }}>{log.text}</span>
@@ -693,7 +695,7 @@ export default function LiveInterviewSandbox() {
              <button
                 onClick={toggleMic}
                 disabled={micDisabled}
-                style={{ ...STYLES.micBtn, background: isListening ? '#ef4444' : 'var(--accent-primary)', color: isListening ? '#fff' : '#000', opacity: micDisabled ? 0.5 : 1, cursor: micDisabled ? 'not-allowed' : 'pointer' }}
+                style={{ ...STYLES.micBtn, background: isListening ? '#ef4444' : 'var(--accent-primary)', color: isListening ? '#fff' : 'var(--on-accent, #000)', opacity: micDisabled ? 0.5 : 1, cursor: micDisabled ? 'not-allowed' : 'pointer' }}
              >
                 {isThinking ? '⏳ Evaluating…' : !viewer.owner ? '👁️ Observer Mode' : isListening ? '🛑 Stop Recording & Submit' : '🎤 Hold to Speak'}
              </button>
@@ -702,7 +704,7 @@ export default function LiveInterviewSandbox() {
                  onClick={forceAdvanceRound}
                  disabled={isAdvancing || isThinking}
                  title="Admin permit: conclude this round as passed and open the next stage"
-                 style={{ padding: '16px', borderRadius: 12, border: '1px solid #fbbf24', background: 'rgba(251, 191, 36, 0.1)', color: '#fbbf24', fontWeight: 'bold', cursor: isAdvancing || isThinking ? 'not-allowed' : 'pointer', opacity: isAdvancing || isThinking ? 0.5 : 1, whiteSpace: 'nowrap' }}
+                 style={{ padding: '16px', borderRadius: 12, border: '1px solid #fbbf24', background: 'rgba(251, 191, 36, 0.1)', color: 'var(--tone-gold, #fbbf24)', fontWeight: 'bold', cursor: isAdvancing || isThinking ? 'not-allowed' : 'pointer', opacity: isAdvancing || isThinking ? 0.5 : 1, whiteSpace: 'nowrap' }}
                >
                  {isAdvancing ? '⏳ Advancing…' : '⏭️ Skip Round'}
                </button>
@@ -730,7 +732,7 @@ export default function LiveInterviewSandbox() {
               {session.rounds.map((r: any) => (
                 <div key={r.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 18px', borderRadius: 12, background: 'rgba(255,255,255,0.05)', border: '1px solid rgba(255,255,255,0.1)', color: '#fff', fontSize: 14 }}>
                   <span>Round {r.order}: {String(r.type).replace(/_/g, ' ')}</span>
-                  <strong style={{ color: r.passed === true ? '#4ade80' : r.passed === false ? '#ef4444' : 'rgba(255,255,255,0.4)' }}>
+                  <strong style={{ color: r.passed === true ? 'var(--tone-positive, #4ade80)' : r.passed === false ? 'var(--tone-danger, #ef4444)' : 'rgba(255,255,255,0.4)' }}>
                     {r.passed === true ? `PASSED ${r.finalScore != null ? `· ${r.finalScore}` : ''}` : r.passed === false ? `FAILED ${r.finalScore != null ? `· ${r.finalScore}` : ''}` : 'NOT REACHED'}
                   </strong>
                 </div>

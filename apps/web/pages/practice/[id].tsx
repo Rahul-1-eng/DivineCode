@@ -14,7 +14,7 @@ import { useTheme } from 'next-themes';
 import VoiceInterviewer from '../../components/VoiceInterviewer';
 import { fetchApi } from '../../lib/api'; 
 
-const Editor = dynamic(() => import('@monaco-editor/react'), { ssr: false, loading: () => <div style={{padding: 20, color: 'var(--text-muted)'}}>Provisioning Editor Environment...</div> });
+const Editor = dynamic(() => import('../../lib/monaco'), { ssr: false, loading: () => <div style={{padding: 20, color: 'var(--text-muted)'}}>Provisioning Editor Environment...</div> });
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:4000';
 
 interface Problem {
@@ -383,7 +383,7 @@ export default function ProblemWorkspace() {
             <>
               <h1 style={{ color: 'var(--text-main)', fontSize: 'clamp(20px, 4vw, 24px)', margin: '0 0 8px' }}>{problem.title}</h1>
               {problemLoadError && (
-                <div style={{ marginBottom: 12, padding: '10px 12px', borderRadius: 8, background: 'rgba(248,113,113,0.12)', color: '#fda4af', border: '1px solid rgba(248,113,113,0.3)', fontSize: 13 }}>
+                <div style={{ marginBottom: 12, padding: '10px 12px', borderRadius: 8, background: 'rgba(248,113,113,0.12)', color: 'var(--tone-danger, #fda4af)', border: '1px solid rgba(248,113,113,0.3)', fontSize: 13 }}>
                   {problemLoadError}
                 </div>
               )}
@@ -400,7 +400,7 @@ export default function ProblemWorkspace() {
                     <span style={{ color: 'var(--text-main)', fontSize: 13, lineHeight: 1.5 }}>
                       This problem couldn't be extracted natively, so the original page is loaded below. If it stays blank, the site blocks embedding — use the button.
                     </span>
-                    <a href={problem.originalUrl} target="_blank" rel="noreferrer" style={{ background: 'var(--accent-primary)', color: '#000', padding: '8px 16px', borderRadius: 8, textDecoration: 'none', fontWeight: 'bold', whiteSpace: 'nowrap', flexShrink: 0 }}>
+                    <a href={problem.originalUrl} target="_blank" rel="noreferrer" style={{ background: 'var(--accent-primary)', color: 'var(--on-accent, #000)', padding: '8px 16px', borderRadius: 8, textDecoration: 'none', fontWeight: 'bold', whiteSpace: 'nowrap', flexShrink: 0 }}>
                       View Original Problem ↗
                     </a>
                   </div>
@@ -529,7 +529,7 @@ export default function ProblemWorkspace() {
               </div>
               <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
                 <input value={discussionInput} onChange={e => setDiscussionInput(e.target.value)} onKeyDown={e => e.key === 'Enter' && submitComment()} placeholder="Share your approach..." style={{ flex: 1, padding: 12, borderRadius: 8, background: 'var(--bg-panel-solid)', border: '1px solid var(--border-color)', color: 'var(--text-main)', outline: 'none' }} />
-                <button onClick={submitComment} style={{ background: 'var(--accent-primary)', color: '#000', border: 'none', padding: '0 20px', borderRadius: 8, fontWeight: 700, cursor: 'pointer' }}>Post</button>
+                <button onClick={submitComment} style={{ background: 'var(--accent-primary)', color: 'var(--on-accent, #000)', border: 'none', padding: '0 20px', borderRadius: 8, fontWeight: 700, cursor: 'pointer' }}>Post</button>
               </div>
             </div>
           )}
@@ -567,7 +567,7 @@ export default function ProblemWorkspace() {
               </button>
               
               {isKitsMenuOpen && (
-                <div style={{ position: 'absolute', top: 45, left: 0, width: 280, background: 'var(--bg-panel-solid)', border: '1px solid var(--border-color)', borderRadius: 12, boxShadow: '0 10px 30px rgba(0,0,0,0.2)', zIndex: 100, overflow: 'hidden' }}>
+                <div style={{ position: 'absolute', top: 45, left: 0, width: 280, background: 'var(--bg-panel-solid)', border: '1px solid var(--border-color)', borderRadius: 12, boxShadow: 'var(--light-shadow, 0 10px 30px rgba(0,0,0,0.2))', zIndex: 100, overflow: 'hidden' }}>
                   <div style={{ padding: '10px 15px', background: 'var(--bg-main)', borderBottom: '1px solid var(--border-color)', fontSize: 12, color: 'var(--text-muted)', fontWeight: 'bold' }}>INJECT TEMPLATE</div>
                   {battleKits.map((kit, i) => (
                     <button 
@@ -585,7 +585,7 @@ export default function ProblemWorkspace() {
             </div>
           </div>
 
-          <button onClick={runCode} disabled={running || problem?.error} style={{ background: running || problem?.error ? 'var(--border-color)' : 'linear-gradient(135deg,#a5b4fc,#22d3ee)', color: '#000', border: 'none', padding: '8px 24px', borderRadius: 8, fontWeight: 900, cursor: problem?.error ? 'not-allowed' : 'pointer', boxShadow: '0 0 15px var(--accent-glow)', opacity: problem?.error ? 0.5 : 1 }}>
+          <button onClick={runCode} disabled={running || problem?.error} style={{ background: running || problem?.error ? 'var(--border-color)' : 'linear-gradient(135deg,#a5b4fc,#22d3ee)', color: '#000', border: 'none', padding: '8px 24px', borderRadius: 8, fontWeight: 900, cursor: problem?.error ? 'not-allowed' : 'pointer', boxShadow: '0 0 15px var(--accent-glow)', opacity: problem?.error ? 0.85 : 1 }}>
             {running ? 'Compiling...' : isTerminalMode ? '▶ Run Code' : 'Submit Job ▶'}
           </button>
         </div>
@@ -598,7 +598,7 @@ export default function ProblemWorkspace() {
           <div className="mobile-scroll-x" style={{ background: 'var(--bg-panel-solid)' }}>
             <button onClick={() => setConsoleTab('output')} style={{ flex: '1 0 auto', padding: '12px 20px', background: consoleTab === 'output' ? 'var(--bg-panel-solid)' : 'transparent', color: consoleTab === 'output' ? 'var(--accent-primary)' : 'var(--text-main)', border: 'none', borderTop: consoleTab === 'output' ? '2px solid var(--accent-primary)' : '2px solid transparent', cursor: 'pointer', fontWeight: 'bold' }}>Console Output</button>
             <button onClick={() => setConsoleTab('mentor')} style={{ flex: '1 0 auto', padding: '12px 20px', background: consoleTab === 'mentor' ? 'var(--bg-panel-solid)' : 'transparent', color: consoleTab === 'mentor' ? 'var(--accent-primary)' : 'var(--text-main)', border: 'none', borderTop: consoleTab === 'mentor' ? '2px solid var(--accent-primary)' : '2px solid transparent', cursor: 'pointer', fontWeight: 'bold' }}>AI Profiler</button>
-            <button onClick={invokeAIProfiler} disabled={analyzing || problem?.error} style={{ marginLeft: 'auto', flex: '0 0 auto', background: analyzing || problem?.error ? 'var(--border-color)' : 'var(--accent-primary)', color: '#000', border: 'none', padding: '0 20px', fontWeight: 700, cursor: problem?.error ? 'not-allowed' : 'pointer', opacity: problem?.error ? 0.5 : 1 }}>{analyzing ? 'Analyzing...' : 'Run Stack Analysis'}</button>
+            <button onClick={invokeAIProfiler} disabled={analyzing || problem?.error} style={{ marginLeft: 'auto', flex: '0 0 auto', background: analyzing || problem?.error ? 'var(--border-color)' : 'var(--accent-primary)', color: analyzing || problem?.error ? 'var(--text-main)' : 'var(--on-accent, #000)', border: 'none', padding: '0 20px', fontWeight: 700, cursor: problem?.error ? 'not-allowed' : 'pointer', opacity: problem?.error ? 0.5 : 1 }}>{analyzing ? 'Analyzing...' : 'Run Stack Analysis'}</button>
           </div>
           <div style={{ flex: 1, padding: 16, overflowY: 'auto' }}>
             {consoleTab === 'output' ? (
@@ -609,7 +609,7 @@ export default function ProblemWorkspace() {
                     {isTerminalMode ? (
                       <>
                         <strong style={{ color: 'var(--text-main)' }}>Execution Status: </strong>
-                        <span style={{ color: out.verdict === 'ACCEPTED' ? '#4ade80' : '#ef4444', fontWeight: 'bold' }}>{out.verdict}</span>
+                        <span style={{ color: out.verdict === 'ACCEPTED' ? 'var(--tone-positive, #4ade80)' : 'var(--tone-danger, #ef4444)', fontWeight: 'bold' }}>{out.verdict}</span>
                         {out.runtimeMs && <span style={{ color: 'var(--text-muted)', marginLeft: 8 }}>({out.runtimeMs}ms)</span>}
                         
                         {out.stdout && (
@@ -621,24 +621,24 @@ export default function ProblemWorkspace() {
                         
                         {out.stderr && (
                           <>
-                            <h4 style={{ color: '#ef4444', marginTop: 12 }}>STDERR:</h4>
-                            <pre style={{ color: '#ef4444', background: 'var(--bg-panel-solid)', padding: 12, borderRadius: 6, whiteSpace: 'pre-wrap', margin: 0 }}>{out.stderr}</pre>
+                            <h4 style={{ color: 'var(--tone-danger, #ef4444)', marginTop: 12 }}>STDERR:</h4>
+                            <pre style={{ color: 'var(--tone-danger, #ef4444)', background: 'var(--bg-panel-solid)', padding: 12, borderRadius: 6, whiteSpace: 'pre-wrap', margin: 0 }}>{out.stderr}</pre>
                           </>
                         )}
                         
                         {out.compileError && (
                           <>
-                            <h4 style={{ color: '#ef4444', marginTop: 12 }}>Compilation Fault:</h4>
-                            <pre style={{ color: '#ef4444', background: 'var(--bg-panel-solid)', padding: 12, borderRadius: 6, whiteSpace: 'pre-wrap', margin: 0 }}>{out.compileError}</pre>
+                            <h4 style={{ color: 'var(--tone-danger, #ef4444)', marginTop: 12 }}>Compilation Fault:</h4>
+                            <pre style={{ color: 'var(--tone-danger, #ef4444)', background: 'var(--bg-panel-solid)', padding: 12, borderRadius: 6, whiteSpace: 'pre-wrap', margin: 0 }}>{out.compileError}</pre>
                           </>
                         )}
                       </>
                     ) : (
                       <>
                         <strong style={{ color: 'var(--text-main)' }}>Sys-Test {idx + 1}: </strong>
-                        <span style={{ color: out.verdict === 'ACCEPTED' ? '#4ade80' : '#ef4444', fontWeight: 'bold' }}>{out.verdict}</span>
+                        <span style={{ color: out.verdict === 'ACCEPTED' ? 'var(--tone-positive, #4ade80)' : 'var(--tone-danger, #ef4444)', fontWeight: 'bold' }}>{out.verdict}</span>
                         {out.runtimeMs && <span style={{ color: 'var(--text-muted)', marginLeft: 8 }}>({out.runtimeMs}ms)</span>}
-                        {out.compileError && <pre style={{ color: '#ef4444', marginTop: 12, whiteSpace: 'pre-wrap', fontSize: 13, background: 'var(--bg-panel-solid)', padding: 12, borderRadius: 6 }}>{out.compileError}</pre>}
+                        {out.compileError && <pre style={{ color: 'var(--tone-danger, #ef4444)', marginTop: 12, whiteSpace: 'pre-wrap', fontSize: 13, background: 'var(--bg-panel-solid)', padding: 12, borderRadius: 6 }}>{out.compileError}</pre>}
                       </>
                     )}
                   </div>
