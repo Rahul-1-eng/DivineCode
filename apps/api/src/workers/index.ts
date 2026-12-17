@@ -36,7 +36,8 @@ let startedWorkers: WorkerBundle | null = null;
 let activeIoInstance: Server | null = null;
 
 function shouldStartWorkers() {
-  return process.env.ENABLE_API_WORKERS === 'true';
+  return process.env.ENABLE_API_WORKERS === 'true' ||
+    (process.env.ENABLE_API_WORKERS === undefined && process.env.NODE_ENV === 'development');
 }
 
 async function handlePlagiarismJob(job: Job<PlagiarismCheckJob>) {
@@ -133,7 +134,7 @@ async function handleTerminalJudgeFailure(job: Job<JudgeSubmissionJob>, error: E
   try {
     await getJudgeDeadLetterQueue().add('judge-dead-letter', {
       submissionId,
-      originalJobId: String(job.id || `judge:${submissionId}`),
+      originalJobId: String(job.id || `judge-${submissionId}`),
       attemptsMade: job.attemptsMade,
       failure
     }, { jobId: `judge-dead-letter:${submissionId}` });
@@ -173,7 +174,9 @@ async function handleAutoFinalizeJob(job: Job) {
   if (job.name === 'check-expired-contests') {
     const now = new Date();
     await prisma.contest.updateMany({ where: { status: ContestStatus.SCHEDULED, startTime: { lte: now }, endTime: { gt: now } }, data: { status: ContestStatus.RUNNING } });
-    await notifyParticipantsOfStartedContests();
+    await notifyParticipantsOfStartedContests().catch(error => {
+      console.warn('[Cron] Start notifications failed. Continuing with finalization.',error);
+    });
 
     const expiredContests = await prisma.contest.findMany({
       where: { endTime: { lte: new Date() }, OR: [{ status: { in: [ContestStatus.RUNNING, ContestStatus.SCHEDULED, ContestStatus.FROZEN] } }, { status: ContestStatus.ENDED, rewardsProcessedAt: null }] },
@@ -208,7 +211,7 @@ async function handleAutoFinalizeJob(job: Job) {
 
     const bucket = Math.floor(Date.now() / 120000);
     for (const contest of running) {
-      await enqueueCodeforcesContestSync(contest.id, `cf-sync:${contest.id}:${bucket}`);
+      await enqueueCodeforcesContestSync(contest.id, `cf-sync-${contest.id}-${bucket}`);
     }
     if (running.length > 0) console.log(`[Cron] Enqueued CF sync for ${running.length} running contest(s).`);
   }

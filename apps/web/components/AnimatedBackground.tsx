@@ -17,9 +17,7 @@ export default function AnimatedBackground() {
           z-index: 0;
           overflow: hidden;
           pointer-events: none;
-          background:
-            radial-gradient(ellipse at 50% -20%, rgba(15, 23, 42, .15), transparent 58%),
-            #020617;
+          background: var(--bg-main-gradient);
           isolation: isolate;
         }
 
@@ -29,7 +27,7 @@ export default function AnimatedBackground() {
           aspect-ratio: 1;
           border-radius: 50%;
           filter: blur(clamp(70px, 11vw, 150px));
-          opacity: .25;
+          opacity: var(--scene-opacity);
           transform: translate3d(0, 0, 0);
           will-change: transform;
         }
@@ -37,14 +35,14 @@ export default function AnimatedBackground() {
         .ambient-glow-cyan {
           top: -50%;
           left: -18%;
-          background: radial-gradient(circle, rgba(34, 211, 238, .62), rgba(34, 211, 238, 0) 68%);
+          background: radial-gradient(circle, rgba(var(--scene-a), .62), rgba(var(--scene-a), 0) 68%);
           animation: drift-cyan 28s ease-in-out infinite alternate;
         }
 
         .ambient-glow-indigo {
           right: -24%;
           bottom: -68%;
-          background: radial-gradient(circle, rgba(99, 102, 241, .62), rgba(99, 102, 241, 0) 68%);
+          background: radial-gradient(circle, rgba(var(--scene-b), .62), rgba(var(--scene-b), 0) 68%);
           animation: drift-indigo 34s ease-in-out infinite alternate;
         }
 
@@ -70,10 +68,11 @@ export default function AnimatedBackground() {
         }
 
         @media (max-width: 640px) {
-          .ambient-glow { width: 120vw; opacity: .18; }
+          .ambient-glow { width: 120vw; opacity: var(--scene-opacity); }
           .ambient-grid { background-size: 44px 44px; opacity: .12; }
         }
 
+        :global(html:not([data-scenery=on])) .ambient-glow { animation: none; will-change:auto; }
         @media (prefers-reduced-motion: reduce) {
           .ambient-glow { animation: none; will-change: auto; }
         }

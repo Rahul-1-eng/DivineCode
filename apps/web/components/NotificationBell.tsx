@@ -160,7 +160,7 @@ export default function NotificationBell() {
     backdropFilter: 'blur(10px)', 
     border: '1px solid var(--border-color)', 
     borderRadius: 12, 
-    boxShadow: '0 20px 40px rgba(0,0,0,0.6)', 
+    boxShadow: 'var(--light-shadow, 0 20px 40px rgba(0,0,0,0.6))',
     overflow: 'hidden', 
     zIndex: 999 
   }}

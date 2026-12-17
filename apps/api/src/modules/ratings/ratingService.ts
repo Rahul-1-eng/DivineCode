@@ -4,10 +4,12 @@
  * @description Manages Elo calculations and token (coin) allocations post-match/contest.
  * Relies on transactional boundaries to prevent race conditions during updates.
  */
-import { RatingEventType, SubmissionStatus } from '@prisma/client';
+import { RatingEventType } from '@prisma/client';
 import { prisma } from '../../prisma/client';
 import { getSharedRedisConnection } from '../../queues/redis';
+import { publicProfileCacheKey } from '../profiles/publicProfileCache';
 import { invalidateLeaderboardCache } from './leaderboardCache';
+import { isCompetitor } from '../standings/standingRules';
 import { claimContestRewards } from './contestRewardClaim';
 import { calculateGlicko2Ratings } from './glicko2';
 import { calculateDuelEloChanges } from './duelElo';
@@ -38,15 +40,17 @@ export async function processContestRewards(contestId: string) {
 
   // Enclose all score and wallet updates in a single transaction.
   // This prevents scenarios where a node crash leaves half the users updated and the rest pending.
- const resultRows = await prisma.$transaction(async (tx) => {
+  const profileKeys: string[] = [];
+  const resultRows = await prisma.$transaction(async (tx) => {
     const claimed = await claimContestRewards(tx, contestId);
     if (!claimed) {
-      const existing = await tx.contest.findUnique({ where: { id: contestId }, select: { id: true } });
+      const existing = await tx.contest.findUnique({ where: { id: contestId }, select: { id: true, status: true } });
       if (!existing) {
         console.warn(`[REWARD ENGINE] Contest ${contestId} not found during processing!`);
         return null;
       }
 
+      if (existing.status !== 'ENDED') throw new Error('Cannot process rewards before contest end');
       console.info(`[REWARD ENGINE] Contest ${contestId} rewards were already processed.`);
       return { success: true, processedCount: 0 };
     }
@@ -54,8 +58,13 @@ export async function processContestRewards(contestId: string) {
     const contest = await tx.contest.findUnique({
       where: { id: contestId },
       include: {
-        participants: { include: { user: true, standing: true } },
-        submissions: { select: { participantId: true, contestProblemId: true, createdAt: true, status: true, verdict: true } }
+        participants: {
+          orderBy: { userId:'asc' },
+          include: {
+            user: { select:{ id:true, username:true, rating:true, contestGlickoRating:true, contestGlickoDeviation:true, contestGlickoVolatility:true } },
+            standing: { select:{ rank:true, solved:true, individualSolved:true } }
+          }
+        }
       }
     });
 
@@ -64,7 +73,8 @@ export async function processContestRewards(contestId: string) {
       return null;
     }
 
-    const participants = contest.participants.filter(p => p.user && p.isOfficial && p.standing && (p.role !== "OWNER" || p.teamId));
+    const participants = contest.participants.filter(p => p.user && isCompetitor(p));
+    if (participants.some(p => !p.standing?.rank)) throw new Error('Final standings are incomplete. Retry reward processing.');
     if (participants.length === 0) {
       console.info(`[REWARD ENGINE] No valid participants found for contest ${contestId}.`);
       return null; 
@@ -94,12 +104,9 @@ export async function processContestRewards(contestId: string) {
       const groupSolves = pA.standing?.solved || 0;
       const rank = pA.standing?.rank || participants.length;
 
-      // Map unique accepted problems by the current participant
-      const personalSolves = new Set(
-        contest.submissions
-          .filter(s => s.participantId === pA.id && s.contestProblemId && s.createdAt >= contest.startTime && s.createdAt <= contest.endTime && s.status === SubmissionStatus.FINISHED && (String(s.verdict).includes('ACCEPT') || String(s.verdict) === 'OK'))
-          .map(s => s.contestProblemId)
-      ).size;
+      // Reuse the same first-acceptance, penalty and time-window rules as standings.
+      const personalSolves = pA.standing!.individualSolved;
+      profileKeys.push(publicProfileCacheKey(pA.user.username));
 
       // 2. Token Allocation Logic (Coins)
       let rankBonus = 0;
@@ -206,7 +213,9 @@ export async function processContestRewards(contestId: string) {
         data: {
           userId: pA.userId!,
           title: `Contest Finalized!`,
-          message: `You earned ${earnedCoins} coins. Your new rating is ${newRating} (${ratingDelta >= 0 ? '+' : ''}${ratingDelta}).`,
+          message: `${earnedCoins >= 0 ? '+' : ''}${earnedCoins} coins. ` + (contest.isRated
+            ? `Your rating is ${newRating} (${ratingDelta > 0 ? '+' : ''}${ratingDelta}).`
+            : 'Unrated contest. Your rating stayed the same.'),
           type: "SUCCESS",
           link: `/contests/${contest.id}/final`
         }
@@ -233,6 +242,10 @@ export async function processContestRewards(contestId: string) {
   }, { timeout: 30000 }); // Extends transaction lock timeout for heavy O(N^2) loops on big contests
 
   if (resultRows) await clearLeaderboardCacheAfterRatingChange();
+  if (process.env.PROFILE_CACHE_ENABLED === 'true' && profileKeys.length) {
+    try { await getSharedRedisConnection().del(...profileKeys); }
+    catch (error) { console.warn('[Public profile cache] Rating refresh failed', error); }
+  }
   return resultRows;
 }
 

@@ -1,0 +1,87 @@
+import { expect, test } from '@playwright/test';
+
+const problems = ['2000A','2001B','2002C'].map((id,i)=>({id,title:'Practice '+(i+1),rating:1100+i*100,tags:['dp'],solvedCount:50,url:'https://codeforces.com/problemset/problem/'+id.slice(0,4)+'/'+id.slice(4)}));
+const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'content-type,authorization'};
+const data = {problems,personalized:false,fetchedAt:Date.now(),stale:false};
+test.beforeEach(async ({page})=>{
+  await page.route('**/api/auth/session',r=>r.fulfill({json:{}}));
+  await page.route('http://localhost:4000/api/v2/training/**',r=>r.fulfill({headers,json:data}));
+  await page.route('http://localhost:4000/api/v2/problems/catalog?**',r=>r.fulfill({headers,json:{...data,total:3,nextOffset:null}}));
+  await page.route('http://localhost:4000/api/v2/proxy/live-contests',r=>r.fulfill({headers,json:{success:true,contests:[{id:2001,name:'Testing Round',startTimeSeconds:Math.floor(Date.UTC(2027,0,2)/1000)}]}}));
+});
+
+test('daily practice, reviews and the contest builder stay connected',async ({page})=>{
+  const errors:string[]=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  // Full reloads must keep using the fixture API. Emulate a browser without
+  // service workers so Workbox never tries to use a blocked registration.
+  await page.addInitScript(() => { Reflect.deleteProperty(Navigator.prototype, 'serviceWorker'); });
+  await page.clock.setFixedTime(new Date(2026,11,17,9));
+  await page.goto('/training');
+  await expect(page.getByText('2000A · Practice 1',{exact:false})).toBeVisible();
+  await page.getByRole('combobox',{name:'Topic',exact:true}).selectOption('dp');
+  const payload = page.waitForRequest(r=>r.method()==='POST' && r.url().endsWith('/training/plan'));
+  await page.getByRole('button',{name:'Build set'}).click();
+  expect((await payload).postDataJSON()).toMatchObject({topic:'dp',target:1200,size:3});
+  await expect(page.getByText(/Dynamic programming ·/)).toBeVisible();
+  const first = page.getByRole('article').first();
+  await first.getByRole('button',{name:'Mark done'}).click();
+  await first.getByRole('button',{name:'Save',exact:true}).click();
+  await first.getByRole('button',{name:'Review tomorrow'}).click();
+  await page.reload();
+  await expect(page.getByText(/1 of 3 complete/)).toBeVisible();
+  await expect(page.getByRole('combobox',{name:'Topic',exact:true})).toHaveValue('dp');
+  await page.getByRole('button',{name:'Saved',exact:true}).click();
+  await expect(page.getByRole('article')).toHaveCount(1);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+  await page.getByRole('button',{name:'Today',exact:true}).click();
+  await page.getByRole('link',{name:'Use in contest'}).click();
+  await page.getByRole('button',{name:'Import practice set'}).click();
+  await expect(page.getByText('Selected problems (3)')).toBeVisible();
+  await page.goto('/');
+  await expect(page.getByText('1 of 3 done')).toBeVisible();
+  await expect(page.getByText(/Testing Round/)).toBeVisible();
+  await expect(page.locator('html')).toHaveAttribute('data-atmosphere','morning');
+  await page.getByText('Appearance',{exact:true}).click();
+  await page.getByLabel('Animate scenery').uncheck();
+  await expect(page.locator('html')).toHaveAttribute('data-scenery','off');
+  await page.clock.setFixedTime(new Date(2026,11,18,22));
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-scenery','off');
+  await expect(page.locator('html')).toHaveAttribute('data-atmosphere','night');
+  await page.getByRole('link',{name:'1 due for review'}).click();
+  await page.getByRole('button',{name:'Reviewed',exact:true}).click();
+  await expect(page.getByRole('status')).toHaveText(/2026-12-21/);
+  expect(errors).toEqual([]);
+});
+
+test('shared set is separate from daily practice and invalid links do not auto-import',async ({page})=>{
+  await page.goto('/training?set=2000A,2001B,2002C');
+  await expect(page.getByRole('heading',{name:'Shared set'})).toBeVisible();
+  await expect(page.getByRole('article')).toHaveCount(3);
+  await page.route('**/training/set?ids=invalid',r=>r.fulfill({headers,status:400,json:{error:'Invalid set'}}));
+  await page.goto('/contests/create?set=invalid');
+  await expect(page.getByRole('alert').filter({hasText:'Invalid set'})).toContainText('Invalid set');
+  await expect(page.getByRole('button',{name:'Import practice set'})).toHaveCount(0);
+});
+
+test('home respects reduced motion, theme and viewport',async ({page})=>{
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('data-scenery','off');
+  await page.getByText('Appearance',{exact:true}).click();
+  await page.getByLabel('Color mode').selectOption('light');
+  await expect(page.locator('html')).toHaveAttribute('data-theme','light');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+  const box=await page.getByLabel('Color mode').boundingBox();
+  expect(box!.x).toBeGreaterThanOrEqual(0);
+  expect(box!.x+box!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+});
+
+test('reset page hydrates, including a missing token',async({page})=>{
+  const errors:string[]=[];
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.goto('/reset-password');
+  await expect(page.getByText(/invalid or missing reset token/i)).toBeVisible();
+  expect(errors).toEqual([]);
+});

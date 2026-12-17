@@ -354,7 +354,7 @@ export default function PracticePage() {
             <img src="/logo.png" alt="DivineCode Logo" style={{ width: 32, height: 32, objectFit: 'contain' }} />
             DivineCode Practice
           </a>
-          <a href="/contests" style={pill}>Contests Arena</a>
+          <div style={{display:"flex",flexWrap:"wrap",gap:10}}><a href="/training" style={pill}>Daily practice</a><a href="/contests" style={pill}>Contests</a></div>
         </nav>
 
         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5 }} style={hero}>
@@ -363,7 +363,7 @@ export default function PracticePage() {
             <h1 style={{ fontSize: 'clamp(28px, 5vw, 48px)', margin: '10px 0', color: 'var(--text-main)' }}>Master Data Structures & Algorithms</h1>
             <p style={{ color: 'var(--text-muted)', fontSize: 'clamp(14px, 2vw, 16px)', maxWidth: 800 }}>
               Solve curated problems using our localized execution environment. 
-              Stuck on a tricky graph problem? Launch the AI Avatar Explainer in the workspace for step-by-step guidance.
+              Stuck on a tricky graph problem? Ask for a hint in the practice editor.
             </p>
           </div>
         </motion.div>
@@ -398,7 +398,7 @@ export default function PracticePage() {
             <p style={{ color: 'var(--text-muted)', marginBottom: 20 }}>Problems contributed by the DivineCode community. Approved for practice.</p>
             
             {communityError ? (
-              <div style={{ padding: 20, background: 'rgba(239, 68, 68, 0.1)', border: '1px solid #ef4444', borderRadius: 12, color: '#ef4444' }}>
+              <div style={{ padding: 20, background: 'rgba(239, 68, 68, 0.1)', border: '1px solid #ef4444', borderRadius: 12, color: 'var(--tone-danger, #ef4444)' }}>
                 <strong>Access Denied:</strong> {communityError}
               </div>
             ) : communityProblems.length === 0 ? (
@@ -477,7 +477,7 @@ export default function PracticePage() {
                 </div>
 
                 {loading ? <ContextLoader context="practice" label="Initializing puzzle engine…" />
-                : dailyLogicalGames.length === 0 ? <p style={{ color: '#f87171', textAlign: 'center', padding: 40 }}>Could not fetch today's puzzles from the server.</p>
+                : dailyLogicalGames.length === 0 ? <p style={{ color: 'var(--tone-danger, #f87171)', textAlign: 'center', padding: 40 }}>Could not fetch today's puzzles from the server.</p>
                 : (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 30 }}>
                     {dailyLogicalGames.map((q, idx) => (
@@ -493,7 +493,7 @@ export default function PracticePage() {
                             const showCorrect = logicalScore !== null && q.correctIndex === optIdx;
                             const showWrong = logicalScore !== null && isSelected && q.correctIndex !== optIdx;
                             return (
-                              <button key={optIdx} disabled={logicalScore !== null} onClick={() => { setLogicalAnswers(prev => ({ ...prev, [q.id]: optIdx })); if (!isStopwatchRunning && stopwatchTime === 0) setIsStopwatchRunning(true); }} style={{ padding: '12px 16px', borderRadius: 8, textAlign: 'left', cursor: logicalScore !== null ? 'default' : 'pointer', transition: '0.2s', background: showCorrect ? 'rgba(74,222,128,0.2)' : showWrong ? 'rgba(248,113,113,0.2)' : isSelected ? 'var(--accent-glow)' : 'var(--bg-panel-solid)', border: `1px solid ${showCorrect ? '#4ade80' : showWrong ? '#f87171' : isSelected ? 'var(--accent-primary)' : 'var(--border-color)'}`, color: showCorrect ? '#4ade80' : showWrong ? '#f87171' : 'var(--text-main)' }}>
+                              <button key={optIdx} disabled={logicalScore !== null} onClick={() => { setLogicalAnswers(prev => ({ ...prev, [q.id]: optIdx })); if (!isStopwatchRunning && stopwatchTime === 0) setIsStopwatchRunning(true); }} style={{ padding: '12px 16px', borderRadius: 8, textAlign: 'left', cursor: logicalScore !== null ? 'default' : 'pointer', transition: '0.2s', background: showCorrect ? 'rgba(74,222,128,0.2)' : showWrong ? 'rgba(248,113,113,0.2)' : isSelected ? 'var(--accent-glow)' : 'var(--bg-panel-solid)', border: `1px solid ${showCorrect ? '#4ade80' : showWrong ? '#f87171' : isSelected ? 'var(--accent-primary)' : 'var(--border-color)'}`, color: showCorrect ? 'var(--tone-positive, #4ade80)' : showWrong ? 'var(--tone-danger, #f87171)' : 'var(--text-main)' }}>
                                 {String.fromCharCode(65 + optIdx)}. {opt}
                               </button>
                             );
@@ -501,8 +501,8 @@ export default function PracticePage() {
                         </div>
                       </div>
                     ))}
-                    {logicalScore === null ? <button onClick={submitLogicalGames} style={{ background: 'var(--accent-primary)', color: '#000', padding: 16, borderRadius: 12, border: 'none', fontSize: 18, fontWeight: 'bold', cursor: 'pointer', marginTop: 10 }}>Submit Answers & Stop Clock</button>
-                    : <div style={{ background: 'linear-gradient(135deg, rgba(74,222,128,0.2), var(--accent-glow))', padding: 25, borderRadius: 12, border: '1px solid var(--accent-primary)', textAlign: 'center' }}><h3 style={{ margin: '0 0 10px', fontSize: 24, color: 'var(--text-main)' }}>Session Complete!</h3><p style={{ margin: 0, fontSize: 18, color: 'var(--text-muted)' }}>You scored <strong style={{ color: '#4ade80' }}>{logicalScore} / {dailyLogicalGames.length}</strong> in <strong style={{ color: 'var(--accent-primary)' }}>{formatTime(stopwatchTime)}</strong>.</p></div>}
+                    {logicalScore === null ? <button onClick={submitLogicalGames} style={{ background: 'var(--accent-primary)', color: 'var(--on-accent, #000)', padding: 16, borderRadius: 12, border: 'none', fontSize: 18, fontWeight: 'bold', cursor: 'pointer', marginTop: 10 }}>Submit Answers & Stop Clock</button>
+                    : <div style={{ background: 'linear-gradient(135deg, rgba(74,222,128,0.2), var(--accent-glow))', padding: 25, borderRadius: 12, border: '1px solid var(--accent-primary)', textAlign: 'center' }}><h3 style={{ margin: '0 0 10px', fontSize: 24, color: 'var(--text-main)' }}>Session Complete!</h3><p style={{ margin: 0, fontSize: 18, color: 'var(--text-muted)' }}>You scored <strong style={{ color: 'var(--tone-positive, #4ade80)' }}>{logicalScore} / {dailyLogicalGames.length}</strong> in <strong style={{ color: 'var(--accent-primary)' }}>{formatTime(stopwatchTime)}</strong>.</p></div>}
                   </div>
                 )}
               </>
@@ -514,15 +514,15 @@ export default function PracticePage() {
                 <p style={{ color: 'var(--text-muted)', marginBottom: 30 }}>Convert numbers quickly between Binary, Decimal, and Hexadecimal.</p>
                 <div style={{ background: 'var(--bg-card)', display: 'inline-block', padding: 30, borderRadius: 16, border: '1px solid var(--border-color)' }}>
                   <div style={{ fontSize: 20, color: 'var(--text-main)', marginBottom: 20 }}>
-                    Convert Base <strong style={{color:'#fbbf24'}}>{baseQuestion.from}</strong> <br/>
+                    Convert Base <strong style={{color:'var(--tone-gold, #fbbf24)'}}>{baseQuestion.from}</strong> <br/>
                     <span style={{ fontSize: 40, fontWeight: 'bold', display: 'block', margin: '15px 0', color: 'var(--accent-primary)' }}>{baseQuestion.val.toString(baseQuestion.from).toUpperCase()}</span>
-                    to Base <strong style={{color:'#fbbf24'}}>{baseQuestion.to}</strong>
+                    to Base <strong style={{color:'var(--tone-gold, #fbbf24)'}}>{baseQuestion.to}</strong>
                   </div>
                   <form onSubmit={handleBaseSubmit} style={{ display: 'flex', gap: 10, justifyContent: 'center' }}>
                     <input autoFocus value={baseInput} onChange={e => setBaseInput(e.target.value)} placeholder="Answer" style={{ padding: 12, borderRadius: 8, border: '1px solid var(--accent-primary)', background: 'var(--bg-panel-solid)', color: 'var(--text-main)', fontSize: 18, width: 150, textAlign: 'center', outline: 'none' }} />
-                    <button type="submit" style={{ background: 'var(--accent-primary)', color: '#000', border: 'none', padding: '0 20px', borderRadius: 8, fontWeight: 'bold', cursor: 'pointer' }}>Enter</button>
+                    <button type="submit" style={{ background: 'var(--accent-primary)', color: 'var(--on-accent, #000)', border: 'none', padding: '0 20px', borderRadius: 8, fontWeight: 'bold', cursor: 'pointer' }}>Enter</button>
                   </form>
-                  <p style={{ marginTop: 20, color: '#4ade80', fontWeight: 'bold' }}>Streak: {baseScore} 🔥</p>
+                  <p style={{ marginTop: 20, color: 'var(--tone-positive, #4ade80)', fontWeight: 'bold' }}>Streak: {baseScore} 🔥</p>
                 </div>
               </div>
             )}
@@ -537,7 +537,7 @@ export default function PracticePage() {
                   </pre>
                   
                   {bigOFeedback ? (
-                     <div style={{ height: 120, display: 'flex', alignItems: 'center', fontSize: 24, color: bigOFeedback.includes('Correct') ? '#4ade80' : '#f87171' }}>
+                     <div style={{ height: 120, display: 'flex', alignItems: 'center', fontSize: 24, color: bigOFeedback.includes('Correct') ? 'var(--tone-positive, #4ade80)' : 'var(--tone-danger, #f87171)' }}>
                        {bigOFeedback}
                      </div>
                   ) : (
@@ -549,7 +549,7 @@ export default function PracticePage() {
                       ))}
                     </div>
                   )}
-                  <p style={{ marginTop: 20, color: '#4ade80', fontWeight: 'bold' }}>Score: {bigOScore}</p>
+                  <p style={{ marginTop: 20, color: 'var(--tone-positive, #4ade80)', fontWeight: 'bold' }}>Score: {bigOScore}</p>
                 </div>
               </div>
             )}
@@ -577,7 +577,7 @@ export default function PracticePage() {
                  </div>
                  <div style={{ marginTop: 20 }}>
                    <span style={{ color: 'var(--text-muted)', marginRight: 20 }}>Moves: <strong style={{ color: 'var(--text-main)' }}>{puzzleMoves}</strong></span>
-                   <button onClick={initPuzzle} style={{ background: 'transparent', color: '#f87171', border: '1px solid rgba(248,113,113,0.4)', padding: '5px 15px', borderRadius: 8, cursor: 'pointer' }}>Reset</button>
+                   <button onClick={initPuzzle} style={{ background: 'transparent', color: 'var(--tone-danger, #f87171)', border: '1px solid rgba(248,113,113,0.4)', padding: '5px 15px', borderRadius: 8, cursor: 'pointer' }}>Reset</button>
                  </div>
               </div>
             )}
@@ -607,7 +607,7 @@ export default function PracticePage() {
             )}
 
             <div style={{ display: 'flex', gap: 12, marginBottom: 20, flexWrap: 'wrap' }}>
-              <input placeholder="Search 5000+ questions or topics..." value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} style={{ ...filterInput, flex: 1, minWidth: 250 }} />
+              <input placeholder="Search problems or topics…" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} style={{ ...filterInput, flex: 1, minWidth: 250 }} />
               <select value={difficultyFilter} onChange={(e) => setDifficultyFilter(e.target.value)} style={filterInput}>
                 <option value="All">All Difficulties</option>
                 <option value="Easy">Easy</option>
@@ -662,7 +662,7 @@ export default function PracticePage() {
                                 {hasDescription ? (
                                   <div dangerouslySetInnerHTML={{ __html: p.descriptionHtml.substring(0, 120) + '...' }} />
                                 ) : (
-                                  <div style={{ background: 'rgba(239,68,68,0.06)', padding: '6px 12px', borderRadius: 8, border: '1px solid rgba(239,68,68,0.2)', fontSize: 13, color: '#f87171', display: 'inline-block' }}>
+                                  <div style={{ background: 'rgba(239,68,68,0.06)', padding: '6px 12px', borderRadius: 8, border: '1px solid rgba(239,68,68,0.2)', fontSize: 13, color: 'var(--tone-danger, #f87171)', display: 'inline-block' }}>
                                     <span>Problem text hidden. </span>
                                     {p.originalUrl && (
                                       <a href={p.originalUrl} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} style={{ color: 'var(--accent-primary)', fontWeight: 'bold', marginLeft: 6, textDecoration: 'underline' }}>
@@ -705,7 +705,7 @@ export default function PracticePage() {
             >
               <div style={chatBody}>
                 {chatMessages.map((msg, i) => (
-                   <div key={i} style={{ ...chatBubble, alignSelf: msg.role === 'user' ? 'flex-end' : 'flex-start', background: msg.role === 'user' ? 'var(--accent-primary)' : 'var(--bg-card)', color: msg.role === 'user' ? '#000' : 'var(--text-main)' }}>
+                   <div key={i} style={{ ...chatBubble, alignSelf: msg.role === 'user' ? 'flex-end' : 'flex-start', background: msg.role === 'user' ? 'var(--accent-primary)' : 'var(--bg-card)', color: msg.role === 'user' ? 'var(--on-accent, #000)' : 'var(--text-main)' }}>
                      {msg.text}
                      {msg.image && <img src={msg.image} alt="Uploaded" style={{ width: '100%', borderRadius: 8, marginTop: 10 }} />}
                    </div>
@@ -765,10 +765,10 @@ const tableContainer: CSSProperties = { background: 'var(--bg-panel)', borderRad
 const tagStyle: CSSProperties = { background: 'var(--accent-glow)', color: 'var(--accent-primary)', padding: '4px 8px', borderRadius: 6, fontSize: 12, fontWeight: 600, border: '1px solid var(--accent-glow)' };
 
 const floatingAiWrapper: CSSProperties = { position: 'fixed', bottom: 30, right: 30, zIndex: 50, display: 'flex', flexDirection: 'column', alignItems: 'flex-end' };
-const floatingBtn: CSSProperties = { background: 'var(--accent-primary)', color: '#000', border: 'none', padding: '15px 25px', borderRadius: 999, fontSize: 16, fontWeight: 'bold', cursor: 'pointer', boxShadow: '0 10px 25px var(--accent-glow)' };
+const floatingBtn: CSSProperties = { background: 'var(--accent-primary)', color: 'var(--on-accent, #000)', border: 'none', padding: '15px 25px', borderRadius: 999, fontSize: 16, fontWeight: 'bold', cursor: 'pointer', boxShadow: '0 10px 25px var(--accent-glow)' };
 const avatarImg: CSSProperties = { width: 30, height: 30, background: 'var(--bg-main)', borderRadius: '50%', display: 'grid', placeItems: 'center', fontSize: 18 };
 const chatBody: CSSProperties = { flex: 1, padding: 16, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 12 };
 const chatBubble: CSSProperties = { maxWidth: '85%', padding: '10px 14px', borderRadius: 12, fontSize: 14, lineHeight: 1.5, whiteSpace: 'pre-wrap', wordBreak: 'break-word', border: '1px solid var(--border-color)' };
 const chatFooter: CSSProperties = { padding: 12, background: 'var(--bg-panel)', borderTop: '1px solid var(--border-color)', display: 'flex', gap: 8, alignItems: 'center' };
 const chatInputStyle: CSSProperties = { flex: 1, background: 'var(--bg-card)', border: '1px solid var(--border-color)', color: 'var(--text-main)', borderRadius: 8, padding: '8px 12px', outline: 'none' };
-const sendBtn: CSSProperties = { background: 'var(--accent-primary)', color: '#000', border: 'none', width: 40, height: 36, borderRadius: 8, cursor: 'pointer', fontWeight: 'bold' };
+const sendBtn: CSSProperties = { background: 'var(--accent-primary)', color: 'var(--on-accent, #000)', border: 'none', width: 40, height: 36, borderRadius: 8, cursor: 'pointer', fontWeight: 'bold' };

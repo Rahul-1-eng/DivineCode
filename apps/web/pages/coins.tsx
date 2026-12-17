@@ -31,10 +31,10 @@ function loadRazorpay(): Promise<void> {
 }
 
 const STATUS_META: Record<string, { label: string; color: string }> = {
-  PENDING_PAYMENT: { label: 'Awaiting Your Payment', color: '#fbbf24' },
-  AWAITING_VERIFICATION: { label: 'Payment Under Verification', color: '#22d3ee' },
-  CREDITED: { label: 'Credited ✓', color: '#4ade80' },
-  CANCELLED: { label: 'Cancelled', color: '#f87171' }
+  PENDING_PAYMENT: { label: 'Awaiting Your Payment', color: 'var(--tone-gold, #fbbf24)' },
+  AWAITING_VERIFICATION: { label: 'Payment Under Verification', color: 'var(--tone-link, #22d3ee)' },
+  CREDITED: { label: 'Credited ✓', color: 'var(--tone-positive, #4ade80)' },
+  CANCELLED: { label: 'Cancelled', color: 'var(--tone-danger, #f87171)' }
 };
 
 const STYLES: Record<string, React.CSSProperties> = {
@@ -163,7 +163,7 @@ export default function CoinsWallet() {
         name: order.name,
         description: order.description,
         prefill: order.prefill,
-        theme: { color: '#6366f1' },
+        theme: { color: 'var(--tone-violet, #6366f1)' },
         modal: { ondismiss: () => setPayingId(null) },
         handler: async (resp: any) => {
           try {
@@ -260,14 +260,14 @@ export default function CoinsWallet() {
           </div>
           <div style={{ padding: '14px 26px', borderRadius: 16, background: 'var(--bg-card)', border: '1px solid var(--border-color)', textAlign: 'center' }}>
             <div style={{ fontSize: 12, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: 1 }}>Balance</div>
-            <div style={{ fontSize: 28, fontWeight: 900, color: '#fbbf24' }}>{balance} 🪙</div>
+            <div style={{ fontSize: 28, fontWeight: 900, color: 'var(--tone-gold, #fbbf24)' }}>{balance} 🪙</div>
           </div>
         </div>
 
         {/* Lucky day banner */}
         {luckyDeal?.label && (
           <motion.div initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }}
-            style={{ padding: '14px 20px', borderRadius: 14, background: 'rgba(74,222,128,0.09)', border: '1px solid rgba(74,222,128,0.4)', color: '#4ade80', fontWeight: 700, fontSize: 14 }}>
+            style={{ padding: '14px 20px', borderRadius: 14, background: 'rgba(74,222,128,0.09)', border: '1px solid rgba(74,222,128,0.4)', color: 'var(--tone-positive, #4ade80)', fontWeight: 700, fontSize: 14 }}>
             {luckyDeal.label}
           </motion.div>
         )}
@@ -307,7 +307,7 @@ export default function CoinsWallet() {
                   {p.tag && (
                     <span style={{ position: 'absolute', top: -10, right: 12, padding: '3px 12px', borderRadius: 999, fontSize: 11, fontWeight: 800, background: 'linear-gradient(135deg,#a5b4fc,#22d3ee)', color: '#020617' }}>{p.tag}</span>
                   )}
-                  <div style={{ fontSize: 30, fontWeight: 900, color: '#fbbf24' }}>{p.coins} 🪙</div>
+                  <div style={{ fontSize: 30, fontWeight: 900, color: 'var(--tone-gold, #fbbf24)' }}>{p.coins} 🪙</div>
                   <div style={{ fontSize: 20, fontWeight: 800 }}>
                     {slashed && <span style={{ textDecoration: 'line-through', color: 'var(--text-muted)', fontSize: 14, marginRight: 8 }}>₹{p.priceInr}</span>}
                     ₹{price}
@@ -327,7 +327,7 @@ export default function CoinsWallet() {
           {payment && (
             <motion.section initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
               style={{ ...STYLES.panel, border: '1px solid rgba(251,191,36,0.5)', background: 'rgba(251,191,36,0.06)' }}>
-              <h2 style={{ ...STYLES.sectionTitle, color: '#fbbf24' }}>Complete Your Payment — ₹{payment.amountInr} for {payment.coins} 🪙</h2>
+              <h2 style={{ ...STYLES.sectionTitle, color: 'var(--tone-gold, #fbbf24)' }}>Complete Your Payment — ₹{payment.amountInr} for {payment.coins} 🪙</h2>
 
               {(payment.razorpayAvailable || razorpayAvailable) && (
                 <div style={{ marginBottom: 18, paddingBottom: 18, borderBottom: '1px dashed var(--border-color)' }}>
@@ -350,7 +350,7 @@ export default function CoinsWallet() {
                 </strong>{' '}
                 from any UPI app, then submit the UTR below.
               </p>
-              <a href={payment.upiLink} style={{ display: 'inline-block', marginBottom: 16, fontSize: 13, color: '#22d3ee' }}>
+              <a href={payment.upiLink} style={{ display: 'inline-block', marginBottom: 16, fontSize: 13, color: 'var(--tone-link, #22d3ee)' }}>
                 📱 Open in UPI app
               </a>
               <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
@@ -369,14 +369,14 @@ export default function CoinsWallet() {
         {/* Admin: pending UTR verifications */}
         {isAdmin && pendingVerifications.length > 0 && (
           <section style={{ ...STYLES.panel, border: '1px solid rgba(34,211,238,0.4)' }}>
-            <h2 style={{ ...STYLES.sectionTitle, color: '#22d3ee' }}>🔐 Admin — UTRs Awaiting Verification</h2>
+            <h2 style={{ ...STYLES.sectionTitle, color: 'var(--tone-link, #22d3ee)' }}>🔐 Admin — UTRs Awaiting Verification</h2>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
               {pendingVerifications.map(p => (
                 <div key={p.id} style={{ display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center', justifyContent: 'space-between', padding: 14, borderRadius: 12, background: 'var(--bg-card)', border: '1px solid var(--border-color)' }}>
                   <div style={{ fontSize: 13.5, lineHeight: 1.6 }}>
                     <strong>{p.user?.username || p.user?.email}</strong> · {p.coins} 🪙 for ₹{p.amountInr}
                     {p.couponCode ? <> · coupon <code>{p.couponCode}</code></> : null}
-                    <br />UTR: <code style={{ color: '#fbbf24' }}>{p.upiTransactionRef}</code>
+                    <br />UTR: <code style={{ color: 'var(--tone-gold, #fbbf24)' }}>{p.upiTransactionRef}</code>
                   </div>
                   <button onClick={() => adminVerify(p.id)} style={STYLES.primaryBtn}>✓ Verify & Credit</button>
                 </div>
@@ -407,10 +407,10 @@ export default function CoinsWallet() {
                 {coupons.map(c => (
                   <div key={c.id} style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', justifyContent: 'space-between', padding: '10px 14px', borderRadius: 10, background: 'var(--bg-card)', border: '1px solid var(--border-color)', fontSize: 13 }}>
                     <span>
-                      <code style={{ fontWeight: 800, color: '#a5b4fc' }}>{c.code}</code> · {c.percentOff}% · {c.appliesTo}
+                      <code style={{ fontWeight: 800, color: 'var(--tone-violet, #a5b4fc)' }}>{c.code}</code> · {c.percentOff}% · {c.appliesTo}
                       · used {c.usedCount}{c.maxUses ? `/${c.maxUses}` : ''}
                       {c.expiresAt ? ` · expires ${new Date(c.expiresAt).toLocaleDateString('en-IN')}` : ''}
-                      {!c.active && <strong style={{ color: '#f87171' }}> · INACTIVE</strong>}
+                      {!c.active && <strong style={{ color: 'var(--tone-danger, #f87171)' }}> · INACTIVE</strong>}
                     </span>
                     {c.active && <button onClick={() => deactivateCoupon(c.id)} style={{ ...STYLES.ghostBtn, padding: '6px 14px', fontSize: 12 }}>Deactivate</button>}
                   </div>
@@ -436,7 +436,7 @@ export default function CoinsWallet() {
                     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center', justifyContent: 'space-between' }}>
                       <div style={{ fontSize: 14 }}>
                         <strong>{p.coins} 🪙</strong> for ₹{p.amountInr}
-                        {p.discountInr > 0 && <span style={{ color: '#4ade80', fontSize: 12.5 }}> (saved ₹{p.discountInr}{p.couponCode ? ` · ${p.couponCode}` : ''})</span>}
+                        {p.discountInr > 0 && <span style={{ color: 'var(--tone-positive, #4ade80)', fontSize: 12.5 }}> (saved ₹{p.discountInr}{p.couponCode ? ` · ${p.couponCode}` : ''})</span>}
                         <span style={{ display: 'block', fontSize: 12, color: 'var(--text-muted)' }}>{new Date(p.createdAt).toLocaleString('en-IN')}</span>
                       </div>
                       <span style={{ padding: '5px 14px', borderRadius: 999, fontSize: 12, fontWeight: 800, color: meta.color, border: `1px solid ${meta.color}` }}>{meta.label}</span>

@@ -3,8 +3,8 @@ import { fetchApi } from '../lib/api';
 
 export type CatalogProblem = { id: string; title: string; rating: number; tags: string[]; solvedCount: number; url: string };
 type Result = { problems: CatalogProblem[]; total: number; nextOffset: number | null; fetchedAt: string; stale: boolean };
-const TOPICS = ['', 'implementation', 'math', 'greedy', 'constructive algorithms', 'brute force', 'binary search', 'sortings', 'two pointers', 'dp', 'graphs', 'dfs and similar', 'trees', 'data structures', 'strings', 'number theory', 'combinatorics', 'bitmasks', 'dsu', 'shortest paths'];
-const LABELS: Record<string,string> = { '': 'All topics', dp: 'Dynamic programming', dsu: 'Disjoint set union', sortings: 'Sorting', 'dfs and similar': 'DFS & traversal' };
+export const TOPICS = ['', 'implementation', 'math', 'greedy', 'constructive algorithms', 'brute force', 'binary search', 'sortings', 'two pointers', 'dp', 'graphs', 'dfs and similar', 'trees', 'data structures', 'strings', 'number theory', 'combinatorics', 'bitmasks', 'dsu', 'shortest paths'];
+export const LABELS: Record<string,string> = { '': 'All topics', dp: 'Dynamic programming', dsu: 'Disjoint set union', sortings: 'Sorting', 'dfs and similar': 'DFS & traversal' };
 const LEVELS = [{ label:'Beginner · 800–1200', min:800,max:1200 }, { label:'Intermediate · 1300–1800', min:1300,max:1800 }, { label:'Advanced · 1900–2400', min:1900,max:2400 }, { label:'Expert · 2500–3500', min:2500,max:3500 }, { label:'All ratings', min:800,max:3500 }];
 const control = { padding:'10px 12px', background:'var(--bg-panel-solid)', color:'var(--text-main)', border:'1px solid var(--border-color)', borderRadius:8, minWidth:0, width:'100%', boxSizing:'border-box' as const };
 const action = { ...control, width:'auto', fontWeight:600, cursor:'pointer' };

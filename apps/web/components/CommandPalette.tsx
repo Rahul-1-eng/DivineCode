@@ -85,7 +85,7 @@ export default function CommandPalette() {
             exit={{ opacity: 0, scale: 0.95, y: -20 }}
             transition={{ duration: 0.15 }}
             onClick={(e) => e.stopPropagation()}
-            style={{ width: '90%', maxWidth: 600, background: 'var(--bg-panel-solid)', borderRadius: 16, border: '1px solid var(--border-color)', boxShadow: '0 25px 50px -12px rgba(0,0,0,0.5)', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}
+            style={{ width: '90%', maxWidth: 600, background: 'var(--bg-panel-solid)', borderRadius: 16, border: '1px solid var(--border-color)', boxShadow: 'var(--light-shadow, 0 25px 50px -12px rgba(0,0,0,0.5))', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}
           >
             {/* Input Area */}
             <div style={{ display: 'flex', alignItems: 'center', padding: '16px 20px', borderBottom: '1px solid var(--border-color)' }}>
@@ -131,7 +131,7 @@ export default function CommandPalette() {
                       {results.contests.map((c: any) => (
                         <div key={c.id} onClick={() => navigateTo(`/contests/${c.id}`)} style={{ display: 'flex', justifyContent: 'space-between', padding: '12px', borderRadius: 8, cursor: 'pointer', background: 'transparent', transition: 'background 0.2s' }} onMouseEnter={(e) => e.currentTarget.style.background = 'var(--table-hover)'} onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}>
                           <div style={{ color: 'var(--text-main)', fontWeight: 500 }}>{c.title}</div>
-                          <div style={{ color: c.status === 'RUNNING' ? '#4ade80' : 'var(--text-muted)', fontSize: 14, fontWeight: 'bold' }}>{c.status}</div>
+                          <div style={{ color: c.status === 'RUNNING' ? 'var(--tone-positive, #4ade80)' : 'var(--text-muted)', fontSize: 14, fontWeight: 'bold' }}>{c.status}</div>
                         </div>
                       ))}
                     </div>
@@ -144,7 +144,7 @@ export default function CommandPalette() {
                       {results.problems.map((p: any) => (
                         <div key={p.id} onClick={() => navigateTo(`/practice/${p.id}`)} style={{ display: 'flex', justifyContent: 'space-between', padding: '12px', borderRadius: 8, cursor: 'pointer', background: 'transparent', transition: 'background 0.2s' }} onMouseEnter={(e) => e.currentTarget.style.background = 'var(--table-hover)'} onMouseLeave={(e) => e.currentTarget.style.background = 'transparent'}>
                           <div style={{ color: 'var(--text-main)', fontWeight: 500 }}>{p.title}</div>
-                          <div style={{ color: p.difficultyLabel === 'Easy' ? '#4ade80' : p.difficultyLabel === 'Medium' ? '#fbbf24' : '#f87171', fontSize: 14 }}>{p.difficultyLabel || 'Unrated'}</div>
+                          <div style={{ color: p.difficultyLabel === 'Easy' ? 'var(--tone-positive, #4ade80)' : p.difficultyLabel === 'Medium' ? 'var(--tone-gold, #fbbf24)' : 'var(--tone-danger, #f87171)', fontSize: 14 }}>{p.difficultyLabel || 'Unrated'}</div>
                         </div>
                       ))}
                     </div>

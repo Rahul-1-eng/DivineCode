@@ -201,7 +201,7 @@ export default function InterviewPage() {
           </a>
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
             {profile?.role === 'ADMIN' && (
-              <button onClick={() => setViewMode(viewMode === 'ADMIN' ? 'PRACTICE' : 'ADMIN')} style={{...pill, background: viewMode === 'ADMIN' ? 'var(--accent-primary)' : 'var(--bg-panel-solid)', color: viewMode === 'ADMIN' ? '#000' : 'var(--text-main)', cursor: 'pointer'}}>
+              <button onClick={() => setViewMode(viewMode === 'ADMIN' ? 'PRACTICE' : 'ADMIN')} style={{...pill, background: viewMode === 'ADMIN' ? 'var(--accent-primary)' : 'var(--bg-panel-solid)', color: viewMode === 'ADMIN' ? 'var(--on-accent, #000)' : 'var(--text-main)', cursor: 'pointer'}}>
                 🛡️ Admin ({pendingQs.length})
               </button>
             )}
@@ -278,18 +278,18 @@ export default function InterviewPage() {
                       {isPlatformOwner && (
                         <button 
                           onClick={() => handleDeleteQuestion(currentQ.id)}
-                          style={{ background: 'transparent', border: '1px solid #f87171', color: '#f87171', borderRadius: 999, padding: '6px 14px', cursor: 'pointer', fontSize: 13, fontWeight: 'bold' }}
+                          style={{ background: 'transparent', border: '1px solid #f87171', color: 'var(--tone-danger, #f87171)', borderRadius: 999, padding: '6px 14px', cursor: 'pointer', fontSize: 13, fontWeight: 'bold' }}
                         >
                           🗑️ Delete Question
                         </button>
                       )}
                       <button 
                         onClick={() => updateProgress(currentQ.id, 'REVIEWING')} 
-                        style={{...statusBtn, background: progress[currentQ.id] === 'REVIEWING' ? 'rgba(251,191,36,.15)' : 'transparent', color: progress[currentQ.id] === 'REVIEWING' ? '#fbbf24' : 'var(--text-muted)', borderColor: progress[currentQ.id] === 'REVIEWING' ? '#fbbf24' : 'var(--border-color)'}}
+                        style={{...statusBtn, background: progress[currentQ.id] === 'REVIEWING' ? 'rgba(251,191,36,.15)' : 'transparent', color: progress[currentQ.id] === 'REVIEWING' ? 'var(--tone-gold, #fbbf24)' : 'var(--text-muted)', borderColor: progress[currentQ.id] === 'REVIEWING' ? '#fbbf24' : 'var(--border-color)'}}
                       >⚠️ Needs Review</button>
                       <button 
                         onClick={() => updateProgress(currentQ.id, 'MASTERED')} 
-                        style={{...statusBtn, background: progress[currentQ.id] === 'MASTERED' ? 'rgba(34,197,94,.15)' : 'transparent', color: progress[currentQ.id] === 'MASTERED' ? '#4ade80' : 'var(--text-muted)', borderColor: progress[currentQ.id] === 'MASTERED' ? '#4ade80' : 'var(--border-color)'}}
+                        style={{...statusBtn, background: progress[currentQ.id] === 'MASTERED' ? 'rgba(34,197,94,.15)' : 'transparent', color: progress[currentQ.id] === 'MASTERED' ? 'var(--tone-positive, #4ade80)' : 'var(--text-muted)', borderColor: progress[currentQ.id] === 'MASTERED' ? '#4ade80' : 'var(--border-color)'}}
                       >✅ Mastered</button>
                     </div>
                   </div>
@@ -297,7 +297,7 @@ export default function InterviewPage() {
                   <h2 style={{ fontSize: 'clamp(20px, 4vw, 24px)', margin: '0 0 30px 0', lineHeight: 1.5, color: 'var(--text-main)' }}>{currentQ.prompt}</h2>
 
                   <div style={{ display: 'flex', gap: 10, marginBottom: 20, flexWrap: 'wrap' }}>
-                    <button onClick={() => setIsMockMode(false)} style={{...pill, background: !isMockMode ? 'var(--accent-primary)' : 'var(--bg-panel-solid)', color: !isMockMode ? '#000' : 'var(--text-main)', border: `1px solid ${!isMockMode ? 'var(--accent-primary)' : 'var(--border-color)'}`}}>MCQ Drill</button>
+                    <button onClick={() => setIsMockMode(false)} style={{...pill, background: !isMockMode ? 'var(--accent-primary)' : 'var(--bg-panel-solid)', color: !isMockMode ? 'var(--on-accent, #000)' : 'var(--text-main)', border: `1px solid ${!isMockMode ? 'var(--accent-primary)' : 'var(--border-color)'}`}}>MCQ Drill</button>
                     <button onClick={() => setIsMockMode(true)} style={{...pill, background: isMockMode ? '#818cf8' : 'var(--bg-panel-solid)', color: isMockMode ? '#fff' : 'var(--text-main)', border: `1px solid ${isMockMode ? '#818cf8' : 'var(--border-color)'}`}}>Voice Mock 🎙️</button>
                   </div>
 
@@ -316,7 +316,7 @@ export default function InterviewPage() {
 
                           return (
                             <button key={i} disabled={reveal} onClick={() => setSelectedOption(i)} style={{...styleToUse, opacity: reveal && !isCorrect && !isSelected ? 0.6 : 1}}>
-                              <span style={{ fontWeight: 'bold', marginRight: 15, color: reveal && isCorrect ? '#4ade80' : 'var(--accent-primary)', fontSize: 16 }}>{String.fromCharCode(65 + i)}.</span> 
+                              <span style={{ fontWeight: 'bold', marginRight: 15, color: reveal && isCorrect ? 'var(--tone-positive, #4ade80)' : 'var(--accent-primary)', fontSize: 16 }}>{String.fromCharCode(65 + i)}.</span>
                               <span style={{ fontSize: 16 }}>{opt}</span>
                             </button>
                           );
@@ -325,7 +325,7 @@ export default function InterviewPage() {
                       
                       {selectedOption !== null && (
                         <div style={{ marginTop: 24, padding: 20, borderRadius: 16, background: selectedOption === currentQ.correctIndex ? 'rgba(34,197,94,.1)' : 'rgba(248,113,113,.1)', border: `1px solid ${selectedOption === currentQ.correctIndex ? 'rgba(34,197,94,.3)' : 'rgba(248,113,113,.3)'}` }}>
-                          <strong style={{ color: selectedOption === currentQ.correctIndex ? '#4ade80' : '#f87171', fontSize: 18 }}>
+                          <strong style={{ color: selectedOption === currentQ.correctIndex ? 'var(--tone-positive, #4ade80)' : 'var(--tone-danger, #f87171)', fontSize: 18 }}>
                             {selectedOption === currentQ.correctIndex ? '✅ Correct! Marking as Mastered.' : `❌ Incorrect. The correct answer was ${String.fromCharCode(65 + currentQ.correctIndex)}.`}
                           </strong>
                           {currentQ.expectedAnswer && (
@@ -417,8 +417,8 @@ const eyebrow: CSSProperties = { color: 'var(--accent-primary)', fontWeight: 900
 const filters: CSSProperties = { display: 'flex', gap: 14, alignItems: 'center', flexWrap: 'wrap', padding: 18, borderRadius: 22, background: 'var(--bg-panel)', border: '1px solid var(--border-color)', marginBottom: 18 };
 const input: CSSProperties = { padding: 12, borderRadius: 14, background: 'var(--bg-card)', color: 'var(--text-main)', border: '1px solid var(--border-color)', width: '100%', boxSizing: 'border-box', outline: 'none' };
 const button: CSSProperties = { padding: '11px 18px', borderRadius: 999, border: 0, background: 'linear-gradient(135deg,#a5b4fc,#22d3ee)', color: '#000', fontWeight: 900, cursor: 'pointer' };
-const card: CSSProperties = { padding: 'clamp(20px, 4vw, 30px)', borderRadius: 24, border: '1px solid var(--border-color)', background: 'var(--bg-panel)', boxSizing: 'border-box', boxShadow: '0 20px 40px rgba(0,0,0,0.1)' };
-const tag: CSSProperties = { color: '#000', background: 'var(--accent-primary)', padding: '6px 12px', borderRadius: 999, fontWeight: 900, fontSize: 13 };
+const card: CSSProperties = { padding: 'clamp(20px, 4vw, 30px)', borderRadius: 24, border: '1px solid var(--border-color)', background: 'var(--bg-panel)', boxSizing: 'border-box', boxShadow: 'var(--light-shadow, 0 20px 40px rgba(0,0,0,0.1))' };
+const tag: CSSProperties = { color: 'var(--on-accent, #000)', background: 'var(--accent-primary)', padding: '6px 12px', borderRadius: 999, fontWeight: 900, fontSize: 13 };
 const optionGrid: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 12 };
 const option: CSSProperties = { padding: 18, borderRadius: 16, background: 'var(--bg-card)', color: 'var(--text-main)', border: '1px solid var(--border-color)', cursor: 'pointer', textAlign: 'left', fontSize: 15, transition: 'all 0.2s' };
 const selected: CSSProperties = { ...option, border: '1px solid var(--accent-primary)', background: 'var(--accent-glow)', cursor: 'default' };

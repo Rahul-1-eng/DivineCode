@@ -66,9 +66,9 @@ export default function ContestHistoryPage() {
         <a href="/" style={linkStyle}>DivineCode</a>
       </nav>
       <header style={{ margin: '36px 0 24px' }}>
-        <p style={{ color: '#818cf8', fontWeight: 700, letterSpacing: 1.5, textTransform: 'uppercase' }}>Your competition record</p>
+        <p style={{ color: 'var(--tone-violet, #818cf8)', fontWeight: 700, letterSpacing: 1.5, textTransform: 'uppercase' }}>Your competition record</p>
         <h1 style={{ fontSize: 'clamp(32px, 6vw, 48px)', margin: '8px 0' }}>Contest history</h1>
-        <p style={{ color: '#94a3b8', lineHeight: 1.6 }}>Official finishes, standings, and rating snapshots from completed contests.</p>
+        <p style={{ color: 'var(--tone-label, #94a3b8)', lineHeight: 1.6 }}>Official finishes, standings, and rating snapshots from completed contests.</p>
       </header>
 
       {status === 'loading' && <p role="status">Checking your sign-in…</p>}
@@ -87,7 +87,7 @@ export default function ContestHistoryPage() {
       {status === 'authenticated' && !loading && !error && items.length === 0 && (
         <section style={panelStyle}>
           <h2>No completed contests yet</h2>
-          <p style={{ color: '#94a3b8' }}>Join an official contest and your results will appear here after it is finalized.</p>
+          <p style={{ color: 'var(--tone-label, #94a3b8)' }}>Join an official contest and your results will appear here after it is finalized.</p>
           <a href="/contests" style={buttonStyle}>Browse contests</a>
         </section>
       )}
@@ -105,20 +105,20 @@ export default function ContestHistoryPage() {
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 14, flexWrap: 'wrap' }}>
                 <div>
                   <a href={`/contests/${encodeURIComponent(item.id)}`} style={titleStyle}>{item.title}</a>
-                  <p style={{ margin: '8px 0', color: '#94a3b8' }}>
+                  <p style={{ margin: '8px 0', color: 'var(--tone-label, #94a3b8)' }}>
                     {new Date(item.startTime).toLocaleDateString()} · {item.durationMinutes} min · {item.type}
                   </p>
                   {contestRanklistEnabled && (
-                    <a href={`/contests/${encodeURIComponent(item.id)}/ranklist`} style={{ color: '#a5b4fc', fontSize: 13 }}>
+                    <a href={`/contests/${encodeURIComponent(item.id)}/ranklist`} style={{ color: 'var(--tone-violet, #a5b4fc)', fontSize: 13 }}>
                       View public ranklist
                     </a>
                   )}
                 </div>
-                <strong style={{ color: '#c4b5fd', fontSize: 20 }}>
+                <strong style={{ color: 'var(--tone-violet, #c4b5fd)', fontSize: 20 }}>
                   {item.rank ? `Rank #${item.rank}` : 'Rank unavailable'}
                 </strong>
               </div>
-              <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', color: '#cbd5e1', fontSize: 14 }}>
+              <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', color: 'var(--tone-label, #cbd5e1)', fontSize: 14 }}>
                 <span>Score: {Math.round(item.score)}</span>
                 <span>Solved: {item.solved}</span>
                 {eloDelta !== null && <span>Classic rating: {item.ratingAfter} ({eloDelta >= 0 ? '+' : ''}{eloDelta})</span>}
@@ -130,7 +130,7 @@ export default function ContestHistoryPage() {
         })}
       </div>
 
-      {loading && <p role="status" style={{ color: '#94a3b8' }}>Loading contest results…</p>}
+      {loading && <p role="status" style={{ color: 'var(--tone-label, #94a3b8)' }}>Loading contest results…</p>}
       {nextCursor && !loading && (
         <button type="button" onClick={() => void loadPage(nextCursor)} style={{ ...buttonStyle, marginTop: 18 }}>
           Load more results
@@ -140,9 +140,9 @@ export default function ContestHistoryPage() {
   );
 }
 
-const pageStyle = { minHeight: '100vh', maxWidth: 1000, margin: '0 auto', padding: '24px clamp(16px, 4vw, 32px)', color: '#f8fafc' };
+const pageStyle = { minHeight: '100vh', maxWidth: 1000, margin: '0 auto', padding: '24px clamp(16px, 4vw, 32px)', color: 'var(--tone-ink, #f8fafc)' };
 const navStyle = { display: 'flex', justifyContent: 'space-between', gap: 16 };
-const linkStyle = { color: '#a5b4fc', textDecoration: 'none' };
-const panelStyle = { background: 'rgba(15,23,42,.86)', border: '1px solid rgba(148,163,184,.2)', borderRadius: 16, padding: 20 };
-const titleStyle = { color: '#f8fafc', fontSize: 20, fontWeight: 700, textDecoration: 'none' };
+const linkStyle = { color: 'var(--tone-violet, #a5b4fc)', textDecoration: 'none' };
+const panelStyle = { background: 'var(--light-panel, rgba(15,23,42,.86))', border: '1px solid rgba(148,163,184,.2)', borderRadius: 16, padding: 20 };
+const titleStyle = { color: 'var(--tone-ink, #f8fafc)', fontSize: 20, fontWeight: 700, textDecoration: 'none' };
 const buttonStyle = { display: 'inline-block', background: '#6366f1', color: '#fff', border: 0, borderRadius: 9, padding: '10px 16px', cursor: 'pointer', textDecoration: 'none', fontWeight: 700 };

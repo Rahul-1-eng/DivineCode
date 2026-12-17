@@ -67,6 +67,8 @@ model User {
   coinPurchases               CoinPurchase[]
 
   similarityReviews          SubmissionSimilaritySignal[] @relation("SimilaritySignalReviewer")
+
+  @@index([rating(sort: Desc), id])
 }
 
 model ActivityLog {
@@ -231,6 +233,7 @@ model Submission {
   @@index([contestId, createdAt])
   @@index([contestId, status])
   @@index([userId])
+  @@index([userId, createdAt, id])
 }
 
 model SubmissionReport {

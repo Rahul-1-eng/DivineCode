@@ -4,7 +4,7 @@
  * @description Page-level experience and view logic.
  */
 
-import { useEffect, useState, useRef, useMemo } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { useSession } from 'next-auth/react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useRouter } from 'next/router';
@@ -13,15 +13,17 @@ import Head from 'next/head';
 import { io } from 'socket.io-client';
 import AppearanceSettings from '../components/AppearanceSettings';
 import NotificationBell from '../components/NotificationBell';
-import { fetchApi } from '../lib/api';
+import Today from '../components/Today';
+import { fetchApi, getApiBaseUrlForClient, fetchApiResponse } from '../lib/api';
 import { getLiveContestSummaries, LiveContestSummary } from '../lib/homeContests';
 
 const AnimatedBackground = dynamic(() => import('../components/AnimatedBackground'), { ssr: false });
 const ActivityHeatmap = dynamic(() => import('../components/ActivityHeatmap'), { ssr: false });
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:4000';
+
 
 const features = [
+  { title: 'Daily practice', href:'/training', icon:'↗', text:'Pick a topic, revisit missed problems and turn your practice set into a contest.' },
   { title: 'Project Mentor', href: '/project-mentor', icon: '✦', text: 'Turn any topic into a guided project with milestones, narrated lessons and practical checks.' },
   { title: 'Live AI Recruiter', href: '/recruiter', icon: '🎯', text: 'Practice structured interview rounds and review feedback on your performance.' },
   { title: 'Verified Contests', href: '/contests', icon: '🏆', text: 'Join coding contests, solve curated problems, and follow live standings.' },
@@ -34,7 +36,7 @@ const features = [
   { title: 'Execution Judge', href: '/judge', icon: '⚙️', text: 'Run code snippets and check solutions in supported programming languages.' }
 ];
 
-const flagshipFeatureOrder = ['Verified Contests', 'Duel Arena', 'Live AI Recruiter'];
+const flagshipFeatureOrder = ['Daily practice', 'Verified Contests', 'Duel Arena', 'Live AI Recruiter'];
 const prioritizedFeatures = process.env.NEXT_PUBLIC_HOME_FLAGSHIP_HIERARCHY_ENABLED === 'false'
   ? features
   : [...features].sort((a, b) => {
@@ -102,48 +104,25 @@ export default function Home() {
   const chatEndRef = useRef<HTMLDivElement>(null);
   
   const [chatHistory, setChatHistory] = useState<{role: string, text: string, image?: string}[]>([
-    { role: 'ai', text: 'Welcome to DivineCode Pro. I am configured to handle algorithmic breakdowns, testcase overrides, and platform navigation. How can I assist you today?' }
+    { role: 'ai', text: 'Ask me about a problem, a test case or where to find something on DivineCode.' }
   ]);
 
-  const [liveEvents, setLiveEvents] = useState<string[]>([
-    "⚡ System: Fetching global contest schedules..."
-  ]);
+  const [liveEvents, setLiveEvents] = useState<string[]>([]);
 
-const navLinks = [
-    ['AI Recruiter 🎯', '/recruiter'], // <-- Added the new premium tab
+  const navLinks = [
+    ['AI Recruiter', '/recruiter'], // <-- Added the new premium tab
     ['Practice Hub', '/practice'], 
     ['Duel Arena', '/duel'], 
     ['Contests', '/contests'], 
     ['Community', '/community']
   ];
 
-  const quoteOfTheDay = useMemo(() => {
-    const dayOfYear = Math.floor(Date.now() / 86400000);
-    return DAILY_QUOTES[dayOfYear % DAILY_QUOTES.length];
-  }, []);
-
+  const [quoteOfTheDay, setQuote] = useState(DAILY_QUOTES[0]);
   useEffect(() => {
     let active = true;
-    fetch(`${API_BASE_URL}/api/v2/proxy/live-contests`)
-      .then(res => res.json())
-      .then(data => {
-        if (data.success && data.contests && data.contests.length > 0) {
-          const formattedContests = data.contests.map((c: any) => {
-            const date = new Date(c.startTimeSeconds * 1000).toLocaleString(undefined, {
-              month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit'
-            });
-            return `🚀 Upcoming Codeforces: ${c.name} — Scheduled for ${date}`;
-          });
-          setLiveEvents(formattedContests);
-        } else {
-          setLiveEvents(["🌐 System: Live contest sync temporarily unavailable. Check back later."]);
-        }
-      })
-      .catch((err) => {
-        console.error('❌ Live contests fetch error:', err);
-        setLiveEvents(["🌐 System: Operating in standalone mode."]);
-      });
-
+    const rotate = () => setQuote(DAILY_QUOTES[new Date().getDay()]);
+    rotate();
+    const dayClock = setInterval(rotate,60000);
     if (process.env.NEXT_PUBLIC_HOME_LIVE_CONTESTS_ENABLED === 'true') {
       fetchApi('/api/v2/contests', { requireAuth: false })
         .then((data) => {
@@ -152,12 +131,13 @@ const navLinks = [
         .catch((error) => console.warn('[Home] Live contest strip unavailable:', error));
     }
 
-    const socket = io(API_BASE_URL, { transports: ['websocket', 'polling'], reconnection: true, reconnectionDelayMax: 5000, timeout: 10000 });
+    const socket = io(getApiBaseUrlForClient(), { transports: ['websocket', 'polling'], reconnection: true, reconnectionDelayMax: 5000, timeout: 10000 });
     socket.on('global_ticker', (newEvent: string) => {
       setLiveEvents(prev => [newEvent, ...prev].slice(0, 10));
     });
     return () => {
       active = false;
+      clearInterval(dayClock);
       socket.disconnect();
     };
   }, []);
@@ -210,7 +190,7 @@ const navLinks = [
     }));
 
     try {
-      const res = await fetch(`${API_BASE_URL}/api/v2/ai/chat`, {
+      const res = await fetchApiResponse('/api/v2/ai/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ message: text, history: payloadHistory, image: imageBase64 }),
@@ -308,15 +288,21 @@ const navLinks = [
           -webkit-backdrop-filter: blur(16px) saturate(180%) !important;
           border: 1px solid var(--border-color) !important;
         }
+        .dc-home-nav {position:relative;z-index:20}
+        @media (min-width: 1024px) {
+          .nav-items {flex:1;justify-content:flex-end!important}
+          .nav-link {background:transparent!important;border-color:transparent!important}
+          .nav-link:hover {color:var(--accent-primary)!important;background:var(--button-ghost-bg)!important}
+        }
         .hero-glow { text-shadow: 0 0 40px var(--accent-glow); }
         .footer-link:hover { color: var(--accent-primary) !important; }
         @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .4; } } 
         .skeleton-pulse { animation: pulse 1.5s cubic-bezier(0.4, 0, 0.6, 1) infinite; }
         
-        @keyframes ticker-scroll { 0% { transform: translateX(100%); } 100% { transform: translateX(-100%); } }
-        .live-ticker { display: flex; white-space: nowrap; animation: ticker-scroll 35s linear infinite; }
-        .live-ticker:hover { animation-play-state: paused; }
-
+        .hero-container { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:clamp(24px,4vw,54px);align-items:center; }
+        .button-group a { box-sizing:border-box; }
+        .nav-items details[open] { z-index:150 !important; }
+        @media (max-width: 900px) { .hero-container {grid-template-columns:minmax(0,1fr)} }
         @media (max-width: 768px) {
           .nav-items { gap: 8px !important; }
           .nav-link { display: none; }
@@ -328,8 +314,12 @@ const navLinks = [
           .button-group a { width: 100% !important; text-align: center !important; }
         }
 
+        @media (max-width: 768px) {
+          .nav-items details[open] div { position:fixed!important;top:90px!important;right:16px!important; }
+          .home-chat-hint {display:none}
+        }
         @media (max-width: 480px) {
-          main { padding: 16px 12px !important; }
+          main { padding: 16px 12px 80px !important; overflow-x: clip; }
           .nav-link { padding: 6px 8px !important; font-size: 11px !important; }
           .button-group a { padding: 10px 16px !important; font-size: 13px !important; }
           .feature-card { padding: 20px !important; }
@@ -338,7 +328,7 @@ const navLinks = [
 
       <motion.main initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.8 }} style={{ minHeight: '100vh', padding: 'clamp(16px, 4vw, 32px)', fontFamily: 'Inter, Arial, sans-serif', color: 'var(--text-main)', background: 'transparent', position: 'relative', zIndex: 1 }}>
         
-        <motion.nav initial={{ y: -30, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.2 }} style={{ maxWidth: 1200, margin: '0 auto 24px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+        <motion.nav className="dc-home-nav" initial={{ y: -30, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.2 }} style={{ maxWidth: 1200, margin: '0 auto 24px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
           
           {/* The branded logo is included in the hero section. */}
           <a href="/" style={{ display: 'flex', alignItems: 'center', gap: 10, color: 'var(--text-main)', textDecoration: 'none', fontWeight: 900, fontSize: 'clamp(16px, 4vw, 24px)', letterSpacing: '-0.03em', flexShrink: 0 }}>
@@ -357,7 +347,7 @@ const navLinks = [
           
           <div className="nav-items" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center' }}>
             {navLinks.map(([item, href]) => (
-              <a key={item} href={href} className="nav-link" style={{ color: 'var(--text-muted)', textDecoration: 'none', padding: '8px 14px', borderRadius: 999, transition: '0.2s', fontSize: 'clamp(11px, 2vw, 14px)', fontWeight: 500, background: 'var(--button-ghost-bg)', border: '1px solid var(--button-ghost-border)' }} onMouseEnter={e => e.currentTarget.style.borderColor = 'var(--accent-primary)'} onMouseLeave={e => e.currentTarget.style.borderColor = 'var(--button-ghost-border)'}>{item}</a>
+              <a key={item} href={href} className="nav-link" style={{ color: 'var(--text-muted)', textDecoration: 'none', padding: '8px 9px', borderRadius: 999, transition: '0.2s', fontSize: 'clamp(11px, 2vw, 14px)', fontWeight: 500, background: 'var(--button-ghost-bg)', border: '1px solid var(--button-ghost-border)' }} onMouseEnter={e => e.currentTarget.style.borderColor = 'var(--accent-primary)'} onMouseLeave={e => e.currentTarget.style.borderColor = 'var(--button-ghost-border)'}>{item}</a>
             ))}
 
             <NotificationBell />
@@ -370,11 +360,11 @@ const navLinks = [
               <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginLeft: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
                 {profile ? (
                   <>
-                    <span style={{ padding: '6px 12px', borderRadius: 999, background: 'rgba(251,191,36,.1)', color: '#fbbf24', fontWeight: 700, fontSize: 'clamp(10px, 2vw, 12px)', border: '1px solid rgba(251,191,36,0.2)' }}>🏆 {profile.rating || 1200}</span>
+                    <span style={{ padding: '6px 12px', borderRadius: 999, background: 'rgba(251,191,36,.1)', color: 'var(--tone-gold, #fbbf24)', fontWeight: 700, fontSize: 'clamp(10px, 2vw, 12px)', border: '1px solid rgba(251,191,36,0.2)' }}>🏆 {profile.rating ?? '—'}</span>
                     <a href="/coins" title="Open the coin wallet — buy coins, redeem coupons" style={{ padding: '6px 12px', borderRadius: 999, background: 'var(--accent-glow)', color: 'var(--accent-primary)', fontWeight: 700, fontSize: 'clamp(10px, 2vw, 12px)', border: '1px solid var(--accent-glow)', textDecoration: 'none', cursor: 'pointer' }}>🪙 {profile.coins || 0} +</a>
                   </>
                 ) : profileError ? (
-                  <span style={{ fontSize: '11px', color: '#ef4444', padding: '6px 12px' }}>⚠️ {profileError}</span>
+                  <span style={{ fontSize: '11px', color: 'var(--tone-danger, #ef4444)', padding: '6px 12px' }}>⚠️ {profileError}</span>
                 ) : (
                   <div className="skeleton-pulse" style={{ width: 100, height: 32, borderRadius: 999, background: 'var(--button-ghost-bg)' }} />
                 )}
@@ -386,25 +376,13 @@ const navLinks = [
           </div>
         </motion.nav>
 
-        <div style={{ maxWidth: 1200, margin: '0 auto 24px', background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: 12, overflow: 'hidden', display: 'flex', alignItems: 'center' }}>
-          <div style={{ padding: 'clamp(8px, 2vw, 10px) clamp(12px, 3vw, 16px)', background: 'var(--bg-panel-solid)', fontWeight: 'bold', color: 'var(--accent-primary)', fontSize: 'clamp(11px, 2vw, 13px)', zIndex: 2, borderRight: '1px solid var(--border-color)', display: 'flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap' }}>
-            <motion.div animate={{ opacity: [1, 0.4, 1] }} transition={{ repeat: Infinity, duration: 1.5 }} style={{ width: 8, height: 8, borderRadius: '50%', background: '#ef4444', boxShadow: '0 0 10px #ef4444' }} />
-            LIVE
-          </div>
-          <div style={{ flex: 1, overflow: 'hidden', position: 'relative' }}>
-            <div className="live-ticker">
-              {liveEvents.map((event, i) => (
-                <span key={i} style={{ display: 'inline-block', padding: '10px 24px', color: 'var(--text-muted)', fontSize: 'clamp(11px, 2vw, 13px)', fontWeight: 500 }}>
-                  {event}
-                </span>
-              ))}
-            </div>
-          </div>
-        </div>
-
+        {liveEvents.length>0 && <details style={{maxWidth:1200,margin:'0 auto 16px',fontSize:14}}>
+          <summary style={{cursor:'pointer'}}>Arena updates · {liveEvents[0]}</summary>
+          {liveEvents.slice(1).map((event,i)=><p key={i}>{event}</p>)}
+        </details>}
         {liveContests.length > 0 && (
           <section aria-label="Contests live now" style={{ maxWidth: 1200, margin: '0 auto 24px', padding: '16px 20px', borderRadius: 16, border: '1px solid rgba(248,113,113,.35)', background: 'var(--bg-panel)', display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
-            <strong style={{ color: '#f87171', whiteSpace: 'nowrap' }}>Live now</strong>
+            <strong style={{ color: 'var(--tone-danger, #f87171)', whiteSpace: 'nowrap' }}>Live now</strong>
             {liveContests.map((contest) => (
               <a key={contest.id} href={`/contests/${encodeURIComponent(contest.id)}`} style={{ color: 'var(--text-main)', textDecoration: 'underline', textUnderlineOffset: 3 }}>
                 {contest.title}
@@ -414,35 +392,37 @@ const navLinks = [
         )}
 
         <motion.section initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.4 }} style={{ maxWidth: 1200, margin: '0 auto' }}>
-          <div className="glass-panel" style={{ padding: 'clamp(20px, 5vw, 48px)', borderRadius: 32, boxShadow: '0 40px 120px rgba(0,0,0,0.1)' }}>
+          <div className="glass-panel" style={{ padding: 'clamp(20px, 5vw, 48px)', borderRadius: 32, boxShadow: 'var(--light-shadow, 0 40px 120px rgba(0,0,0,0.1))' }}>
             
-            <div className="hero-container" style={{ display: 'flex', gap: 'clamp(20px, 4vw, 40px)', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap' }}>
-              
+            <div className="hero-container">
               <div className="hero-left" style={{ flex: '1 1 100%', minWidth: 0 }}>
-                <p style={{ color: 'var(--accent-primary)', fontWeight: 800, letterSpacing: '.15em', textTransform: 'uppercase', fontSize: 'clamp(10px, 2.5vw, 12px)', marginBottom: 16 }}>The Developer Arena</p>
-                <h1 className="hero-glow" style={{ fontSize: 'clamp(24px, 7vw, 64px)', lineHeight: 1, fontWeight: 900, letterSpacing: '-0.05em', margin: '0 0 20px', color: 'var(--text-main)' }}>Code. Sync.<br />Duel. Interview.</h1>
+                <p style={{ color: 'var(--accent-primary)', fontWeight: 800, letterSpacing: '.15em', textTransform: 'uppercase', fontSize: 'clamp(10px, 2.5vw, 12px)', marginBottom: 16 }}>DivineCode Arena</p>
+                <h1 className="hero-glow" style={{ fontSize: 'clamp(30px, 4.5vw, 60px)', lineHeight: 1, fontWeight: 900, letterSpacing: '-0.05em', margin: '0 0 20px', color: 'var(--text-main)' }}>Train today.<br />Compete together.</h1>
                 
                 <div style={{ background: 'var(--bg-card)', padding: 'clamp(14px, 3vw, 24px)', borderRadius: 16, borderLeft: '4px solid var(--accent-primary)', margin: '0 0 24px' }}>
                   <p style={{ color: 'var(--text-main)', fontSize: 'clamp(13px, 2.5vw, 16px)', lineHeight: 1.6, margin: 0, fontStyle: 'italic' }}>"{quoteOfTheDay}"</p>
-                  <p style={{ color: 'var(--text-muted)', fontSize: 'clamp(10px, 2vw, 12px)', margin: '10px 0 0', fontWeight: 700, textTransform: 'uppercase', letterSpacing: 1 }}>— Daily Grind</p>
+                  <p style={{ color: 'var(--text-muted)', fontSize: 'clamp(10px, 2vw, 12px)', margin: '10px 0 0', fontWeight: 700, textTransform: 'uppercase', letterSpacing: 1 }}>Practice note</p>
                 </div>
 
                 <div className="button-group" style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
                 <motion.a whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.98 }} href="/recruiter" style={{ display: 'inline-block', color: '#000', textDecoration: 'none', padding: 'clamp(10px, 2vw, 14px) clamp(16px, 3vw, 28px)', borderRadius: 999, fontWeight: 900, background: 'linear-gradient(135deg, #a5b4fc, #a855f7)', boxShadow: '0 10px 30px rgba(168,85,247,0.4)', fontSize: 'clamp(12px, 2vw, 14px)' }}>
-                  Face the AI Recruiter 🎯
+                  Try a mock interview
                 </motion.a>
-                <motion.a whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.98 }} href="/contests/create" style={{ display: 'inline-block', color: 'var(--text-main)', textDecoration: 'none', padding: 'clamp(10px, 2vw, 14px) clamp(16px, 3vw, 28px)', borderRadius: 999, fontWeight: 800, border: '1px solid var(--border-color)', background: 'var(--bg-card)', fontSize: 'clamp(12px, 2vw, 14px)' }}>Deploy Mashup Room</motion.a>
+                <motion.a whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.98 }} href="/contests/create" style={{ display: 'inline-block', color: 'var(--text-main)', textDecoration: 'none', padding: 'clamp(10px, 2vw, 14px) clamp(16px, 3vw, 28px)', borderRadius: 999, fontWeight: 800, border: '1px solid var(--border-color)', background: 'var(--bg-card)', fontSize: 'clamp(12px, 2vw, 14px)' }}>Create a contest</motion.a>
               </div>
               </div>
 
-              <div className="hero-right" style={{ flex: '1 1 100%', width: '100%' }}>
+              <Today />
+            </div>
+            <div style={{marginTop:session ? 28 : 0}}>
+              <div className="hero-right">
                 {session && profile ? (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
                     <ActivityHeatmap data={heatmapData} loading={heatmapLoading} />
                     
                     <div style={{ background: 'var(--bg-panel)', borderRadius: 24, padding: 'clamp(16px, 3vw, 24px)', border: '1px solid var(--border-color)', position: 'relative', overflow: 'hidden', width: '100%' }}>
                       <h3 style={{ margin: '0 0 16px', color: 'var(--text-main)', fontSize: 'clamp(13px, 2vw, 16px)', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '1px', display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <span style={{ color: '#fbbf24' }}>★</span> Global Hall of Fame
+                        <span style={{ color: 'var(--tone-gold, #fbbf24)' }}>★</span> Global Hall of Fame
                       </h3>
                       
                       {topUsers.length === 0 ? (
@@ -462,7 +442,7 @@ const navLinks = [
                                 }}
                               >
                                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-                                  <strong style={{ color: i === 0 ? '#fbbf24' : i === 1 ? 'var(--text-muted)' : i === 2 ? '#b45309' : 'var(--text-muted)', fontSize: 'clamp(11px, 2vw, 13px)' }}>#{i + 1}</strong>
+                                  <strong style={{ color: i === 0 ? 'var(--tone-gold, #fbbf24)' : i === 1 ? 'var(--text-muted)' : i === 2 ? '#b45309' : 'var(--text-muted)', fontSize: 'clamp(11px, 2vw, 13px)' }}>#{i + 1}</strong>
                                   <span style={{ color: 'var(--text-main)', fontWeight: 600, fontSize: 'clamp(11px, 2vw, 13px)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                     {hasUsername ? u.username : u.name}
                                   </span>
@@ -482,7 +462,7 @@ const navLinks = [
                 ) : session ? (
                   <div style={{ background: 'var(--bg-panel)', borderRadius: 24, padding: 'clamp(20px, 4vw, 32px)', border: '1px solid var(--border-color)', textAlign: 'center' }}>
                     {profileError ? (
-                      <p style={{ color: '#ef4444', fontSize: 'clamp(12px, 2vw, 14px)', margin: 0 }}>❌ Failed to load profile: {profileError}</p>
+                      <p style={{ color: 'var(--tone-danger, #ef4444)', fontSize: 'clamp(12px, 2vw, 14px)', margin: 0 }}>❌ Failed to load profile: {profileError}</p>
                     ) : (
                       <p style={{ color: 'var(--text-muted)', fontSize: 'clamp(12px, 2vw, 14px)', margin: 0 }}>⏳ Loading your profile data...</p>
                     )}
@@ -507,7 +487,7 @@ const navLinks = [
       <div style={{ position: 'fixed', bottom: 'clamp(12px, 4vw, 30px)', right: 'clamp(12px, 4vw, 30px)', zIndex: 50, display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }}>
         <AnimatePresence>
           {isChatOpen && (
-            <motion.div initial={{ opacity: 0, y: 20, scale: 0.95 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 20, scale: 0.95 }} className="glass-panel" style={{ width: 'clamp(280px, 90vw, 350px)', height: 'clamp(300px, 80vh, 500px)', border: '1px solid var(--accent-primary)', borderRadius: 16, display: 'flex', flexDirection: 'column', overflow: 'hidden', boxShadow: '0 20px 50px rgba(0,0,0,0.5)', marginBottom: 12 }}>
+            <motion.div initial={{ opacity: 0, y: 20, scale: 0.95 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 20, scale: 0.95 }} className="glass-panel" style={{ width: 'clamp(280px, 90vw, 350px)', height: 'clamp(300px, 80vh, 500px)', border: '1px solid var(--accent-primary)', borderRadius: 16, display: 'flex', flexDirection: 'column', overflow: 'hidden', boxShadow: 'var(--light-shadow, 0 20px 50px rgba(0,0,0,0.5))', marginBottom: 12 }}>
               <div style={{ background: 'var(--bg-panel-solid)', padding: '12px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border-color)' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                   <div style={{ width: 28, height: 28, background: 'var(--bg-main)', borderRadius: '50%', display: 'grid', placeItems: 'center', fontSize: 16 }}>🤖</div>
@@ -518,7 +498,7 @@ const navLinks = [
               
               <div style={{ flex: 1, padding: 12, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 10 }}>
                 {chatHistory.map((msg, i) => (
-                    <div key={i} style={{ alignSelf: msg.role === 'user' ? 'flex-end' : 'flex-start', background: msg.role === 'user' ? 'var(--accent-primary)' : 'var(--bg-card)', color: msg.role === 'user' ? '#000' : 'var(--text-main)', maxWidth: '85%', padding: '8px 12px', borderRadius: 10, fontSize: 'clamp(12px, 2vw, 13px)', lineHeight: 1.4, whiteSpace: 'pre-wrap', wordBreak: 'break-word', border: '1px solid var(--border-color)' }}>
+                    <div key={i} style={{ alignSelf: msg.role === 'user' ? 'flex-end' : 'flex-start', background: msg.role === 'user' ? 'var(--accent-primary)' : 'var(--bg-card)', color: msg.role === 'user' ? 'var(--on-accent, #000)' : 'var(--text-main)', maxWidth: '85%', padding: '8px 12px', borderRadius: 10, fontSize: 'clamp(12px, 2vw, 13px)', lineHeight: 1.4, whiteSpace: 'pre-wrap', wordBreak: 'break-word', border: '1px solid var(--border-color)' }}>
                       {msg.text}
                       {msg.image && <img src={msg.image} alt="Uploaded" style={{ width: '100%', borderRadius: 6, marginTop: 8, maxHeight: 200 }} />}
                     </div>
@@ -551,7 +531,7 @@ const navLinks = [
                 <button
                   aria-label="Send support message"
                   onClick={handleSendSupportMessage}
-                  style={{ background: 'var(--accent-primary)', color: '#000', border: 'none', width: 32, height: 32, borderRadius: 6, cursor: 'pointer', fontWeight: 'bold', fontSize: 16 }}
+                  style={{ background: 'var(--accent-primary)', color: 'var(--on-accent, #000)', border: 'none', width: 32, height: 32, borderRadius: 6, cursor: 'pointer', fontWeight: 'bold', fontSize: 16 }}
                 >
                   ↑
                 </button>
@@ -561,9 +541,9 @@ const navLinks = [
         </AnimatePresence>
         
         {!isChatOpen && (
-           <motion.div animate={{ y: [0, -10, 0] }} transition={{ repeat: Infinity, duration: 4, ease: 'easeInOut' }} style={{ display: 'flex', alignItems: 'flex-end', gap: 8 }}>
-             <div className="glass-panel" style={{ padding: '8px 12px', borderRadius: '12px 12px 0 12px', color: 'var(--text-main)', boxShadow: '0 10px 25px rgba(0,0,0,0.1)', fontSize: 'clamp(10px, 2vw, 12px)', border: '1px solid var(--accent-glow)', maxWidth: '120px' }}>
-               Hi! Ask me anything!
+           <motion.div style={{ display: 'flex', alignItems: 'flex-end', gap: 8 }}>
+             <div className="glass-panel home-chat-hint" style={{ padding: '8px 12px', borderRadius: '12px 12px 0 12px', color: 'var(--text-main)', boxShadow: 'var(--light-shadow, 0 10px 25px rgba(0,0,0,0.1))', fontSize: 'clamp(10px, 2vw, 12px)', border: '1px solid var(--accent-glow)', maxWidth: '120px' }}>
+               Ask about DivineCode
              </div>
              <button aria-label="Open support chat" onClick={() => setIsChatOpen(true)} style={{ width: 54, height: 54, borderRadius: '50%', background: 'linear-gradient(135deg, #38bdf8, #818cf8)', display: 'flex', justifyContent: 'center', alignItems: 'center', fontSize: 28, boxShadow: '0 10px 25px var(--accent-glow)', border: '2px solid var(--bg-panel-solid)', cursor: 'pointer', flexShrink: 0, padding: 0 }}>
                🤖

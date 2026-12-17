@@ -162,7 +162,7 @@ export default function SubmitPage() {
   </div>
    
   <div style={problemArea}>
-    <h2 style={{ color: '#fff' }}>{isMCQ ? problem?.mcqData?.prompt : 'Description'}</h2>
+    <h2 style={{ color: 'var(--tone-ink, #fff)' }}>{isMCQ ? problem?.mcqData?.prompt : 'Description'}</h2>
     
     {!isMCQ && (
        <div dangerouslySetInnerHTML={{ __html: proxiedHtml || problem?.customDescription || problem?.description || problem?.problem?.description || 'No description provided.' }} />
@@ -174,7 +174,7 @@ export default function SubmitPage() {
     
     {requiresRedirect && (
       <div style={{ marginTop: 20, padding: 15, background: 'rgba(56, 189, 248, 0.1)', border: '1px solid #38bdf8', borderRadius: 8, textAlign: 'center' }}>
-        <a href={problem.externalUrl} target="_blank" rel="noreferrer" style={{ color: '#fff', textDecoration: 'underline' }}>View Original Problem ↗</a>
+        <a href={problem.externalUrl} target="_blank" rel="noreferrer" style={{ color: 'var(--tone-ink, #fff)', textDecoration: 'underline' }}>View Original Problem ↗</a>
       </div>
     )}
   </div>
@@ -183,10 +183,10 @@ export default function SubmitPage() {
 <section style={rightPanelStyle}>
   <div style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
     {isMCQ ? (
-      <div style={{ padding: '20px', background: '#020617', borderRadius: '8px', border: '1px solid #334155' }}>
-        <h3 style={{ color: '#67e8f9', display: 'flex', justifyContent: 'space-between' }}>
+      <div style={{ padding: '20px', background: 'var(--light-base, #020617)', borderRadius: '8px', border: '1px solid var(--light-border, #334155)' }}>
+        <h3 style={{ color: 'var(--tone-link, #67e8f9)', display: 'flex', justifyContent: 'space-between' }}>
             Select Answer 
-            <span style={{ color: timeLeft < 30 ? '#ef4444' : '#fbbf24' }}>⏳ {Math.floor(timeLeft / 60)}:{(timeLeft % 60).toString().padStart(2, '0')}</span>
+            <span style={{ color: timeLeft < 30 ? 'var(--tone-danger, #ef4444)' : 'var(--tone-gold, #fbbf24)' }}>⏳ {Math.floor(timeLeft / 60)}:{(timeLeft % 60).toString().padStart(2, '0')}</span>
         </h3>
         {problem?.mcqData?.options?.map((opt: string, i: number) => (
            <button key={i} onClick={() => setSelectedOption(i)} style={selectedOption === i ? selectedOptionStyle : optionStyle}>{opt}</button>
@@ -194,7 +194,7 @@ export default function SubmitPage() {
       </div>
     ) : (
       <div style={{ flex: 1 }}>
-        <h3 style={{ color: '#67e8f9', padding: '10px 0' }}>Coding Workspace</h3>
+        <h3 style={{ color: 'var(--tone-link, #67e8f9)', padding: '10px 0' }}>Coding Workspace</h3>
         {!requiresRedirect && <textarea value={code} onChange={(e) => setCode(e.target.value)} style={editor} />}
       </div>
     )}
@@ -206,7 +206,7 @@ export default function SubmitPage() {
   
   {verdict && (
     <div style={{...verdictBox, borderColor: verdict.verdict === 'ACCEPTED' ? '#22c55e' : '#ef4444', background: verdict.verdict === 'ACCEPTED' ? 'rgba(34, 197, 94, 0.1)' : 'rgba(239, 68, 68, 0.1)'}}>
-      <h3 style={{ color: verdict.verdict === 'ACCEPTED' ? '#22c55e' : '#ef4444' }}>{verdict.verdict}</h3>
+      <h3 style={{ color: verdict.verdict === 'ACCEPTED' ? 'var(--tone-positive, #22c55e)' : 'var(--tone-danger, #ef4444)' }}>{verdict.verdict}</h3>
       <p>{verdict.message}</p>
     </div>
   )}
@@ -216,13 +216,13 @@ export default function SubmitPage() {
   );
 }
 
-const page: CSSProperties = { minHeight: '100vh', background: '#020617', color: '#fff', padding: 20 };
-const splitLayout: CSSProperties = { display: 'flex', gap: 20 };
-const leftPanelStyle: CSSProperties = { flex: 1 };
-const rightPanelStyle: CSSProperties = { flex: 1, display: 'flex', flexDirection: 'column' };
-const problemArea: CSSProperties = { background: '#0f172a', padding: 20, borderRadius: 12 };
-const editor: CSSProperties = { height: '300px', background: '#020617', color: '#fff', width: '100%', marginTop: 20, padding: 10, fontFamily: 'monospace', borderRadius: 8, border: '1px solid #334155' };
+const page: CSSProperties = { minHeight: '100vh', background: 'var(--light-base, #020617)', color: 'var(--tone-ink, #fff)', padding: 20 };
+const splitLayout: CSSProperties = { display: 'flex', flexWrap:'wrap', gap: 20 };
+const leftPanelStyle: CSSProperties = { flex:'1 1 340px',minWidth:0 };
+const rightPanelStyle: CSSProperties = { flex:'1 1 340px',minWidth:0, display: 'flex', flexDirection: 'column' };
+const problemArea: CSSProperties = { background: 'var(--light-panel, #0f172a)', padding: 20, borderRadius: 12 };
+const editor: CSSProperties = { height: '300px', background: 'var(--light-base, #020617)', color: 'var(--tone-ink, #fff)', width: '100%', marginTop: 20, padding: 10, fontFamily: 'monospace', borderRadius: 8, border: '1px solid var(--light-border, #334155)' };
 const submitBtn: CSSProperties = { background: '#38bdf8', color: '#020617', padding: 12, border: 'none', cursor: 'pointer', marginTop: 10, borderRadius: 8, fontWeight: 'bold', fontSize: 16 };
-const verdictBox: CSSProperties = { padding: 15, border: '1px solid #334155', marginTop: 15, borderRadius: 8, background: '#0f172a' };
-const optionStyle: CSSProperties = { display: 'block', margin: '8px 0', padding: 12, background: '#1e293b', border: '1px solid #334155', color: '#fff', borderRadius: 8, cursor: 'pointer', textAlign: 'left', width: '100%' };
+const verdictBox: CSSProperties = { padding: 15, border: '1px solid var(--light-border, #334155)', marginTop: 15, borderRadius: 8, background: 'var(--light-panel, #0f172a)' };
+const optionStyle: CSSProperties = { display: 'block', margin: '8px 0', padding: 12, background: 'var(--light-panel, #1e293b)', border: '1px solid var(--light-border, #334155)', color: 'var(--tone-ink, #fff)', borderRadius: 8, cursor: 'pointer', textAlign: 'left', width: '100%' };
 const selectedOptionStyle: CSSProperties = { ...optionStyle, background: 'rgba(56, 189, 248, 0.2)', borderColor: '#38bdf8' };

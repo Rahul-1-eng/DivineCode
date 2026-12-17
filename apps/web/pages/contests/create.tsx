@@ -4,7 +4,7 @@
  * @description Page-level experience and view logic.
  */
 
-import { CSSProperties, useState } from 'react';
+import { CSSProperties, useEffect, useState } from 'react';
 import { useRouter } from 'next/router';
 import { useSession } from 'next-auth/react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -21,12 +21,13 @@ export default function GlobalNavigationAndMashupCreator() {
 
   const [contestMode, setContestMode] = useState<'SOLO' | 'GROUP'>('GROUP');
   const [activeTab, setActiveTab] = useState<'CATALOG' | 'URL' | 'CUSTOM' | 'MCQ'>('CATALOG');
-  const [title, setTitle] = useState('Practice contest');
+  const [isRated,setIsRated] = useState(true);
+  const [title, setTitle] = useState('Coding contest');
   const [duration, setDuration] = useState(120);
   const [startTimeStr, setStartTimeStr] = useState('');
   
   const [urlProblem, setUrlProblem] = useState('');
-  const [generateAiTests, setGenerateAiTests] = useState(false); 
+  const [generateAiTests, setGenerateAiTests] = useState(false);
   
   const [imageBase64, setImageBase64] = useState<string>('');
   
@@ -44,6 +45,19 @@ export default function GlobalNavigationAndMashupCreator() {
   
   const [isCreating, setIsCreating] = useState(false);
   const [loadingContext, setLoadingContext] = useState('');
+
+  const [incoming,setIncoming] = useState<CatalogProblem[]>([]);
+  const [importError,setImportError] = useState('');
+  useEffect(() => {
+    if (!router.isReady || !router.query.set) return;
+    const controller = new AbortController();
+    setIncoming([]);
+    setImportError('');
+    fetchApi('/api/v2/training/set?ids='+encodeURIComponent(String(router.query.set)),{requireAuth:false, signal:controller.signal})
+      .then(data=>{ if(!controller.signal.aborted) setIncoming(data.problems); })
+      .catch(err=>{ if(!controller.signal.aborted) setImportError(err.status ? err.message : 'Could not open this practice set.'); });
+    return ()=>controller.abort();
+  },[router.isReady,router.query.set]);
 
   function addCatalogProblems(problems: CatalogProblem[]) {
     const unique = problems.filter(p => !compiledProblems.some(existing => existing.catalogId === p.id || existing.url === p.url));
@@ -176,6 +190,7 @@ export default function GlobalNavigationAndMashupCreator() {
         method: 'POST',
         body: JSON.stringify({ 
           title: title.trim(),
+          isRated,
           ...(allCatalog ? { catalogProblemIds:compiledProblems.map(p=>p.catalogId) } : {}),
           durationMinutes: duration, 
           type: contestMode === 'SOLO' ? 'SOLO' : 'GROUP', 
@@ -235,14 +250,14 @@ export default function GlobalNavigationAndMashupCreator() {
         </div>
       )}
 
-      <nav style={{ display: 'flex', gap: 15, background: 'var(--bg-panel-solid)', padding: '15px 30px', borderBottom: '1px solid var(--border-color)', overflowX: 'auto', whiteSpace: 'nowrap' }}>
+      <nav style={{ display: 'flex', gap: 15, background: 'var(--bg-panel-solid)', padding: '15px 22px 15px 72px', borderBottom: '1px solid var(--border-color)', overflowX: 'auto', whiteSpace: 'nowrap' }}>
         <button onClick={() => setNavTab('mashup')} style={navTab === 'mashup' ? actNav : pasNav}>Contest builder</button>
         <button onClick={() => { setNavTab('duel'); router.push('/duel'); }} style={navTab === 'duel' ? actNav : pasNav}>Live duels</button>
         <button onClick={() => { setNavTab('interview'); router.push('/interview'); }} style={navTab === 'interview' ? actNav : pasNav}>Interview practice</button>
       </nav>
 
       {navTab === 'mashup' && (
-        <div style={{ maxWidth: 1240, margin: '32px auto', background: 'var(--bg-panel)', borderRadius: 16, border: '1px solid var(--border-color)', overflow: 'hidden', boxShadow: '0 20px 40px rgba(0,0,0,0.2)' }}>
+        <div style={{ maxWidth: 1240, margin: '32px auto', background: 'var(--bg-panel)', borderRadius: 16, border: '1px solid var(--border-color)', overflow: 'hidden', boxShadow: 'var(--light-shadow, 0 20px 40px rgba(0,0,0,0.2))' }}>
           
           <div style={{ display: 'flex', borderBottom: '1px solid var(--border-color)', background: 'var(--bg-panel-solid)', flexWrap: 'wrap' }}>
             {[1, 2, 3].map(num => (
@@ -253,13 +268,29 @@ export default function GlobalNavigationAndMashupCreator() {
           </div>
 
           <div style={{ padding: 'clamp(20px, 4vw, 40px)' }}>
+            <div style={{marginBottom:22,padding:16,border:'1px solid var(--border-color)',borderRadius:12,background:'var(--bg-card)'}}>
+              <label style={{display:'flex',alignItems:'center',gap:10,fontWeight:700}}>
+                <input type="checkbox" checked={isRated} onChange={e=>setIsRated(e.target.checked)} style={{width:18,height:18,accentColor:'var(--accent-primary)'}}/>
+                Rated contest
+              </label>
+              <p style={{margin:'6px 0 0',fontSize:14,color:'var(--text-muted)'}}>{isRated
+                ? 'Official competitors receive an Elo result at the end. Organizers who do not compete are excluded. You need an opponent for your rating to change.'
+                : 'Practice only. This contest will not affect Elo.'}</p>
+            </div>
+            {importError && <p role="alert">{importError} <a href="/training" style={{color:'var(--accent-primary)'}}>Back to practice</a></p>}
+            {incoming.length>0 && <aside style={{border:'1px solid var(--border-color)',padding:16,borderRadius:12,marginBottom:22}}>
+              <strong>Practice set · {incoming.length} problems</strong>
+              <p style={{color:'var(--text-muted)',overflowWrap:'anywhere'}}>{incoming.map(p=>p.id).join(' · ')}</p>
+              <button type="button" style={actNav} onClick={()=>{addCatalogProblems(incoming);setIncoming([]);setStep(2);}}>Import practice set</button>
+              <button type="button" style={pasNav} onClick={()=>setIncoming([])}>Dismiss</button>
+            </aside>}
             <AnimatePresence mode="wait">
               {step === 1 && (
                 <motion.div key="step1" initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 20 }}>
                   <h2 style={{ color: 'var(--text-main)', marginTop: 0 }}>Contest details</h2>
                   <div style={{ display: 'flex', gap: 10, marginBottom: 25, background: 'var(--bg-panel-solid)', padding: 10, borderRadius: 8, flexWrap: 'wrap' }}>
-                    <button onClick={() => setContestMode('SOLO')} style={{ flex: 1, padding: 10, borderRadius: 6, fontWeight: 'bold', border: 'none', cursor: 'pointer', background: contestMode === 'SOLO' ? 'var(--accent-primary)' : 'transparent', color: contestMode === 'SOLO' ? '#000' : 'var(--text-muted)' }}>👤 Solo Standings</button>
-                    <button onClick={() => setContestMode('GROUP')} style={{ flex: 1, padding: 10, borderRadius: 6, fontWeight: 'bold', border: 'none', cursor: 'pointer', background: contestMode === 'GROUP' ? 'var(--accent-primary)' : 'transparent', color: contestMode === 'GROUP' ? '#000' : 'var(--text-muted)' }}>👥 Team Mode</button>
+                    <button onClick={() => setContestMode('SOLO')} style={{ flex: 1, padding: 10, borderRadius: 6, fontWeight: 'bold', border: 'none', cursor: 'pointer', background: contestMode === 'SOLO' ? 'var(--accent-primary)' : 'transparent', color: contestMode === 'SOLO' ? 'var(--on-accent, #000)' : 'var(--text-muted)' }}>👤 Solo Standings</button>
+                    <button onClick={() => setContestMode('GROUP')} style={{ flex: 1, padding: 10, borderRadius: 6, fontWeight: 'bold', border: 'none', cursor: 'pointer', background: contestMode === 'GROUP' ? 'var(--accent-primary)' : 'transparent', color: contestMode === 'GROUP' ? 'var(--on-accent, #000)' : 'var(--text-muted)' }}>👥 Team Mode</button>
                   </div>
                   <label style={{ color: 'var(--text-muted)', fontWeight: 'bold' }}>Contest Title</label>
                   <input value={title} onChange={e => setTitle(e.target.value)} style={{...inputBox, marginBottom: 20}} />
@@ -277,7 +308,7 @@ export default function GlobalNavigationAndMashupCreator() {
                   <div style={{ flex: '1 1 520px', minWidth: 0 }}>
                      <div style={{ display: 'flex', gap: 10, marginBottom: 20, borderBottom: '1px solid var(--border-color)', paddingBottom: 10, overflowX: 'auto' }}>
                        {['CATALOG', 'URL', 'CUSTOM', 'MCQ'].map(t => (
-                         <button key={t} onClick={() => setActiveTab(t as any)} style={{ padding: '8px 16px', background: activeTab === t ? 'var(--accent-primary)' : 'var(--bg-card)', color: activeTab === t ? '#000' : 'var(--text-main)', border: '1px solid var(--border-color)', borderRadius: 6, fontWeight: 'bold', cursor: 'pointer' }}>{({ CATALOG:'Suggested',URL:'Link',CUSTOM:'Custom',MCQ:'MCQ' } as Record<string,string>)[t]}</button>
+                         <button key={t} onClick={() => setActiveTab(t as any)} style={{ padding: '8px 16px', background: activeTab === t ? 'var(--accent-primary)' : 'var(--bg-card)', color: activeTab === t ? 'var(--on-accent, #000)' : 'var(--text-main)', border: '1px solid var(--border-color)', borderRadius: 6, fontWeight: 'bold', cursor: 'pointer' }}>{({ CATALOG:'Suggested',URL:'Link',CUSTOM:'Custom',MCQ:'MCQ' } as Record<string,string>)[t]}</button>
                        ))}
                      </div>
                      
@@ -336,7 +367,7 @@ export default function GlobalNavigationAndMashupCreator() {
                                  <button onClick={() => {
                                      const newCases = customCases.filter((_, idx) => idx !== i);
                                      setCustomCases(newCases.length ? newCases : [{input: '', expectedOutput: '', isPublic: true}]);
-                                 }} style={{...iconBtn, color: '#f87171', borderColor: '#f87171'}}>✕</button>
+                                 }} style={{...iconBtn, color: 'var(--tone-danger, #f87171)', borderColor: '#f87171'}}>✕</button>
                              </div>
                          ))}
                          <button onClick={() => setCustomCases([...customCases, {input: '', expectedOutput: '', isPublic: true}])} style={{...ghostBtn, alignSelf: 'flex-start'}}>+ Add Test Case</button>
@@ -373,7 +404,7 @@ export default function GlobalNavigationAndMashupCreator() {
                           <button onClick={() => moveProblem(i, 'UP')} disabled={i === 0} style={iconBtn}>↑</button>
                           <button onClick={() => moveProblem(i, 'DOWN')} disabled={i === compiledProblems.length - 1} style={iconBtn}>↓</button>
                           {!p.catalogId && <button onClick={() => editProblem(i)} style={{...iconBtn, color: 'var(--accent-primary)', borderColor: 'var(--accent-primary)'}}>Edit</button>}
-                          <button onClick={() => removeProblem(i)} style={{...iconBtn, color: '#f87171', borderColor: '#f87171'}}>✕</button>
+                          <button onClick={() => removeProblem(i)} style={{...iconBtn, color: 'var(--tone-danger, #f87171)', borderColor: '#f87171'}}>✕</button>
                         </div>
                       </div>
                     ))}
@@ -408,10 +439,10 @@ export default function GlobalNavigationAndMashupCreator() {
 }
 
 const page: CSSProperties = { minHeight: '100vh', background: 'var(--bg-main-gradient)', color: 'var(--text-main)', fontFamily: 'Inter, system-ui, sans-serif', boxSizing: 'border-box' };
-const actNav: CSSProperties = { padding: '10px 15px', background: 'var(--accent-primary)', color: '#000', borderRadius: 6, fontWeight: 'bold', border: 'none', cursor: 'pointer', whiteSpace: 'nowrap' };
+const actNav: CSSProperties = { padding: '10px 15px', background: 'var(--accent-primary)', color: 'var(--on-accent, #000)', borderRadius: 6, fontWeight: 'bold', border: 'none', cursor: 'pointer', whiteSpace: 'nowrap' };
 const pasNav: CSSProperties = { padding: '10px 15px', background: 'transparent', color: 'var(--text-muted)', borderRadius: 6, border: 'none', cursor: 'pointer', whiteSpace: 'nowrap' };
 const inputBox = { width: '100%', padding: '12px', background: 'var(--bg-card)', border: '1px solid var(--border-color)', borderRadius: '8px', color: 'var(--text-main)', boxSizing: 'border-box' as const, marginTop: 5, outline: 'none' };
-const primaryBtn = { background: 'var(--accent-primary)', color: '#000', border: 'none', padding: '12px', borderRadius: '8px', fontWeight: 'bold' as const, cursor: 'pointer' };
+const primaryBtn = { background: 'var(--accent-primary)', color: 'var(--on-accent, #000)', border: 'none', padding: '12px', borderRadius: '8px', fontWeight: 'bold' as const, cursor: 'pointer' };
 const ghostBtn = { background: 'transparent', color: 'var(--accent-primary)', border: '1px solid var(--accent-primary)', padding: '8px 12px', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold' as const };
 const iconBtn = { background: 'transparent', border: '1px solid var(--border-color)', color: 'var(--text-muted)', padding: '4px 8px', borderRadius: 4, cursor: 'pointer', fontSize: 12 };
 const overlay: CSSProperties = { position: 'fixed', inset: 0, background: 'rgba(2,6,23,0.85)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 999, flexDirection: 'column' as const };

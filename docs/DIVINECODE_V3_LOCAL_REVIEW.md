@@ -1,25 +1,34 @@
-# DivineCode V3 — local review candidate
+# DivineCode V3 local review
 
-Base: `e7c4f8a0f0cd47523e8689b8092ccb55ffadff0c`. Review branch: `divinecode-v3-upgrade`. This is an uncommitted patch, not a deployment or a completed production release. Apply only against the base checkout. Existing media assets, pages and configuration remain in the original repository.
+## Start a separate checkout on Windows
 
-## Local run (Windows PowerShell)
-
-Download DivineCode-V3.patch outside the repository (for example, Downloads). Do not apply it to your main working tree with uncommitted changes.
+Run these commands from the existing repository in PowerShell. This checks out the published review commit in a separate directory. The original branch and any uncommitted changes stay in place. Pick another unused directory if `DivineCode-check` already exists.
 
 ```powershell
 git fetch origin
-git switch divinecode-v3-upgrade
-git status --short
-git apply --check "$HOME\Downloads\DivineCode-V3.patch"
-git apply "$HOME\Downloads\DivineCode-V3.patch"
-git diff --stat
+git worktree add --detach ..\DivineCode-check origin/divinecode-v3-review
+Set-Location ..\DivineCode-check
+git log -1 --oneline
 npm ci
-docker compose -f infra/docker-compose.local.yml up -d postgres redis
 ```
 
-Use a disposable local database; never point migration or testing commands at production. If missing, copy .env.example to .env, set the local DATABASE_URL and REDIS_URL, and set one strong local NEXTAUTH_SECRET shared by the API and NextAuth. Copy the relevant web variables to apps/web/.env.local, including NEXTAUTH_URL=http://localhost:3000 and NEXT_PUBLIC_API_BASE_URL=http://localhost:4000. Use your own test provider credentials for Google, Gemini/Claude, SMS and Razorpay, never commit them. For scheduler and queue testing set ENABLE_API_WORKERS=true, ASYNC_SUBMISSIONS_ENABLED=true, SUBMISSION_SOCKET_EVENTS_ENABLED=true, NEXT_PUBLIC_SUBMISSION_SOCKET_EVENTS_ENABLED=true. Do not start a second worker with ENABLE_API_WORKERS=true until you've verified intended worker topology.
+Use a recent Node.js 22 or 24 installation and Docker Desktop with Linux containers. Stop any existing local application using ports 3000 or 4000. The following commands create separate local data services on ports 55432 and 56379. If a name or port is already taken, choose unused ones and update the URLs below. On later runs, restart your existing review containers with `docker start dc-review-db dc-review-redis` and reuse the environment settings.
 
 ```powershell
+docker run -d --name dc-review-db -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=divinecode_review -p 127.0.0.1:55432:5432 postgres:16-alpine
+docker run -d --name dc-review-redis -p 127.0.0.1:56379:6379 redis:7-alpine
+docker exec dc-review-db pg_isready -U postgres -d divinecode_review
+docker exec dc-review-redis redis-cli ping
+```
+
+Wait for PostgreSQL to report that it is accepting connections and Redis to return PONG. Keep the following commands together in the same PowerShell session. Use only the disposable local database for this review. Avoid copying old environment files, which can override these settings.
+
+```powershell
+$env:DATABASE_URL = 'postgresql://postgres:postgres@127.0.0.1:55432/divinecode_review?schema=public'
+$env:REDIS_URL = 'redis://127.0.0.1:56379'
+$env:NEXTAUTH_URL = 'http://localhost:3000'
+$env:NEXTAUTH_SECRET = node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+$env:ENABLE_API_WORKERS = 'true'
 npm run prisma:generate
 npm run prisma:deploy
 npm run typecheck
@@ -27,15 +36,32 @@ npm run test:unit
 npm run dev
 ```
 
-Open http://localhost:3000 and http://localhost:3000/project-mentor. The API listens on port 4000. In another terminal:
+Open [API health](http://localhost:4000/health), [sign in](http://localhost:3000/signin), [daily practice](http://localhost:3000/training) and the [contest builder](http://localhost:3000/contests/create). Test the guest session first. Google sign-in requires your own Google client configuration and a matching redirect URL. Use the same local NextAuth secret for both processes. Keep real provider keys out of Git.
+
+## Run the browser and contest checks
+
+Keep the development server running. In a second terminal in the new checkout, run the following commands. The browser tests include mock APIs. The integration test creates temporary players and contests, inserts fixture submissions and triggers the real local scheduling worker. It can also process other due contests in that database, so use an isolated instance.
 
 ```powershell
 npx playwright install chromium
 npm run test:e2e
-npm run build
+$env:DATABASE_URL = 'postgresql://postgres:postgres@127.0.0.1:55432/divinecode_review?schema=public'
+$env:REDIS_URL = 'redis://127.0.0.1:56379'
+$env:DIVINECODE_TEST_DATABASE = 'disposable'
+$env:TEST_CONTEST_WORKER = 'true'
+node tests/integration/training.cjs
 ```
 
-The existing load script in tests/load/submissions.js should only be aimed at a local/staging environment with test accounts. Establish p50/p95/p99, error rate, throughput, queue age, Redis and DB utilization before/after. No performance improvement is claimed without a benchmark.
+Stop the dev server with Ctrl+C before running `npm run build` in the first terminal. Use `docker stop dc-review-db dc-review-redis` when finished.
+
+## Check the results
+
+- The builder selects rated by default. Uncheck it for practice. Direct API clients should send a boolean `isRated`. Omitting the field keeps the previous API default of unrated.
+- Join with two official accounts in addition to the organizer. Compare the contest room, final result, profile history and leaderboard after pending submissions finish. Two equally rated players starting at 1200 with a decisive result should finish at 1216 and 1184. A lone entrant can finish with zero change. Team members share the team rank, with personal solves counted separately. Pending entries, observers and organizers outside a team are excluded.
+- Keep the scheduler running for automatic start and finish. An existing `ENABLE_API_WORKERS=false` disables the embedded worker. Use a single scheduler setup for this check. A completed payout is not automatically recalculated. Historical changes need a separate reconciliation against saved standings and rating history.
+- Compare light, dark and system modes in Appearance. Check the dynamic scenery and the reduced-motion switch. Save a daily practice set, revisit it, copy its link and explicitly import it into a draft. Saved plans and reviews live in this browser. Codeforces catalog availability and refresh times depend on the upstream service.
+- Before deployment, back up the target database and rehearse migrations on a staging copy. The additive schema migration restores missing tables and indexes for fresh installations. A pre-existing database can have different schema drift.
+- Use the load script in `tests/load/submissions.js` only against local or staging services. Measure latency, throughput, errors, queue age and database utilization under realistic traffic.
 
 ## What changed
 
@@ -64,5 +90,3 @@ The existing load script in tests/load/submissions.js should only be aimed at a 
 ## Remaining V3 scope
 
 Distributed duel state and matchmaking, truly incremental Redis standings with reconciliation, AI/judging queue separation, end-to-end load testing, secure conferencing/ TURN, improved authoring workflow for AI drafts and reference-solution validation, personalized DSA mastery, private college clubs, verified external profiles, full page accessibility/hydration audit, persistent synced project mentor plans, generated or curated images/video lessons, and full recovery/transactional payment reconciliation. Treat these as follow-on work, not implemented features.
-
-No automated contributor, co-author trailer, commit, push or merge is required to review this patch. Review with git diff; commit using your own existing Git identity only when you approve the changes.

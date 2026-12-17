@@ -1,0 +1,29 @@
+.scene {
+  --sky:#336eab;--haze:#f3d9ae;--sun:#fff5d1;--far:#7797ad;--mid:#49768e;--near:#205069;--ink:#102b41;--flag:#ffbf66;
+  width:100%;height:auto;display:block;overflow:hidden;background:var(--sky);
+}
+:global([data-atmosphere=morning]) .scene {--sky:#6087b6;--haze:#ffdda2;--far:#b98c8c;--mid:#7b7188;--near:#384a66}
+:global([data-atmosphere=day]) .scene {--sky:#498dc3;--haze:#dcf6ec;--mid:#40849a;--near:#175765}
+:global([data-atmosphere=evening]) .scene {--sky:#52488a;--haze:#ffab68;--far:#ad7080;--mid:#685580;--near:#343658;--ink:#171b33}
+:global([data-atmosphere=night]) .scene,:global([data-atmosphere=newyear]) .scene {--sky:#0d1b42;--haze:#649cd1;--sun:#def6ff;--far:#44598c;--mid:#243c67;--near:#142746;--ink:#09152b}
+:global([data-atmosphere=india]) .scene {--sky:#ee9963;--haze:#fff9e3;--far:#80b4b4;--mid:#478979;--near:#1c554f;--flag:#ff8922}
+:global([data-atmosphere=winter]) .scene {--sky:#385585;--haze:#e3f5ff;--far:#7790b2;--flag:#ff6161}
+.stars,.snow {display:none}
+:global([data-atmosphere=winter]) .snow,:global([data-atmosphere=night]) .stars,:global([data-atmosphere=newyear]) .stars {display:block}
+:global([data-atmosphere=neutral]) .orb {transform:translate(360px,65px)!important}
+.ripple {opacity:.57}
+@media (prefers-reduced-motion:no-preference) {
+  :global(html[data-scenery=on]) .cloud {animation:glide 40s ease-in-out infinite alternate}
+  :global(html[data-scenery=on]) .birds {animation:fly 52s ease-in-out infinite alternate}
+  :global(html[data-scenery=on]) .stars {animation:twinkle 5s ease-in-out infinite alternate}
+  :global(html[data-scenery=on]) .ripple {animation:shine 6s ease-in-out infinite alternate}
+  :global(html[data-scenery=on]) .snow {animation:fall 9s linear infinite}
+  :global(html[data-scenery=on]) .flag {transform-origin:534px 72px;animation:wave 4s ease-in-out infinite alternate}
+  :global(html[data-scenery=on]) .orb {transition:transform 4s}
+}
+@keyframes glide {from{transform:translateX(-60px)}to{transform:translateX(72px)}}
+@keyframes fly {from{transform:translate(-75px,17px)}to{transform:translate(174px,-24px)}}
+@keyframes twinkle {to{opacity:.43}}
+@keyframes shine {to{transform:translateX(10px);opacity:.29}}
+@keyframes fall {0%{opacity:0}30%,70%{opacity:1}100%{transform:translate(10px,76px);opacity:0}}
+@keyframes wave {to{transform:skewY(-8deg) scaleX(.89)}}

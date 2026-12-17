@@ -199,7 +199,7 @@ async function createContestProblemRow(tx: Prisma.TransactionClient, input: { co
       imageUrl: input.problem.imageUrl || null, 
       platform: platform, 
       externalUrl: problemExternalUrl,
-      externalId: input.problem.externalId || input.problem.code || null, 
+      externalId: input.problem.externalId || input.problem.code || null,
       requiresRedirect: Boolean(problemExternalUrl),
       index: input.index,
       label: label, 
@@ -243,6 +243,7 @@ export async function registerForContestV2(contestId: string, input: MemberInput
   const contest = await prisma.contest.findUnique({ where: { id: contestId } });
   if (!contest) throw new Error('Contest not found');
   
+  if (['ENDED','CANCELLED'].includes(contest.status) || contest.endTime <= new Date()) throw new Error('Cannot register for a closed contest');
   // Ensure we are working with the unique userId provided from the session
   if (!input.userId) throw new Error('Registration requires a valid userId.');
 
@@ -258,6 +259,9 @@ export async function registerForContestV2(contestId: string, input: MemberInput
     const user = await tx.user.findUnique({ where: { id: input.userId } });
     if (!user) throw new Error('User account not found.');
 
+    const external = input.codeforcesHandle
+      ? await ensureCodeforcesHandle(tx,user.id,input.codeforcesHandle)
+      : await tx.externalHandle.findFirst({where:{userId:user.id,platform:Platform.CODEFORCES}});
     // Handle team registration logic
     let teamId: string | null = null;
     let role: ContestParticipantRole = ContestParticipantRole.PARTICIPANT;
@@ -272,7 +276,8 @@ export async function registerForContestV2(contestId: string, input: MemberInput
       data: { 
         contestId: contest.id, 
         userId: user.id, 
-        displayName: user.name || user.username, // Use DB name, not user input
+        externalHandleId: external?.id ?? null,
+        displayName: user.name || user.username,
         teamId: teamId, 
         role: role, 
         isOfficial: true 
@@ -953,6 +958,7 @@ export async function endContestV2(contestId: string, actorId?: string) {
   const contest = await prisma.contest.findUnique({ where: { id: contestId } });
   if (!contest) throw new Error('Contest not found');
   if (contest.status === ContestStatus.ENDED) {
+    if (contest.rewardsProcessedAt) return loadContestForViewer(contestId);
     await recomputeContestStandings(contestId, { forceRefresh: true });
     await processContestRewards(contestId);
     return loadContestForViewer(contestId);

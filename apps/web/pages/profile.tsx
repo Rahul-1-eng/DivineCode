@@ -13,8 +13,8 @@ const EloGraph = ({ history }: { history: any[] }) => {
     return <div style={{ color: 'var(--text-muted)', padding: 40, textAlign: 'center', background: 'var(--bg-card)', borderRadius: 16, border: '1px solid var(--border-color)' }}>No rated history yet. Compete to get your initial rating!</div>;
   }
   
-  const points = history.map(h => h.newRating || h.ratingAfter || h.rating || 1200);
-  if (points.length === 1) points.unshift(1200); // Anchor single points to standard entry rating
+  const points = history.map(h => h.newRating);
+  if (history[0].oldRating != null) points.unshift(history[0].oldRating);
   
   const min = Math.min(...points) - 50;
   const max = Math.max(...points) + 50;
@@ -23,11 +23,11 @@ const EloGraph = ({ history }: { history: any[] }) => {
   
   const width = 1000;
   const height = 250;
-  const stepX = width / (points.length - 1);
+  const stepX = width / Math.max(1,points.length - 1);
   const pathData = points.map((p, i) => `${i === 0 ? 'M' : 'L'} ${i * stepX} ${height - ((p - min) / range) * height}`).join(' ');
 
   return (
-    <div style={{ width: '100%', overflowX: 'auto', background: 'var(--bg-card)', padding: '30px 20px', borderRadius: 16, border: '1px solid var(--border-color)' }}>
+    <div style={{ width: '100%', boxSizing:'border-box', overflowX: 'auto', background: 'var(--bg-card)', padding: '30px 20px', borderRadius: 16, border: '1px solid var(--border-color)' }}>
       <svg viewBox={`-20 -20 ${width + 40} ${height + 40}`} style={{ minWidth: 600, width: '100%', height: 'auto', display: 'block' }}>
         {/* Render clean structural chart grid guidelines natively without heavy external charting engine frameworks */}
         {[0, 0.25, 0.5, 0.75, 1].map(pct => (
@@ -278,25 +278,38 @@ export default function ProfilePage() {
           </div>
           <div style={{ ...card, textAlign: 'center', padding: '24px 15px' }}>
             <div style={{ color: 'var(--text-muted)', fontSize: 14, marginBottom: 8, fontWeight: 'bold', textTransform: 'uppercase' }}>Problems Solved</div>
-            <div style={{ color: '#4ade80', fontSize: 38, fontWeight: 900 }}>{userData?.stats?.totalAccepted || 0}</div>
+            <div style={{ color: 'var(--tone-positive, #4ade80)', fontSize: 38, fontWeight: 900 }}>{userData?.stats?.totalAccepted || 0}</div>
           </div>
           <div style={{ ...card, textAlign: 'center', padding: '24px 15px' }}>
             <div style={{ color: 'var(--text-muted)', fontSize: 14, marginBottom: 8, fontWeight: 'bold', textTransform: 'uppercase' }}>Accuracy</div>
-            <div style={{ color: userData?.stats?.accuracy >= 50 ? '#4ade80' : '#fbbf24', fontSize: 38, fontWeight: 900 }}>{userData?.stats?.accuracy || 0}%</div>
+            <div style={{ color: userData?.stats?.accuracy >= 50 ? 'var(--tone-positive, #4ade80)' : 'var(--tone-gold, #fbbf24)', fontSize: 38, fontWeight: 900 }}>{userData?.stats?.accuracy || 0}%</div>
           </div>
           <div style={{ ...card, textAlign: 'center', padding: '24px 15px', cursor: 'pointer' }} onClick={() => { window.location.href = '/coins'; }} title="Open the coin wallet">
             <div style={{ color: 'var(--text-muted)', fontSize: 14, marginBottom: 8, fontWeight: 'bold', textTransform: 'uppercase' }}>Total Coins</div>
-            <div style={{ color: '#fcd34d', fontSize: 38, fontWeight: 900 }}>{userData?.coins || 0}</div>
-            <div style={{ color: '#22d3ee', fontSize: 12, fontWeight: 700, marginTop: 6 }}>Buy more — 50 for ₹10 →</div>
+            <div style={{ color: 'var(--tone-gold, #fcd34d)', fontSize: 38, fontWeight: 900 }}>{userData?.coins || 0}</div>
+            <div style={{ color: 'var(--tone-link, #22d3ee)', fontSize: 12, fontWeight: 700, marginTop: 6 }}>Buy more — 50 for ₹10 →</div>
           </div>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(400px, 1fr))', gap: 18, marginTop: 18 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 400px), 1fr))', gap: 18, marginTop: 18 }}>
           
           <section style={{ ...card }}>
-            <h2 style={{ margin: '0 0 16px 0', fontSize: 20 }}>Rating Trajectory</h2>
-            {/* Reverses the match history so the graph reads chronologically left-to-right */}
-            <EloGraph history={userData?.matchHistory?.length > 0 ? [...userData.matchHistory].reverse() : userData?.ratingHistory || []} />
+            <h2 style={{ margin: '0 0 16px 0', fontSize: 20 }}>Contest rating history</h2>
+            <EloGraph history={(userData?.ratingHistory || []).filter((event:any)=>event.eventType==='CONTEST')} />
+            {!!userData?.matchHistory?.length && <div style={{marginTop:16}}>
+              <h3 style={{fontSize:15}}>Recent contest results</h3>
+              {userData.matchHistory.slice(0,5).map((m:any) => (
+                <a key={m.contestId} href={'/contests/'+encodeURIComponent(m.contestId)+'/final'}
+                  style={{display:'flex',gap:10,alignItems:'center',justifyContent:'space-between',padding:'12px 0',borderTop:'1px solid var(--border-color)',textDecoration:'none',color:'var(--text-main)',fontSize:14}}>
+                  <span style={{overflowWrap:'anywhere'}}>{m.contestName}<br/>
+                    <small style={{color:'var(--text-muted)'}}>Rank {m.rank} · {m.score} points</small>
+                  </span>
+                  <strong style={{flexShrink:0,color:!m.isRated || !m.ratingDelta ? 'var(--text-muted)' : m.ratingDelta>0 ? 'var(--tone-positive,#4ade80)' : 'var(--tone-danger,#f87171)'}}>
+                    {!m.isRated ? 'Unrated' : m.ratingDelta==null ? 'See details' : m.ratingAfter+' ('+(m.ratingDelta>0?'+':'')+m.ratingDelta+')'}
+                  </strong>
+                </a>
+              ))}
+            </div>}
           </section>
 
           <section style={{ ...card, display: 'flex', flexDirection: 'column' }}>
@@ -322,7 +335,7 @@ export default function ProfilePage() {
 
             {aiAnalysisResult && (
                <div style={{ marginTop: 15, padding: 15, background: 'rgba(168, 85, 247, 0.1)', borderRadius: 12, border: '1px solid rgba(168, 85, 247, 0.3)' }}>
-                  <h3 style={{ margin: '0 0 10px', color: '#a855f7', fontSize: 16 }}>🎯 AI Recommendations</h3>
+                  <h3 style={{ margin: '0 0 10px', color: 'var(--tone-violet, #a855f7)', fontSize: 16 }}>🎯 AI Recommendations</h3>
                   <div style={{ fontSize: 13, color: 'var(--text-main)', marginBottom: 10 }}>
                     <strong>Weakness Identified:</strong> {aiAnalysisResult.analysis?.weaknesses?.[0]?.topic || 'General Problem Solving'}
                   </div>
@@ -330,7 +343,7 @@ export default function ProfilePage() {
                      {aiAnalysisResult.recommendedProblems?.map((p: any, i: number) => (
                         <a key={i} href={`/practice?tags=${p.tags?.[0] || ''}`} style={{ padding: '10px 12px', background: 'var(--bg-panel-solid)', borderRadius: 8, color: 'var(--accent-primary)', textDecoration: 'none', display: 'flex', justifyContent: 'space-between', border: '1px solid var(--border-color)' }}>
                            <span>{p.title}</span>
-                           <span style={{ color: '#fbbf24', fontWeight: 'bold' }}>Elo {p.rating}</span>
+                           <span style={{ color: 'var(--tone-gold, #fbbf24)', fontWeight: 'bold' }}>Elo {p.rating}</span>
                         </a>
                      ))}
                   </div>
@@ -367,12 +380,12 @@ export default function ProfilePage() {
               <input type="password" placeholder="New Password" value={newPassword} onChange={e => setNewPassword(e.target.value)} style={input} required minLength={6} />
               
               {pwMessage.text && (
-                <div style={{ color: pwMessage.type === 'error' ? '#f87171' : pwMessage.type === 'success' ? '#4ade80' : 'var(--accent-primary)', fontSize: 13, marginTop: 5 }}>
+                <div style={{ color: pwMessage.type === 'error' ? 'var(--tone-danger, #f87171)' : pwMessage.type === 'success' ? 'var(--tone-positive, #4ade80)' : 'var(--accent-primary)', fontSize: 13, marginTop: 5 }}>
                   {pwMessage.text}
                 </div>
               )}
 
-              <button type="submit" style={{...ghost, marginTop: 12, padding: '10px 20px', fontSize: 14, width: '100%', borderColor: '#6366f1', color: '#818cf8'}}>
+              <button type="submit" style={{...ghost, marginTop: 12, padding: '10px 20px', fontSize: 14, width: '100%', borderColor: '#6366f1', color: 'var(--tone-violet, #818cf8)'}}>
                 Update Password
               </button>
             </form>
@@ -392,7 +405,7 @@ export default function ProfilePage() {
                       {h.platform}: <b style={{ color: 'var(--accent-primary)' }}>{h.handle}</b>
                       {h.rating != null && <span style={{ color: 'var(--text-muted)', marginLeft: 8 }}>· {h.rating}{h.maxRating != null ? ` (max ${h.maxRating})` : ''}</span>}
                     </span>
-                    <button onClick={() => unlinkHandle(h.platform, h.handle)} style={{ color: '#f87171', background: 'none', border: 'none', cursor: 'pointer', fontWeight: 'bold', fontSize: 13 }}>Unlink</button>
+                    <button onClick={() => unlinkHandle(h.platform, h.handle)} style={{ color: 'var(--tone-danger, #f87171)', background: 'none', border: 'none', cursor: 'pointer', fontWeight: 'bold', fontSize: 13 }}>Unlink</button>
                   </div>
                 ))}
                 <button onClick={refreshPlatformStats} disabled={syncingStats} style={{...ghost, padding: '10px 20px', fontSize: 14, width: '100%'}}>
@@ -431,10 +444,10 @@ export default function ProfilePage() {
                     <tr key={i} style={{ borderBottom: '1px solid var(--border-color)' }}>
                       <td style={td}>{new Date(act.date).toLocaleDateString()}</td>
                       <td style={td}>{act.eventDescription}</td>
-                      <td style={{ ...td, color: act.ratingDelta >= 0 ? '#4ade80' : '#f87171' }}>
+                      <td style={{ ...td, color: act.ratingDelta >= 0 ? 'var(--tone-positive, #4ade80)' : 'var(--tone-danger, #f87171)' }}>
                         {act.ratingDelta > 0 ? '+' : ''}{act.ratingDelta}
                       </td>
-                      <td style={{ ...td, color: '#fcd34d' }}>
+                      <td style={{ ...td, color: 'var(--tone-gold, #fcd34d)' }}>
                         {act.coinDelta > 0 ? '+' : ''}{act.coinDelta} 🪙
                       </td>
                     </tr>
@@ -464,7 +477,7 @@ const hero: CSSProperties = { padding: 'clamp(20px, 4vw, 30px)', borderRadius: 3
 const eyebrow: CSSProperties = { color: 'var(--accent-primary)', fontWeight: 900, letterSpacing: '.14em', textTransform: 'uppercase', margin: 0 };
 const avatar: CSSProperties = { width: 'clamp(80px, 20vw, 110px)', height: 'clamp(80px, 20vw, 110px)', borderRadius: 999, border: '3px solid var(--accent-glow)', objectFit: 'cover' };
 const grid: CSSProperties = { marginTop: 18, display: 'flex', flexWrap: 'wrap', gap: 18 };
-const card: CSSProperties = { flex: '1 1 300px', minWidth: 0, padding: 'clamp(16px, 4vw, 24px)', borderRadius: 26, background: 'var(--bg-panel)', border: '1px solid var(--border-color)', boxShadow: '0 24px 70px rgba(0,0,0,.1)', boxSizing: 'border-box', overflow: 'hidden' };
+const card: CSSProperties = { flex: '1 1 300px', minWidth: 0, padding: 'clamp(16px, 4vw, 24px)', borderRadius: 26, background: 'var(--bg-panel)', border: '1px solid var(--border-color)', boxShadow: 'var(--light-shadow, 0 24px 70px rgba(0,0,0,.1))', boxSizing: 'border-box', overflow: 'hidden' };
 const input: CSSProperties = { width: '100%', padding: 14, borderRadius: 14, border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'var(--text-main)', outline: 'none', boxSizing: 'border-box' };
 const th: CSSProperties = { padding: '16px 20px', color: 'var(--text-muted)', fontSize: 13, textTransform: 'uppercase', letterSpacing: 1 };
 const td: CSSProperties = { padding: '16px 20px', fontSize: 14 };

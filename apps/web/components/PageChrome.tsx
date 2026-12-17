@@ -142,7 +142,7 @@ export default function PageChrome() {
             color: 'var(--accent-primary, #22d3ee)',
             fontSize: 20, fontWeight: 900, cursor: 'pointer',
             display: 'grid', placeItems: 'center',
-            boxShadow: '0 6px 18px rgba(0,0,0,0.35)'
+            boxShadow: 'var(--light-shadow, 0 6px 18px rgba(0,0,0,0.35))'
           }}
         >
           ←

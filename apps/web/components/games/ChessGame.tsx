@@ -153,7 +153,7 @@ export default function ChessGame() {
         key={status}
         initial={{ opacity: 0, y: -6 }}
         animate={{ opacity: 1, y: 0 }}
-        style={{ fontWeight: 800, fontSize: 16, color: game.isCheck() || game.isCheckmate() ? '#f87171' : 'var(--accent-primary)' }}
+        style={{ fontWeight: 800, fontSize: 16, color: game.isCheck() || game.isCheckmate() ? 'var(--tone-danger, #f87171)' : 'var(--accent-primary)' }}
       >
         {thinking ? 'Engine is thinking…' : status}
       </motion.div>
@@ -165,7 +165,7 @@ export default function ChessGame() {
       <div style={{
         display: 'grid', gridTemplateColumns: 'repeat(8, minmax(34px, 54px))',
         border: '3px solid var(--border-color)', borderRadius: 8, overflow: 'hidden',
-        boxShadow: '0 16px 40px rgba(0,0,0,0.35)', maxWidth: '94vw'
+        boxShadow: 'var(--light-shadow, 0 16px 40px rgba(0,0,0,0.35))', maxWidth: '94vw'
       }}>
         {board.map((row, r) =>
           row.map((sq, c) => {

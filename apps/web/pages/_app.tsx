@@ -89,24 +89,38 @@ export default function App({ Component, pageProps }: AppProps) {
             --table-hover: rgba(34, 211, 238, 0.05);
           }
           [data-theme='light'] {
-            /* Softer Slate Background instead of blinding pure white */
-            --bg-main: #f4f6fa; 
-            --scene-opacity: .08;
-            --bg-panel: rgba(255,255,255,0.7);
+            --bg-main: #eef2f6;
+            --scene-opacity: .125;
+            --bg-panel: rgba(255,255,255,.91);
             --bg-panel-solid: #ffffff;
-            --bg-card: rgba(255,255,255,0.9);
-            
-            /* Dark, high-contrast text so nothing is invisible */
-            --text-main: #0f172a; 
-            --text-muted: #475569; 
-            
-            --border-color: rgba(15,23,42,0.12);
-            --accent-primary: #0284c7;
-            --accent-glow: rgba(2, 132, 199, 0.15);
-            --button-ghost-bg: rgba(255,255,255,.6);
-            --button-ghost-border: rgba(15,23,42,.2);
-            --table-hover: rgba(15,23,42,0.04);
+            --bg-card: #f2f6fa;
+            --text-main: #142641;
+            --text-muted: #465b73;
+            --border-color: #ccd7e3;
+            --accent-primary: #006487;
+            --accent-glow: rgba(0,99,134,.08);
+            --button-ghost-bg: #f7fafc;
+            --button-ghost-border: #c6d4df;
+            --table-hover: #e3f1f7;
+            --on-accent: #fff;
+            --tone-positive: #116642;
+            --tone-danger: #ad263c;
+            --tone-gold: #815007;
+            --tone-violet: #584395;
+            --tone-link: var(--accent-primary);
+            --tone-label: var(--text-muted);
+            --tone-ink: var(--text-main);
+            --light-base: var(--bg-main);
+            --light-panel: var(--bg-panel-solid);
+            --light-border: var(--border-color);
+            --light-shadow: 0 8px 30px rgba(32,64,94,.09), 0 2px 4px rgba(32,64,94,.04);
           }
+          [data-theme='light'] input::placeholder,
+          [data-theme='light'] textarea::placeholder { color:#526780; opacity:1; }
+          [data-theme='light'] input:focus-visible,
+          [data-theme='light'] select:focus-visible,
+          [data-theme='light'] textarea:focus-visible { outline-offset:2px!important; }
+          [data-theme='light'] a:not([style]) { color: var(--accent-primary); }
           [data-atmosphere='morning'] { --scene-a: 188, 137, 82; --scene-b: 44, 130, 145; }
           [data-atmosphere='day'] { --scene-a: 67, 124, 179; --scene-b: 32, 147, 135; }
           [data-atmosphere='evening'] { --scene-a: 148, 92, 156; --scene-b: 183, 112, 75; }
@@ -121,11 +135,21 @@ export default function App({ Component, pageProps }: AppProps) {
             color: var(--text-main) !important;
             transition: background 0.3s ease, background-color 0.3s ease, color 0.3s ease;
             margin: 0;
+            font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Arial, sans-serif;
             min-height: 100vh;
             color-scheme: dark;
           }
           [data-theme='light'] body { color-scheme: light; }
-          button, input, select, textarea { max-width: 100%; }
+          button, input, select, textarea { max-width: 100%; font-family:inherit; }
+          input, select, textarea { box-sizing:border-box; }
+          button:disabled {cursor:not-allowed}
+          .appearance-symbol { display: none; }
+          @media (max-width: 700px) {
+            .appearance-floating summary { display: grid; place-items: center; width: 42px; height: 42px; box-sizing: border-box; padding: 0 !important; border-radius: 50% !important; }
+            .appearance-floating .appearance-symbol { display: block; }
+            .appearance-floating .appearance-label { display: none; }
+          }
+          [data-theme='light'] body :where(input,textarea,select) {accent-color:var(--accent-primary)}
           :focus-visible {
             outline: 3px solid var(--accent-primary) !important;
             outline-offset: 3px !important;
