@@ -123,7 +123,7 @@ function NeuralAvatar({ speaking }: { speaking: boolean }) {
       {/* Nameplate */}
       <div style={{ position: 'absolute', bottom: 12, left: 12, background: 'rgba(0,0,0,0.55)', padding: '5px 12px', borderRadius: 8, fontSize: 12, fontWeight: 700, color: '#e2e8f0', zIndex: 3, display: 'flex', alignItems: 'center', gap: 6 }}>
         <span style={{ width: 7, height: 7, borderRadius: '50%', background: speaking ? '#4ade80' : '#64748b', boxShadow: speaking ? '0 0 8px #4ade80' : 'none' }} />
-        Alex Sharma · Senior Engineering Manager
+        DivineCode · Simulated AI interviewer
       </div>
     </div>
   );

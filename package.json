@@ -13,13 +13,17 @@
     "prisma:migrate": "prisma migrate dev --schema prisma/schema.prisma",
     "prisma:deploy": "prisma migrate deploy --schema prisma/schema.prisma",
     "prisma:studio": "prisma studio --schema prisma/schema.prisma",
-    "db:check": "npm run db:check --workspace apps/api"
+    "db:check": "npm run db:check --workspace apps/api",
+    "test:unit": "jest --config apps/api/jest.config.js --runInBand",
+    "test:e2e": "playwright test",
+    "typecheck": "tsc --noEmit -p apps/api/tsconfig.json && tsc --noEmit -p apps/web/tsconfig.json"
   },
   "workspaces": [
     "apps/api",
     "apps/web"
   ],
   "devDependencies": {
+    "@playwright/test": "^1.66.0",
     "@types/react-syntax-highlighter": "^15.5.13",
     "concurrently": "^8.2.2",
     "null-loader": "^4.0.1",

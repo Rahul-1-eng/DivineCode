@@ -66,12 +66,12 @@ export default function App({ Component, pageProps }: AppProps) {
         <meta key="route-twitter-description" name="twitter:description" content={pageMetadata.description} />
         <meta key="route-twitter-image" name="twitter:image" content={pageMetadata.image} />
       </Head>
-      <ThemeProvider attribute="data-theme" defaultTheme="dark">
+      <ThemeProvider attribute="data-theme" defaultTheme="dark" enableSystem disableTransitionOnChange>
         {/* Global Style overrides to enforce absolute theme token syncing */}
         <style dangerouslySetInnerHTML={{ __html: `
           :root {
             --bg-main: #070a16;
-            --bg-main-gradient: radial-gradient(circle at top left, rgba(99,102,241,.32), transparent 34rem), #070a16;
+            --bg-main-gradient: radial-gradient(ellipse at 12% 0%, rgba(80,75,175,.21), transparent 45rem), radial-gradient(ellipse at 88% 30%, rgba(8,145,178,.10), transparent 36rem), #080c17;
             --bg-panel: rgba(15,23,42,0.82);
             --bg-panel-solid: #0f172a;
             --bg-card: rgba(2,6,23,.55);
@@ -87,7 +87,7 @@ export default function App({ Component, pageProps }: AppProps) {
           [data-theme='light'] {
             /* Softer Slate Background instead of blinding pure white */
             --bg-main: #f1f5f9; 
-            --bg-main-gradient: radial-gradient(circle at top left, rgba(99,102,241,.08), transparent 34rem), #f1f5f9;
+            --bg-main-gradient: radial-gradient(ellipse at 12% 0%, rgba(99,102,241,.10), transparent 42rem), radial-gradient(ellipse at 88% 30%, rgba(8,145,178,.07), transparent 36rem), #f4f7fc;
             --bg-panel: rgba(255,255,255,0.7);
             --bg-panel-solid: #ffffff;
             --bg-card: rgba(255,255,255,0.9);
@@ -109,7 +109,11 @@ export default function App({ Component, pageProps }: AppProps) {
             color: var(--text-main) !important;
             transition: background 0.3s ease, background-color 0.3s ease, color 0.3s ease;
             margin: 0;
+            min-height: 100vh;
+            color-scheme: dark;
           }
+          [data-theme='light'] body { color-scheme: light; }
+          button, input, select, textarea { max-width: 100%; }
           :focus-visible {
             outline: 3px solid var(--accent-primary) !important;
             outline-offset: 3px !important;

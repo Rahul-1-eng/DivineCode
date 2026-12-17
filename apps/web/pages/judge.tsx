@@ -1,3 +1,4 @@
+import { fetchApiResponse } from '../lib/api';
 /**
  * @file judge.tsx
  * @author Rahul Kumar Sahoo
@@ -74,7 +75,7 @@ export default function JudgePage() {
     setTestcases(newCases);
 
     try {
-      const res = await fetch(`${API_V2_BASE_URL}/execute`, {
+      const res = await fetchApiResponse(`${API_V2_BASE_URL}/execute`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-user-email': session?.user?.email || '' },
         body: JSON.stringify({ sourceCode: code, language, input: newCases[index].input })
@@ -116,7 +117,7 @@ export default function JudgePage() {
     setIsFetchingSamples(true);
     
     try {
-      const res = await fetch(`${API_V2_BASE_URL}/proxy/problem?url=${encodeURIComponent(cfUrl)}`);
+      const res = await fetchApiResponse(`${API_V2_BASE_URL}/proxy/problem?url=${encodeURIComponent(cfUrl)}`);
       const data = await res.json();
       if (data.requiresRedirect) {
          toast.error("Extraction failed. Redirecting to problem page...");
@@ -152,7 +153,7 @@ export default function JudgePage() {
     try {
       const payload = imageBase64 ? `Analyze this problem image and extract tricky edge test cases. Image Data: ${imageBase64}` : aiGenDesc;
       
-      const res = await fetch(`${API_V2_BASE_URL}/ai/generate-testcases`, {
+      const res = await fetchApiResponse(`${API_V2_BASE_URL}/ai/generate-testcases`, {
         method: 'POST', 
         headers: { 'Content-Type': 'application/json', 'x-user-email': session?.user?.email || '' },
         body: JSON.stringify({ problemDescription: payload })

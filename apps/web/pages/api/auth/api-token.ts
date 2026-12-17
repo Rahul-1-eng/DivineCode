@@ -9,6 +9,8 @@ import jwt from 'jsonwebtoken';
 import { getSigningSecret } from '../../../lib/signingSecret';
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+  res.setHeader('Cache-Control', 'private, no-store');
+  if (req.method !== 'GET') return res.status(405).end();
   let apiSecret: string;
   try {
     apiSecret = getSigningSecret();
@@ -34,11 +36,10 @@ const apiToken = jwt.sign(
       email: sessionToken.email,
       name: sessionToken.name,
       // Add these to match your backend's expected verification payload
-      handle: (sessionToken as any).handle,
-      accessToken: (sessionToken as any).accessToken 
+      handle: (sessionToken as any).handle
     }, 
     apiSecret, 
-    { expiresIn: '2h' }
+    { expiresIn: '15m' }
   );
 
   return res.status(200).json({ token: apiToken });

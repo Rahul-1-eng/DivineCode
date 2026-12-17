@@ -22,6 +22,7 @@ const ActivityHeatmap = dynamic(() => import('../components/ActivityHeatmap'), {
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:4000';
 
 const features = [
+  { title: 'Project Mentor', href: '/project-mentor', icon: '✦', text: 'Turn any topic into a guided project with milestones, narrated lessons and practical checks.' },
   { title: 'Live AI Recruiter', href: '/recruiter', icon: '🎯', text: 'Practice structured interview rounds and review feedback on your performance.' },
   { title: 'Verified Contests', href: '/contests', icon: '🏆', text: 'Join coding contests, solve curated problems, and follow live standings.' },
   { title: 'Interview Tracks', href: '/interview', icon: '💼', text: 'Practice curated multi-format technical interview tracks.' },

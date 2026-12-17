@@ -951,7 +951,13 @@ export async function requestToJoinTeam(contestId: string, teamName: string, use
 export async function endContestV2(contestId: string, actorId?: string) {
   const contest = await prisma.contest.findUnique({ where: { id: contestId } });
   if (!contest) throw new Error('Contest not found');
-  if (contest.status === ContestStatus.ENDED) throw new Error('Contest is already finalized.');
+  if (contest.status === ContestStatus.ENDED) {
+    await recomputeContestStandings(contestId, { forceRefresh: true });
+    await processContestRewards(contestId);
+    return loadContestForViewer(contestId);
+  }
+  const pending = await prisma.submission.count({ where: { contestId, status: { in: ['QUEUED', 'RUNNING'] } } });
+  if (pending) throw new Error('Cannot finalize while submissions are still being judged. Retry shortly.');
 
   // 1. Lock the contest by ending it safely via a database transaction
   await prisma.$transaction(async (tx) => {

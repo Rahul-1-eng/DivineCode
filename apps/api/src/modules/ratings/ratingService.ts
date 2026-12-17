@@ -55,7 +55,7 @@ export async function processContestRewards(contestId: string) {
       where: { id: contestId },
       include: {
         participants: { include: { user: true, standing: true } },
-        submissions: true
+        submissions: { select: { participantId: true, contestProblemId: true, createdAt: true, status: true, verdict: true } }
       }
     });
 
@@ -64,7 +64,7 @@ export async function processContestRewards(contestId: string) {
       return null;
     }
 
-    const participants = contest.participants.filter(p => p.user);
+    const participants = contest.participants.filter(p => p.user && p.isOfficial && p.standing && (p.role !== "OWNER" || p.teamId));
     if (participants.length === 0) {
       console.info(`[REWARD ENGINE] No valid participants found for contest ${contestId}.`);
       return null; 
@@ -97,7 +97,7 @@ export async function processContestRewards(contestId: string) {
       // Map unique accepted problems by the current participant
       const personalSolves = new Set(
         contest.submissions
-          .filter(s => s.participantId === pA.id && s.status === SubmissionStatus.FINISHED && (String(s.verdict).includes('ACCEPT') || String(s.verdict) === 'OK'))
+          .filter(s => s.participantId === pA.id && s.contestProblemId && s.createdAt >= contest.startTime && s.createdAt <= contest.endTime && s.status === SubmissionStatus.FINISHED && (String(s.verdict).includes('ACCEPT') || String(s.verdict) === 'OK'))
           .map(s => s.contestProblemId)
       ).size;
 
@@ -114,7 +114,7 @@ export async function processContestRewards(contestId: string) {
         earnedCoins = -15; 
       }
 
-      let oldRating = pA.ratingBefore || pA.user.rating || 1200;
+      let oldRating = pA.user.rating ?? 1200;
       let newRating = oldRating;
       let ratingDelta = 0;
 
@@ -123,13 +123,15 @@ export async function processContestRewards(contestId: string) {
       // For larger scale, consider implementing Elo approximation via linear sorting heuristics.
       if (contest.isRated && pA.isOfficial) {
         let expectedWins = 0;
+        let opponents = 0;
         let actualWins = 0;
 
         for (const pB of participants) {
           if (pA.id === pB.id || !pB.user || !pB.isOfficial) continue;
           if (pA.teamId && pA.teamId === pB.teamId) continue; // Skip intra-team Elo adjustments
 
-          const ratingB = pB.ratingBefore || pB.user.rating || 1200;
+          opponents++;
+          const ratingB = pB.user.rating ?? 1200;
           expectedWins += 1 / (1 + Math.pow(10, (ratingB - oldRating) / 400));
           
           const rankB = pB.standing?.rank || participants.length;
@@ -139,11 +141,12 @@ export async function processContestRewards(contestId: string) {
           else if (rank === rankB) actualWins += 0.5;
         }
 
-        const rawDelta = Math.round(K_FACTOR * (actualWins - expectedWins));
+        const rawDelta = Math.round(K_FACTOR * (actualWins - expectedWins) / Math.max(1, opponents));
         // Clamp maximum negative swing to prevent extreme rating tanking from single bad matches
         ratingDelta = Math.max(-100, rawDelta);
         // Ensure ratings do not go negative (hard floor at 100)
         newRating = Math.max(100, oldRating + ratingDelta);
+        ratingDelta = newRating - oldRating;
 
         await tx.ratingHistory.create({
           data: {
@@ -189,13 +192,15 @@ export async function processContestRewards(contestId: string) {
       });
 
       // 4. Commit Balances to DB Row
-      await tx.user.update({
-        where: { id: pA.userId! },
+      const ratingWrite = await tx.user.updateMany({
+        where: { id: pA.userId!, rating: oldRating },
         data: {
           rating: newRating,
           coins: { increment: earnedCoins }
         }
       });
+
+      if (!ratingWrite.count) throw new Error("Concurrent rating change; retry contest rewards");
 
       await tx.notification.create({
         data: {

@@ -348,14 +348,7 @@ export function buildMockInterviewPrompt(problemPrompt: string, userResponse: st
 export async function conductAiInterview(problemPrompt: string, userResponse: string, chatHistory: any[] = [], currentCode?: string): Promise<InterviewEvaluation> {
   const apiKey = getApiKey();
   if (!apiKey && !getClaudeKey()) {
-    return {
-      feedback: 'The AI interview engine is currently offline, so I will provide a structured fallback review. Please explain your approach in a few steps and mention the expected time complexity.',
-      followUpQuestion: 'What would change if the input size doubled?',
-      technicalScore: 60,
-      fluencyScore: 60,
-      pronunciationTips: 'Keep your explanation concise and tie each idea to the problem constraints.',
-      isPassed: false
-    };
+    throw new Error('AI evaluation unavailable');
   }
 
  const historyString = chatHistory.map(msg => `${(msg.role || 'user').toUpperCase()}: ${msg.text}`).join('\n');
@@ -377,7 +370,9 @@ export async function conductAiInterview(problemPrompt: string, userResponse: st
         const text = response.content[0].type === 'text' ? response.content[0].text : '{}';
         const responseData = parseAiJsonResponse<InterviewEvaluation>(text);
 
-        if (!responseData.feedback) throw new Error("Malformed JSON evaluation");
+        if (!responseData.feedback || !Number.isFinite(responseData.technicalScore) || !Number.isFinite(responseData.fluencyScore) || typeof responseData.isPassed !== 'boolean') throw new Error("Malformed JSON evaluation");
+        responseData.technicalScore = Math.max(0, Math.min(100, responseData.technicalScore));
+        responseData.fluencyScore = Math.max(0, Math.min(100, responseData.fluencyScore));
         return responseData;
       } catch (claudeErr: any) {
         // A dead Claude account (no credits, revoked key) must not kill the
@@ -399,26 +394,14 @@ export async function conductAiInterview(problemPrompt: string, userResponse: st
 
     const responseData = parseAiJsonResponse<InterviewEvaluation>(candidate.content.parts[0].text);
     
-    if (!responseData.feedback) {
-        responseData.feedback = "I didn't quite catch the technical details of your answer. Could you elaborate on your approach?";
-        responseData.followUpQuestion = "What data structures would be best here?";
-        responseData.technicalScore = 0;
-        responseData.fluencyScore = 50;
-        responseData.pronunciationTips = "Try to stay focused on the algorithmic concepts.";
-        responseData.isPassed = false;
-    }
+    if (!responseData.feedback || !Number.isFinite(responseData.technicalScore) || !Number.isFinite(responseData.fluencyScore) || typeof responseData.isPassed !== 'boolean') throw new Error('Malformed AI evaluation');
+    responseData.technicalScore = Math.max(0, Math.min(100, responseData.technicalScore));
+    responseData.fluencyScore = Math.max(0, Math.min(100, responseData.fluencyScore));
     return responseData;
 
   } catch (error: any) {
-    console.error("[Voice AI Error]:", error.response?.data || error.message);
-    return {
-        feedback: "I am having trouble connecting to my neural core. Let's keep going—could you summarize the time complexity boundaries of your approach one more time?",
-        followUpQuestion: "What happens if the input size is doubled?",
-        technicalScore: 50,
-        fluencyScore: 50,
-        pronunciationTips: "Network connection unstable. Speech structure not evaluated.",
-        isPassed: false
-    };
+    console.warn('[Voice AI] Evaluation unavailable');
+    throw new Error('AI evaluation unavailable');
   }
 }
 

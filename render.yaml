@@ -8,9 +8,9 @@ envVarGroups:
       - key: CRON_SECRET
         generateValue: true
       - key: CLIENT_ORIGIN # 👈 CHANGED: Matches index.ts CORS policy
-        value: "https://divine-code-web.vercel.app/" 
+        value: "https://divine-code-web.vercel.app"
       - key: NEXTAUTH_SECRET # 👈 ADDED: Required to decode API JWTs
-        value: "your-super-secure-nextauth-secret-here" # 👉 MUST exactly match the NEXTAUTH_SECRET in Vercel
+        sync: false # Set the same strong secret as Vercel
 
 services:
   # 1. Managed Redis (Handles Socket.io scaling and BullMQ jobs)
@@ -25,7 +25,7 @@ services:
     name: divinecode-api
     runtime: node
     plan: starter
-    buildCommand: npm install && npx turbo run build --filter=api
+    buildCommand: npm ci && npm run build --workspace apps/api
     preDeployCommand: npx prisma migrate deploy
     startCommand: npm run start --workspace apps/api
     envVars:
@@ -43,15 +43,13 @@ services:
           type: keyvalue
           name: divinecode-redis
           property: connectionString
-      - key: PISTON_URL
-        value: https://emkc.org/api/v2/piston
 
   # 3. Background Worker (Processes standard judgements & external syncs off the main thread)
   - type: worker
     name: divinecode-worker
     runtime: node
     plan: starter
-    buildCommand: npm install && npx turbo run build --filter=api
+    buildCommand: npm ci && npm run build --workspace apps/api
     startCommand: npm run worker:start --workspace apps/api
     envVars:
       - fromGroup: divinecode-shared-secrets
@@ -66,8 +64,6 @@ services:
           type: keyvalue
           name: divinecode-redis
           property: connectionString
-      - key: PISTON_URL
-        value: https://emkc.org/api/v2/piston
 
 databases:
   # 4. Managed PostgreSQL Database

@@ -1,3 +1,4 @@
+import { getApiSocketToken, keepSocketAuthFresh } from '../lib/api';
 /**
  * @file NotificationBell.tsx
  * @author Rahul Kumar Sahoo
@@ -59,8 +60,9 @@ export default function NotificationBell() {
     fetchNotifications();
     const interval = setInterval(fetchNotifications, 30000);
     
-    const socket = io(API_BASE_URL, { transports: ['websocket', 'polling'], reconnection: true, reconnectionDelayMax: 5000, timeout: 10000 });
+    const socket = io(API_BASE_URL, { auth: cb => { void getApiSocketToken().then(token => cb({ token })); }, transports: ['websocket', 'polling'], reconnection: true, reconnectionDelayMax: 5000, timeout: 10000 });
     
+    const stopAuthRefresh = keepSocketAuthFresh(socket);
     if (session?.user?.email) {
        socket.on('connect', () => {
          socket.emit('join-personal-notifications', session.user!.email);
@@ -75,7 +77,7 @@ export default function NotificationBell() {
 
     return () => {
       clearInterval(interval);
-      socket.disconnect();
+      stopAuthRefresh(); socket.disconnect();
     };
   }, [session]);
 

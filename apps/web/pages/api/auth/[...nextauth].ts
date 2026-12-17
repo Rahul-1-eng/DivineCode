@@ -5,6 +5,7 @@
  */
 import type { NextApiRequest, NextApiResponse } from 'next';
 import NextAuth from 'next-auth';
+import jwt from 'jsonwebtoken';
 import GoogleProvider from 'next-auth/providers/google';
 import CredentialsProvider from 'next-auth/providers/credentials';
 import { getApiBaseUrlForClient } from '../../../lib/api';
@@ -62,13 +63,15 @@ export default async function auth(req: NextApiRequest, res: NextApiResponse) {
     trustHost: true,
     session: { strategy: 'jwt' },
     callbacks: {
-      async signIn({ user, account }) {
+      async signIn({ user, account, profile }) {
         if (account?.provider === 'google') {
           try {
+            if (!user.email || profile?.email_verified !== true) return false;
+            const assertion = jwt.sign({ email: user.email, name: user.name, avatar: user.image, purpose: 'google-sync' }, getSigningSecret(), { expiresIn: '60s', issuer: 'divinecode-web', audience: 'divinecode-google-sync' });
             const apiBase = getApiBaseUrlForClient(Array.isArray(req.headers.host) ? req.headers.host[0] : req.headers.host);
             const res = await fetch(`${apiBase}/api/auth/google`, {
               method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
+              headers: { 'Content-Type': 'application/json', 'x-google-assertion': assertion },
               body: JSON.stringify({
                 name: user.name,
                 email: user.email,
@@ -77,9 +80,10 @@ export default async function auth(req: NextApiRequest, res: NextApiResponse) {
               })
             });
             const data = await res.json();
-            if (data?.user?.username) (user as any).handle = data.user.username;
-            else if (data?.username) (user as any).handle = data.username;
-          } catch (error) { console.error('Google sync error', error); }
+            if (!res.ok || !data?.user?.id) return false;
+            (user as any).id = data.user.id;
+            (user as any).handle = data.user.username;
+          } catch (error) { console.error('Google sync error', error); return false; }
         }
         return true;
       },

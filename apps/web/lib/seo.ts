@@ -7,6 +7,7 @@ export interface PageMetadata {
 }
 
 const PAGE_METADATA: Record<string, { title: string; description: string; indexable?: boolean }> = {
+  '/project-mentor': { title: 'Project Mentor and Guided Learning', description: 'Plan an original technical project with step-by-step guidance, architecture, practical checkpoints and narrated lessons.' },
   '/': {
     title: 'Competitive Programming, Contests & AI Interviews',
     description: 'Practice data structures and algorithms, join coding contests and duels, and prepare for technical interviews with DivineCode.'

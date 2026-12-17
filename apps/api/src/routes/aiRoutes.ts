@@ -1,3 +1,5 @@
+import { safeProblemHtml } from '../utils/safeProblemHtml';
+import { publicTestcases } from '../utils/publicProblemData';
 /**
  * @file aiRoutes.ts
  * @author Rahul Kumar Sahoo
@@ -152,7 +154,7 @@ aiRouter.get('/ai-dataset', asyncRoute(async (req, res) => {
   // text ever reaches the question UI, and drop rows whose very title is CJK.
   const problems = rawProblems
     .filter(p => isMostlyEnglish(p.title))
-    .map(p => isMostlyEnglish(p.descriptionHtml || '') ? p : { ...p, descriptionHtml: '' });
+    .map(p => ({ ...p, descriptionHtml: isMostlyEnglish(p.descriptionHtml || '') ? safeProblemHtml(p.descriptionHtml) : '', testcases: publicTestcases(p.testcases) }));
 
   const totalFilteredCount = await prisma.aiProblemDataset.count({ where: whereClause });
   const totalCount = await prisma.aiProblemDataset.count(); 

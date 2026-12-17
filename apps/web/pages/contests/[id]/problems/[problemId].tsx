@@ -1,3 +1,4 @@
+import { getApiSocketToken, keepSocketAuthFresh } from '../../../../lib/api';
 /**
  * @file [problemId].tsx
  * @author Rahul Kumar Sahoo
@@ -273,7 +274,7 @@ export default function ContestProblemWorkspace() {
     if (!id || !session?.user?.email) return; 
     
     try {
-      socketRef.current = io(API_BASE_URL, {
+      socketRef.current = io(API_BASE_URL, { auth: cb => { void getApiSocketToken().then(token => cb({ token })); },
         transports: ['websocket', 'polling'],
         reconnection: true,
         reconnectionDelay: 1000,
@@ -282,6 +283,7 @@ export default function ContestProblemWorkspace() {
       });
       const socket = socketRef.current;
       
+      const stopAuthRefresh = keepSocketAuthFresh(socket);
       socket.on('connect', () => {
         socket.emit('joinContest', id); 
         const chatRoomId = contest?.viewerMember?.teamId || `contest_global_${id}`;
@@ -384,7 +386,7 @@ export default function ContestProblemWorkspace() {
       });
 
       return () => { 
-        try { socket.disconnect(); } catch (e) { }
+        try { stopAuthRefresh(); socket.disconnect(); } catch (e) { }
         socketRef.current = null; 
         if (localStreamRef.current) {
           localStreamRef.current.getTracks().forEach(track => track.stop());

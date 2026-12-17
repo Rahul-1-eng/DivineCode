@@ -214,6 +214,9 @@ interviewRouter.post('/questions/:id/mock', async (req, res) => {
   try {
     // Destructuring `code` from the request body
     const { userResponse, history, code } = req.body;
+    const viewer = await resolvedViewerFromRequest(req);
+    if (!viewer.userId) return res.status(401).json({ error: 'Sign in to practice interviews.' });
+    if (typeof userResponse !== 'string' || userResponse.trim().length < 10 || userResponse.length > 5000 || (history !== undefined && (!Array.isArray(history) || history.length > 40 || history.some((h: any) => !h || typeof h.text !== 'string' || h.text.length > 5000 || !['interviewer','candidate'].includes(h.role)))) || (code !== undefined && (typeof code !== 'string' || code.length > 100000))) return res.status(400).json({ error: 'Invalid interview response.' });
     const question = await prisma.interviewQuestion.findUnique({
       where: { id: req.params.id }
     });
@@ -240,7 +243,7 @@ interviewRouter.post('/questions/:id/mock', async (req, res) => {
 
     res.json({ success: true, evaluation: aiEvaluation });
   } catch (err: any) {
-    res.status(500).json({ error: 'AI Interview Service Failed' });
+    res.status(503).json({ error: 'AI evaluation unavailable. Retry your response.' });
   }
 });
 interviewRouter.delete('/questions/:id', async (req, res) => {

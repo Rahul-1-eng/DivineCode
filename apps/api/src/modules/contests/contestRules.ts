@@ -5,6 +5,8 @@
  */
 import { prisma } from '../../prisma/client';
 import { randomUUID } from 'crypto';
+import { publicTestcases } from '../../utils/publicProblemData';
+import { safeProblemHtml } from '../../utils/safeProblemHtml';
 
 export type ViewerContext = {
   userId?: string;
@@ -17,25 +19,10 @@ function normalize(value: unknown) {
 }
 
 export function viewerFromRequest(req: any): ViewerContext {
-  // Resolve the authenticated viewer from the verified JWT payload natively.
-  if (req.user) {
-    return {
-      userId: String(req.user.id || '').trim() || undefined,
-      email: String(req.user.email || '').trim() || undefined,
-      name: String(req.user.name || '').trim() || undefined
-    };
-  }
+  const identity = req.user;
+  if (!identity || typeof identity.email !== 'string') return {};
+  return { userId: typeof identity.id === 'string' ? identity.id : undefined, email: identity.email.trim().toLowerCase(), name: typeof identity.name === 'string' ? identity.name : undefined };
 
-  // Fallback for detached frontend telemetry (query strings & headers)
-  const fallbackEmail = req.headers?.['x-user-email'] || req.query?.viewerEmail || req.body?.viewerEmail;
-  const fallbackName = req.headers?.['x-user-name'] || req.query?.viewerName || req.body?.viewerName;
-  const fallbackId = req.headers?.['x-user-id'] || req.query?.viewerId || req.body?.viewerId;
-
-  return {
-    userId: fallbackId ? String(fallbackId).trim() : undefined,
-    email: fallbackEmail ? String(fallbackEmail).trim() : undefined,
-    name: fallbackName ? String(fallbackName).trim() : undefined
-  };
 }
 export async function resolveViewerUserId(viewer: any, createIfMissing = false) {
   if (viewer.userId) {
@@ -67,7 +54,7 @@ username: `${usernameSeed}_${randomUUID().slice(0,8)}`
 export async function resolvedViewerFromRequest(req: any, createIfMissing = false) {
   const viewer = viewerFromRequest(req); 
   const resolvedUserId = await resolveViewerUserId(viewer, createIfMissing);
-  return { ...viewer, userId: resolvedUserId || viewer.userId };
+  return { ...viewer, userId: resolvedUserId };
 }
 export function contestEndTime(contest: any) {
   if (!contest || !contest.startTime) return new Date();
@@ -116,7 +103,7 @@ export function canSeeProblemMeta(contest: any, viewer: ViewerContext, now = new
   return contestHasEnded(contest, now);
 }
 
-function sanitizeProblem(problem: any, showMeta: boolean) {
+function sanitizeProblem(problem: any, showMeta: boolean, privileged: boolean) {
   if (!problem) return null;
   const base = {
     id: problem.id,
@@ -133,11 +120,11 @@ function sanitizeProblem(problem: any, showMeta: boolean) {
     isMCQ: Boolean(problem.isMCQ || problem.interviewQuestionId),
     interviewQuestionId: problem.interviewQuestionId || null,
     mcqTimeLimitSeconds: problem.mcqTimeLimitSeconds || 0,
-    customDescription: problem.customDescription || null,
-    customTestCases: problem.customTestCases || null
+    customDescription: safeProblemHtml(problem.customDescription),
+    customTestCases: publicTestcases(problem.customTestCases, privileged)
   };
 
-  if (!showMeta) return base;
+
 
   const problemData = problem.problem
     ? {
@@ -153,18 +140,18 @@ function sanitizeProblem(problem: any, showMeta: boolean) {
         tags: problem.problem.tags || [],
         timeLimitMs: problem.problem.timeLimitMs,
         memoryLimitMb: problem.problem.memoryLimitMb,
-        testcases: problem.problem.testcases || [],
-        editorial: problem.problem.editorial || null,
-        officialSolutions: problem.problem.officialSolutions || []
+        testcases: publicTestcases(problem.problem.testcases, privileged),
+        editorial: privileged ? problem.problem.editorial || null : null,
+        officialSolutions: privileged ? problem.problem.officialSolutions || [] : []
       }
     : null;
 
   const result = {
     ...base,
     points: problem.points || 0,
-    rating: problem.problem?.difficultyRating || null,
-    difficulty: problem.problem?.difficultyLabel || null,
-    tags: problem.problem?.tags || [],
+    rating: showMeta ? problem.problem?.difficultyRating || null : null,
+    difficulty: showMeta ? problem.problem?.difficultyLabel || null : null,
+    tags: showMeta ? problem.problem?.tags || [] : [],
     problem: problemData
   };
 
@@ -175,8 +162,8 @@ function sanitizeProblem(problem: any, showMeta: boolean) {
       prompt: problem.interviewQuestion.prompt,
       options: problem.interviewQuestion.options || [],
       // Guard correct indices AND expected answer behind showMeta flag
-      correctIndices: showMeta ? (problem.interviewQuestion.correctIndices || []) : undefined,
-      expectedAnswer: showMeta ? problem.interviewQuestion.expectedAnswer : undefined,
+      correctIndices: privileged ? (problem.interviewQuestion.correctIndices || []) : undefined,
+      expectedAnswer: privileged ? problem.interviewQuestion.expectedAnswer : undefined,
       isMultiple: Boolean(problem.interviewQuestion.isMultiple),
       difficulty: problem.interviewQuestion.difficulty
     };
@@ -233,7 +220,7 @@ export function sanitizeContestForViewer(contest: any, viewer: ViewerContext, no
 
   return {
     id: contest.id,
-    inviteCode: contest.inviteCode,
+    inviteCode: canManage ? contest.inviteCode : null,
     title: contest.title || 'Untitled Contest',
     description: contest.description || '',
     type: contest.type || 'GROUP',
@@ -291,7 +278,7 @@ export function sanitizeContestForViewer(contest: any, viewer: ViewerContext, no
     participants: members,
     members,
     teams,
-    problems: (contest.problems || []).map((problem: any) => sanitizeProblem(problem, showMeta)).filter(Boolean),
+    problems: (contest.problems || []).map((problem: any) => sanitizeProblem(problem, showMeta, canManage)).filter(Boolean),
     standings: (contest.standings || []).map((standing: any) => {
       if (!standing) return null;
       const standingParticipant = standing.participant || participantById.get(standing.participantId) || {};

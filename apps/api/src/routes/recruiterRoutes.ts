@@ -24,7 +24,7 @@ import {
   mailBookingPaidAwaitingRecruiter, mailRecruiterAvailabilityRequest
 } from '../modules/email/emailService';
 import { todayLuckyDeal, validateCoupon, redeemCoupon, applyPercentOff, CouponError } from '../modules/payments/promoService';
-import { otpChannel, generateOtp, hashOtp, verifyOtpHash, deliverOtp } from '../modules/sms/otpService';
+import { smsEnabled, otpChannel, generateOtp, hashOtp, verifyOtpHash, deliverOtp } from '../modules/sms/otpService';
 import { sendNotification } from './notificationRoutes';
 
 export const recruiterRouter = Router();
@@ -218,7 +218,27 @@ recruiterRouter.get('/entitlement', async (req, res) => {
 // -----------------------------------------------------------------------------
 
 
-recruiterRouter.post('/phone/verify-otp', async (req, res) => {
+recruiterRouter.post('/phone/request-otp', async (req, res) => {
+  try {
+    const viewer = await resolvedViewerFromRequest(req);
+    if (!viewer.userId || !viewer.email) return res.status(401).json({ error: 'Sign in to verify your phone.' });
+    const phone = normalizePhone(req.body?.phone);
+    if (!phone) return res.status(400).json({ error: 'Enter a valid Indian mobile number.' });
+    if (!smsEnabled()) return res.status(503).json({ error: 'SMS verification is unavailable. Please try later.' });
+    const redis = getSharedRedisConnection();
+    const cooldown = await redis.set('otp:send:' + viewer.userId, '1', 'EX', 60, 'NX');
+    if (!cooldown) return res.status(429).json({ error: 'Wait one minute before requesting another code.' });
+    const existing = await prisma.user.findUnique({ where: { phone } });
+    if (existing && existing.id !== viewer.userId) return res.status(409).json({ error: 'Mobile number already linked.' });
+    const code = generateOtp();
+    const channel = await deliverOtp(phone, viewer.email, code);
+    if (channel !== 'SMS') return res.status(503).json({ error: 'SMS delivery failed; email cannot verify a phone.' });
+    await prisma.user.update({ where: { id: viewer.userId }, data: { pendingPhone: phone, phoneOtpHash: hashOtp(code), phoneOtpExpiresAt: new Date(Date.now() + 300000) } });
+    res.json({ success: true, channel });
+  } catch { res.status(503).json({ error: 'Unable to send verification code.' }); }
+});
+
+recruiterRouter.post('/phone/verify-otp' , async (req, res) => {
   try {
     const viewer = await resolvedViewerFromRequest(req, true);
     if (!viewer.email) return res.status(401).json({ error: 'Unauthorized' });
@@ -233,13 +253,14 @@ recruiterRouter.post('/phone/verify-otp', async (req, res) => {
     if (!user.phoneOtpExpiresAt || user.phoneOtpExpiresAt.getTime() < Date.now()) {
       return res.status(410).json({ error: 'This OTP has expired — request a fresh one.' });
     }
+    try { await consumeInterviewTurnQuota(getSharedRedisConnection(), "otp:" + user.id, 5, 300); } catch { return res.status(429).json({ error: "Too many verification attempts. Try later." }); }
     if (!verifyOtpHash(code, user.phoneOtpHash)) {
       return res.status(400).json({ error: 'Incorrect OTP. Check the code and try again.' });
     }
 
     try {
-      await prisma.user.update({
-        where: { id: user.id },
+      const consumed = await prisma.user.updateMany({
+        where: { id: user.id, phoneOtpHash: user.phoneOtpHash, pendingPhone: user.pendingPhone, phoneOtpExpiresAt: { gt: new Date() } },
         data: {
           phone: user.pendingPhone,
           phoneVerified: true,
@@ -248,6 +269,7 @@ recruiterRouter.post('/phone/verify-otp', async (req, res) => {
           phoneOtpExpiresAt: null
         }
       });
+      if (!consumed.count) return res.status(409).json({ error: "Verification code already used or expired." });
     } catch (e: any) {
       if (e?.code === 'P2002') {
         return res.status(409).json({ error: 'This mobile number was just linked to another account.', code: 'PHONE_TAKEN' });

@@ -15,7 +15,7 @@ const redis = getSharedRedisConnection();
 const PENALTY_PER_WRONG_ATTEMPT = 50;
 
 function isCountableSubmission(contest: any, submission: any) {
-  if (!submission.teamId || !submission.contestProblemId) return false;
+  if ((!submission.teamId && !submission.participantId) || !submission.contestProblemId) return false;
   const submittedAt = new Date(submission.createdAt).getTime();
   const startsAt = new Date(contest.startTime).getTime();
   const endsAt = startsAt + contest.durationMinutes * 60000;
@@ -77,8 +77,8 @@ const resultRows = await prisma.$transaction(async (tx) => {
           where: { isOfficial: true },
           include: { standing: true } 
         },
-        problems: true,
-        submissions: { orderBy: { createdAt: 'asc' } }
+        problems: { select: { id: true, points: true } },
+        submissions: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { id: true, teamId: true, participantId: true, contestProblemId: true, createdAt: true, verdict: true, status: true, manualPoints: true } }
       }
     });
 
@@ -102,7 +102,8 @@ const resultRows = await prisma.$transaction(async (tx) => {
     const individualState = new Map<string, Map<string, { wrongAttempts: number, acceptedAt?: Date, manualPoints: number | null }>>();
 
     for (const sub of contest.submissions) {
-      if (!sub.teamId || !sub.contestProblemId) continue;
+      if ((!sub.teamId && !sub.participantId) || !sub.contestProblemId) continue;
+      const teamKey = sub.teamId || "solo:" + sub.participantId;
       if (!isCountableSubmission(contest, sub)) continue;
 
       const pId = String(sub.contestProblemId);
@@ -111,8 +112,8 @@ const resultRows = await prisma.$transaction(async (tx) => {
       const isAccepted = (sub.verdict === Verdict.ACCEPTED || String(sub.verdict) === 'OK') && sub.status === SubmissionStatus.FINISHED;
 
       // --- TEAM LOGIC ---
-      if (!teamState.has(sub.teamId)) teamState.set(sub.teamId, new Map());
-      const tMap = teamState.get(sub.teamId)!;
+      if (!teamState.has(teamKey)) teamState.set(teamKey, new Map());
+      const tMap = teamState.get(teamKey)!;
       const tState = tMap.get(pId) || { wrongAttempts: 0, acceptedAt: undefined, manualPoints: null, isFrozen: false };
       
      if (!tState.acceptedAt) {
@@ -122,7 +123,7 @@ const resultRows = await prisma.$transaction(async (tx) => {
 }
         else if (isWrongAttempt(sub) && !isSubmissionFrozen) tState.wrongAttempts += 1;
         
-        if (sub.manualPoints !== null) tState.manualPoints = sub.manualPoints;
+        if (!isSubmissionFrozen && sub.manualPoints !== null) tState.manualPoints = sub.manualPoints;
         tMap.set(pId, tState);
       }
 
@@ -136,13 +137,13 @@ const resultRows = await prisma.$transaction(async (tx) => {
         if (isAccepted && !isSubmissionFrozen) { iState.acceptedAt = sub.createdAt; }
         else if (isWrongAttempt(sub) && !isSubmissionFrozen) { iState.wrongAttempts += 1; }
         
-        if (sub.manualPoints !== null) iState.manualPoints = sub.manualPoints;
+        if (!isSubmissionFrozen && sub.manualPoints !== null) iState.manualPoints = sub.manualPoints;
         iMap.set(pId, iState);
       }
     }
 
     const standingRows = contest.participants.map((participant) => {
-      const tMap = participant.teamId && teamState.has(participant.teamId) ? teamState.get(participant.teamId)! : new Map();
+      const tMap = teamState.get(participant.teamId || "solo:" + participant.id) || new Map();
       const solvedEntries = [...tMap.entries()].filter(([, state]) => state.acceptedAt && !state.isFrozen);
       
       let teamPenalty = solvedEntries.reduce((sum, [, state]) => sum + acceptedMinute(contest, state.acceptedAt!) + (state.wrongAttempts * PENALTY_PER_WRONG_ATTEMPT), 0);
