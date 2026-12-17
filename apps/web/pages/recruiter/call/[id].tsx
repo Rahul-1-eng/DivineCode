@@ -59,7 +59,7 @@ export default function LiveInterviewCall() {
     <main className="call-shell" style={{ height: '100vh', display: 'flex', flexDirection: 'column', background: 'var(--bg-main)', color: 'var(--text-main)', overflow: 'hidden' }}>
       <Toaster position="bottom-right" />
 
-      <style>{`
+      <style dangerouslySetInnerHTML={{ __html: `
         /* Mobile URL bars eat into 100vh and cut off the Jitsi controls; dvh tracks the real visible height. */
         @supports (height: 100dvh) { .call-shell { height: 100dvh !important; } }
         @media (max-width: 768px) {
@@ -67,7 +67,7 @@ export default function LiveInterviewCall() {
           .room-meta::-webkit-scrollbar { display: none; }
           .room-meta > * { flex: 0 0 auto; }
         }
-      `}</style>
+      ` }} />
 
       <header style={styles.header}>
         <div className="room-meta" style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', minWidth: 0 }}>

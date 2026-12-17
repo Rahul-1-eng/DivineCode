@@ -326,12 +326,12 @@ export default function RecruiterMarketplace() {
     <main style={STYLES.main}>
       <Toaster position="top-center" toastOptions={{ style: { background: 'var(--bg-panel-solid)', color: 'var(--text-main)', border: '1px solid var(--border-color)' } }} />
 
-      <style>{`
+      <style dangerouslySetInnerHTML={{ __html: `
         @media (max-width: 480px) {
           .rm-pay-online { width: 100%; }
           .rm-pay-row > a, .rm-pay-row > button { width: 100% !important; text-align: center; box-sizing: border-box; }
         }
-      `}</style>
+      ` }} />
 
       <div style={STYLES.shell}>
 

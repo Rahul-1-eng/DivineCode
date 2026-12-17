@@ -1,3 +1,5 @@
+import { catalogQuery, filterCatalog, getCodeforcesCatalog, resolveCatalogProblems, catalogContestInput } from '../modules/external-sync/codeforcesCatalog';
+import rateLimit from 'express-rate-limit';
 import { projectMentorRouter } from './projectMentorRoutes';
 // apps/api/src/routes/v2.ts
 import { Express, NextFunction, Request, Response, Router } from 'express';
@@ -788,6 +790,16 @@ export function mountV2Routes(app: Express, io: Server) {
     }
   });
 
+  router.get('/problems/catalog', rateLimit({ windowMs: 60_000, limit: 40, standardHeaders: true, legacyHeaders: false }), asyncRoute(async (req, res) => {
+    const query = catalogQuery.safeParse(req.query);
+    if (!query.success) return res.status(400).json({ error: 'Invalid topic, rating range or pagination.' });
+    try {
+      const catalog = await getCodeforcesCatalog();
+      res.setHeader('Cache-Control', 'public, max-age=60');
+      return res.json({ ...filterCatalog(catalog.problems, query.data), source: 'Codeforces', fetchedAt: new Date(catalog.fetchedAt).toISOString(), stale: Date.now() - catalog.fetchedAt >= 15 * 60_000 });
+    } catch { return res.status(503).json({ error: 'Codeforces is temporarily unavailable. Try again in one minute.' }); }
+  }));
+
   router.get('/problems/lookup', asyncRoute(async (req, res) => {
     const { platform, code } = req.query;
     const cleanCode = String(code).replace(/\s+/g, '').toUpperCase();
@@ -842,6 +854,12 @@ export function mountV2Routes(app: Express, io: Server) {
     if (!viewer.userId) throw new Error("Unauthorized: Must be logged in to create a mashup.");
 
     const payload = { ...req.body, ownerUserId: viewer.userId };
+    if (req.body.catalogProblemIds !== undefined) {
+      const ids = z.array(z.string()).min(1).max(26).safeParse(req.body.catalogProblemIds);
+      if (!ids.success || new Set(ids.data).size !== ids.data.length) return res.status(400).json({ error: 'Choose 1–26 distinct catalog problems.' });
+      try { payload.problems = (await resolveCatalogProblems(ids.data)).map(catalogContestInput); }
+      catch { return res.status(400).json({ error: 'Unable to validate the selected catalog problems. Refresh the catalog and try again.' }); }
+    }
     const contest = await createContestV2(payload);
     req.app.get('io')?.emit('global_ticker', `⚡ Mashup Room Created: "${contest.title}" by ${viewer.name}`);
 
@@ -951,6 +969,16 @@ export function mountV2Routes(app: Express, io: Server) {
 
     const existingCount = await prisma.contestProblem.count({ where: { contestId } });
     const nextLabel = String.fromCharCode(65 + existingCount);
+
+    if (type === 'URL' && req.body.catalogId) {
+      let selected;
+      try { [selected] = await resolveCatalogProblems([String(req.body.catalogId)]); }
+      catch { return res.status(400).json({ error: 'Catalog problem unavailable. Refresh and retry.' }); }
+      const duplicate = await prisma.contestProblem.findFirst({ where: { contestId, OR: [{ externalId: selected.id }, { externalUrl: selected.url }] } });
+      if (duplicate) return res.status(409).json({ error: 'Problem already included in this contest.' });
+      const contest = await addContestProblemV2(contestId, catalogContestInput(selected), viewer.userId);
+      return res.json(sanitizeContestForViewer(contest!, viewer));
+    }
 
     if (type === 'URL' && url) {
       try { validateExternalProblemUrl(url); } catch { return res.status(400).json({ error: "Unsupported coding platform URL" }); }

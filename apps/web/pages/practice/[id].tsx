@@ -59,7 +59,7 @@ export default function ProblemWorkspace() {
   const router = useRouter();
   const { id } = router.query;
   const { data: session } = useSession();
-  const { theme } = useTheme();
+  const { resolvedTheme } = useTheme();
 
   const [problem, setProblem] = useState<Problem | null>(null);
   const [code, setCode] = useState('// Competitive Programming Workspace Initialized\n');
@@ -311,7 +311,7 @@ export default function ProblemWorkspace() {
   const monacoLanguage = language;
   const problemDescriptionHtml = problem.descriptionHtml || problem.description || problem.content || '';
   const hasDescription = problemDescriptionHtml && problemDescriptionHtml.replace(/<[^>]*>/g, '').trim().length > 10;
-  const editorTheme = theme === 'light' ? 'light' : 'vs-dark';
+  const editorTheme = resolvedTheme === 'light' ? 'light' : 'vs-dark';
 
   return (
     <main className="workspace-container">

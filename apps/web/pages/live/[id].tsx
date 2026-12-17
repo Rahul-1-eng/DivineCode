@@ -105,7 +105,7 @@ export default function DivineLiveRoom() {
     <main className="live-shell" style={{ height: '100vh', display: 'flex', flexDirection: 'column', background: 'var(--bg-main)', color: 'var(--text-main)', overflow: 'hidden' }}>
       <Toaster position="bottom-right" />
 
-      <style>{`
+      <style dangerouslySetInnerHTML={{ __html: `
         /* Mobile URL bars eat into 100vh and cut off the Jitsi controls; dvh tracks the real visible height. */
         @supports (height: 100dvh) { .live-shell { height: 100dvh !important; } }
         @media (max-width: 768px) {
@@ -114,7 +114,7 @@ export default function DivineLiveRoom() {
           .room-meta > * { flex: 0 0 auto; }
           .room-meta > span:nth-of-type(2) { max-width: 55vw !important; }
         }
-      `}</style>
+      ` }} />
 
       <header style={styles.header}>
         <div className="room-meta" style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', minWidth: 0 }}>

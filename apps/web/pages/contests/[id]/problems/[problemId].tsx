@@ -53,7 +53,7 @@ export default function ContestProblemWorkspace() {
   const router = useRouter();
   const { id, problemId } = router.query;
   const { data: session, status } = useSession();
-  const { theme } = useTheme();
+  const { resolvedTheme } = useTheme();
   
   const [contest, setContest] = useState<any>(null);
   const [code, setCode] = useState('// Write your solution here...');
@@ -666,7 +666,7 @@ export default function ContestProblemWorkspace() {
   const externalUrl = redirectInfo?.redirectUrl || redirectInfo?.externalUrl || problem?.externalUrl || '';
   const problemDescriptionHtml = problem?.customDescription || problem?.problem?.description || (problem?.description ? problem.description : 'No description available for this problem.');
   
-  const editorTheme = theme === 'light' ? 'light' : 'vs-dark';
+  const editorTheme = resolvedTheme === 'light' ? 'light' : 'vs-dark';
 
  return (
     <main style={{ display: 'flex', flexDirection: 'column', height: '100vh', width: '100%', overflow: 'hidden', background: 'var(--bg-main)' }}>
