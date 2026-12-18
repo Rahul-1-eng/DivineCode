@@ -1,3 +1,4 @@
+import {getApiBaseUrlForClient} from '../../lib/api';
 /**
  * @file [username].tsx
  * @author Rahul Kumar Sahoo
@@ -9,7 +10,7 @@ import { useRouter } from 'next/router';
 import Head from 'next/head';
 import ActivityHeatmap from '../../components/ActivityHeatmap';
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:4000';
+const API_BASE_URL = getApiBaseUrlForClient();
 
 interface ContributionDay {
   date: string;

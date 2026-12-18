@@ -1,3 +1,4 @@
+import {getApiBaseUrlForClient} from '../../lib/api';
 import LiveRating from '../../components/LiveRating';
 import { getApiSocketToken, keepSocketAuthFresh } from '../../lib/api';
 /**
@@ -24,7 +25,7 @@ import { vscDarkPlus } from 'react-syntax-highlighter/dist/cjs/styles/prism';
 import { io, Socket } from 'socket.io-client';
 import { fetchApi } from '../../lib/api';
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:4000';
+const API_BASE_URL = getApiBaseUrlForClient();
 const contestAnnouncementsEnabled = process.env.NEXT_PUBLIC_CONTEST_ANNOUNCEMENTS_ENABLED === 'true';
 const contestGlickoPreviewEnabled = process.env.NEXT_PUBLIC_CONTEST_GLICKO2_PREVIEW_ENABLED === 'true';
 const contestRanklistEnabled = process.env.NEXT_PUBLIC_CONTEST_RANKLIST_ENABLED === 'true';

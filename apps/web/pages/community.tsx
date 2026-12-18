@@ -1,3 +1,4 @@
+import {getApiBaseUrlForClient} from '../lib/api';
 /**
  * @file community.tsx
  * @author Rahul Kumar Sahoo
@@ -11,7 +12,7 @@ import toast, { Toaster } from 'react-hot-toast';
 import ReactMarkdown from 'react-markdown'; 
 import { fetchApi } from '../lib/api';
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:4000';
+const API_BASE_URL = getApiBaseUrlForClient();
 
 export default function CommunityHubPage() {
   const { data: session } = useSession();

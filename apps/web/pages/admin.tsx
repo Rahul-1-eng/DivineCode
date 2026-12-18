@@ -140,8 +140,9 @@ export default function AdminDashboard() {
 
     const fetchAdminData = async () => {
       try {
-        const [metricsData, reportsData, qData, contestsData] = await Promise.all([
-          fetchApi('/api/v2/admin/metrics'),
+        // Stop on a denied metrics request before loading the rest of the dashboard.
+        const metricsData=await fetchApi('/api/v2/admin/metrics');
+        const [reportsData, qData, contestsData] = await Promise.all([
           fetchApi('/api/v2/admin/reports'),
           fetchApi('/api/v2/interview/pending'),
           fetchApi('/api/v2/admin/contests/recent')

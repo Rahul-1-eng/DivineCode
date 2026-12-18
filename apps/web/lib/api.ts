@@ -15,11 +15,23 @@ function isLocalHost(value?: string | null): boolean {
 }
 
 function getApiBaseUrl(hostname?: string | null): string {
-  // Preserve the browser-side origin used by existing clients and use IPv4 for server-to-server requests.
-  if (typeof window !== 'undefined' && (isLocalHost(hostname) || isLocalHost(window.location.hostname))) return 'http://localhost:4000';
-  if (isLocalHost(hostname)) return 'http://127.0.0.1:4000';
-  if (typeof window === 'undefined' && isLocalHost(process.env.NEXTAUTH_URL)) return 'http://127.0.0.1:4000';
-  return process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:4000';
+  const browser=typeof window!=='undefined';
+  const local=isLocalHost(hostname) || (browser ? isLocalHost(window.location.hostname) : isLocalHost(process.env.NEXTAUTH_URL));
+  const configured=process.env.NEXT_PUBLIC_API_BASE_URL?.trim();
+  // The public setting is an origin. Accept a copied /api/v2 URL without doubling the prefix.
+  if(configured){
+    try{
+      const url=new URL(configured);
+      if(!['https:','http:'].includes(url.protocol)||url.username||url.password||
+          !/^\/(?:api(?:\/v2)?)?\/*$/.test(url.pathname) || url.search || url.hash)throw Error();
+      if(!local || isLocalHost(url.hostname)){
+        if(!browser && url.hostname==='localhost')url.hostname='127.0.0.1';
+        return url.origin;
+      }
+    }catch{throw new Error('Check NEXT_PUBLIC_API_BASE_URL. Use an HTTP or HTTPS origin.');}
+  }
+  if(local || !browser)return browser?'http://localhost:4000':'http://127.0.0.1:4000';
+  return window.location.origin;
 }
 
 let pendingToken: Promise<string | null> | null = null;
@@ -122,18 +134,36 @@ export async function fetchApi(endpoint: string, options: FetchOptions = {}) {
   const cleanEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
   const url = `${getApiBaseUrl()}${cleanEndpoint}`;
 
-  const response = await fetch(url, {
-    ...restOptions,
-    headers,
-  });
-
-  const isJson = response.headers.get('content-type')?.includes('application/json');
-  const data = isJson ? await response.json() : await response.text();
-
-  if (!response.ok) {
-    throw new ApiError((data as any)?.error || response.statusText || 'API Request Failed', response.status, data);
+  let response:Response;
+  try{
+    response=await fetch(url,{...restOptions,headers});
+  }catch(e:any){
+    if(e.name==='AbortError')throw e;
+    const local=isLocalHost(getApiBaseUrl());
+    throw new ApiError(local?'Cannot connect to the local API. Start the API and check its health page.':
+      'Cannot reach DivineCode. Check your connection and try again.',0,{retryable:true});
   }
-
+  const json=response.headers.get('content-type')?.includes('json');
+  const text=await response.text();
+  let data:any=text;
+  if(json && text){
+    try{data=JSON.parse(text);}catch{throw new ApiError('The API returned an incomplete response. Retry shortly.',502,{});}
+  }
+  if(!response.ok || (!json && /^\s*<(?:!doctype|html)/i.test(text))){
+    const reason=typeof data?.error==='string'?data.error:typeof data?.message==='string'?data.message:'';
+    const code=response.ok?502:response.status;
+    const fallback:Record<number,string>={
+      401:'Your session has expired. Sign in again.',
+      403:'This action is unavailable for your account.',
+      404:'This page needs a newer API. Check that the web app and API are on the same release.',
+      413:'That upload is too large. Choose a smaller file.',
+      429:'Too many requests. Please wait a minute and retry.',
+      502:'The API returned an unexpected response. Check the API address or retry shortly.',
+      503:'This service is temporarily unavailable. Please retry shortly.',
+      504:'The server took too long. Please try again.'
+    };
+    throw new ApiError(reason||fallback[code]||'Could not complete the request (HTTP '+code+').',code,data);
+  }
   return data;
 }
 

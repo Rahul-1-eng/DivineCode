@@ -260,6 +260,7 @@ export default function AiRecruiterGateway() {
               <div style={{ textAlign: 'center', marginBottom: 35 }}>
                 <div style={{ fontSize: 54, marginBottom: 15, filter: 'drop-shadow(0 0 20px rgba(165, 180, 252, 0.4))' }}>🎯</div>
                 <h1 style={STYLES.title}>Mock interview</h1>
+                <p><a style={{color:"var(--accent-primary)",fontWeight:700}} href="/resume">Review my résumé before the interview →</a></p>
                 <InterviewHistory/>
                 <p style={STYLES.subtitle}>Practice three interview rounds, then review your answers and feedback.</p>
               </div>

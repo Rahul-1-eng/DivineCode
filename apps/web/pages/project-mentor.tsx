@@ -1,3 +1,4 @@
+import {starterPlan} from '../lib/starterPlan';
 import ProjectWalkthrough from "../components/ProjectWalkthrough";
 import AccountCopy from '../components/AccountCopy';
 import { useEffect, useRef, useState } from 'react';
@@ -54,6 +55,12 @@ export default function ProjectMentor() {
     finally { clearTimeout(timeout); setBusy(false); }
   }
   const milestone = plan?.milestones[active];
+  function startOffline(){
+    if(busy || topic.trim().length<3)return;
+    if(plan && !confirm('Replace this plan with a starter workshop?'))return;
+    const next=starterPlan(topic,mode,days);
+    stopSpeech();setPlan(next);setDone([]);setActive(0);setError('');save(next,[]);
+  }
   function speak() {
     if (!milestone || !('speechSynthesis' in window)) return;
     if (speaking) return stopSpeech();
@@ -82,7 +89,9 @@ export default function ProjectMentor() {
       <div className="controls"><label>Experience<select value={level} onChange={e=>setLevel(e.target.value)}><option value="beginner">Beginner — from the basics</option><option value="intermediate">Intermediate</option><option value="advanced">Advanced</option></select></label><label>Time budget (days)<input type="number" min={1} max={90} value={days} onChange={e=>setDays(Math.min(90,Math.max(1,Number(e.target.value)||1)))}/></label></div>
       <button className="primary" disabled={busy||topic.trim().length<3} onClick={generate}>{busy?'Preparing your learning plan…':'Generate my project plan'}</button>
       {busy&&<button onClick={()=>abort.current?.abort()}>Cancel</button>}
-      {error&&<p role="alert" className="error">{error}</p>}
+      {error&&<p role="alert" className="error">{error} {status!=='authenticated'&&<Link href="/signin">Sign in</Link>}</p>}
+      <button disabled={busy||topic.trim().length<3} onClick={startOffline}>Use an offline workshop</button>
+      <p>Start with a four-step template for building a demo. It uses your topic and time budget without sending them to an AI service.</p>
     </section>
     {plan&&<section className="result">
       <div className="panel"><ProjectWalkthrough plan={plan}/></div>

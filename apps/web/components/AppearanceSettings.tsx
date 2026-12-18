@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/router';
 import { useTheme } from 'next-themes';
 
@@ -57,9 +57,32 @@ export default function AppearanceSettings({ inline=false }: { inline?:boolean }
     document.addEventListener('visibilitychange',update);
     return () => { media.removeEventListener('change',update);document.removeEventListener('visibilitychange',update); };
   },[moving,mounted]);
-  if (!mounted || router.pathname.startsWith('/recruiter/session') || router.pathname.startsWith('/recruiter/call')) return null;
-
-  return <details className={inline?'':'appearance-floating'} style={inline?{position:'relative',zIndex:50}:{position:'fixed',bottom:16,left:16,zIndex:1100}}>
+  const menu=useRef<HTMLDetailsElement>(null);
+  useEffect(()=>{
+    if(!inline || !mounted)return;
+    const close=()=>{if(menu.current)menu.current.open=false;};
+    const outside=(event:Event)=>{
+      if(menu.current?.open && !event.composedPath().includes(menu.current)) close();
+    };
+    const escape=(event:KeyboardEvent)=>{
+      if(event.key==='Escape' && menu.current?.open){
+        close(); menu.current.querySelector('summary')?.focus();
+      }
+    };
+    document.addEventListener('pointerdown',outside,true);
+    document.addEventListener('focusin',outside,true);
+    document.addEventListener('keydown',escape);
+    router.events.on('routeChangeStart',close);
+    return ()=>{
+      document.removeEventListener('pointerdown',outside,true);
+      document.removeEventListener('focusin',outside,true);
+      document.removeEventListener('keydown',escape);
+      router.events.off('routeChangeStart',close);
+    };
+  },[mounted,inline,router.events]);
+  // Other routes still apply saved preferences and honour reduced motion.
+  if(!mounted || !inline)return null;
+  return <details ref={menu} style={{position:'relative',zIndex:50}}>
     <summary aria-label="Appearance settings" style={{cursor:'pointer',listStyle:'none',border:'1px solid var(--border-color)',background:'var(--bg-panel-solid)',color:'var(--text-main)',borderRadius:10,padding:'9px 13px',fontSize:13,fontWeight:600,boxShadow:'var(--light-shadow, 0 3px 12px rgba(0,0,0,.10))'}}>
       <svg aria-hidden="true" className="appearance-symbol" viewBox="0 0 24 24" width="20" height="20">
         <circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" strokeWidth="1.8"/>
@@ -67,7 +90,7 @@ export default function AppearanceSettings({ inline=false }: { inline?:boolean }
       </svg>
       <span className="appearance-label">Appearance</span>
     </summary>
-    <div style={{position:'absolute',...(inline?{top:'calc(100% + 8px)',right:0}:{bottom:'calc(100% + 8px)',left:0}),maxHeight:'min(70vh,440px)',overflowY:'auto',width:250,maxWidth:'calc(100vw - 32px)',boxSizing:'border-box',background:'var(--bg-panel-solid)',color:'var(--text-main)',border:'1px solid var(--border-color)',boxShadow:'var(--light-shadow, 0 8px 30px rgba(0,0,0,.2))',padding:15,borderRadius:12}}>
+    <div style={{position:'absolute',top:'calc(100% + 8px)',right:0,maxHeight:'min(70vh,440px)',overflowY:'auto',width:250,maxWidth:'calc(100vw - 32px)',boxSizing:'border-box',background:'var(--bg-panel-solid)',color:'var(--text-main)',border:'1px solid var(--border-color)',boxShadow:'var(--light-shadow, 0 8px 30px rgba(0,0,0,.2))',padding:15,borderRadius:12}}>
       <label htmlFor="dc-color-theme" style={{fontSize:12,color:'var(--text-muted)',fontWeight:600}}>Color mode</label>
       <select id="dc-color-theme" value={theme || 'system'} onChange={e=>setTheme(e.target.value)} style={{display:'block',width:'100%',margin:'6px 0 14px',padding:8,color:'var(--text-main)',background:'var(--bg-card)',border:'1px solid var(--border-color)',borderRadius:6}}><option value="light">Light</option><option value="dark">Dark</option><option value="system">Follow system</option></select>
       <label style={{display:'flex',gap:8,alignItems:'center',fontSize:13}}><input type="checkbox" checked={adaptive} onChange={e=>{const next=e.target.checked;setAdaptive(next);try{localStorage.setItem(STORAGE,next?'on':'off');}catch{}}}/> Adaptive background</label>

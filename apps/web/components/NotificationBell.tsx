@@ -1,3 +1,4 @@
+import {getApiBaseUrlForClient} from '../lib/api';
 import { getApiSocketToken, keepSocketAuthFresh } from '../lib/api';
 /**
  * @file NotificationBell.tsx
@@ -13,7 +14,7 @@ import { io } from 'socket.io-client';
 import toast from 'react-hot-toast';
 import { fetchApi } from '../lib/api';
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:4000';
+const API_BASE_URL = getApiBaseUrlForClient();
 
 export default function NotificationBell() {
   const { data: session } = useSession();

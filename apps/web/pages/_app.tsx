@@ -147,11 +147,6 @@ export default function App({ Component, pageProps }: AppProps) {
           input, select, textarea { box-sizing:border-box; }
           button:disabled {cursor:not-allowed}
           .appearance-symbol { display: none; }
-          @media (max-width: 700px) {
-            .appearance-floating summary { display: grid; place-items: center; width: 42px; height: 42px; box-sizing: border-box; padding: 0 !important; border-radius: 50% !important; }
-            .appearance-floating .appearance-symbol { display: block; }
-            .appearance-floating .appearance-label { display: none; }
-          }
           [data-theme='light'] body :where(input,textarea,select) {accent-color:var(--accent-primary)}
           :focus-visible {
             outline: 3px solid var(--accent-primary) !important;
@@ -178,7 +173,7 @@ export default function App({ Component, pageProps }: AppProps) {
         
         <CommandPalette />
         <PageChrome />
-        {!['/','/training','/clubs','/contests/[id]/final'].includes(router.pathname) && <AppearanceSettings/>}
+        {!['/','/profile'].includes(router.pathname) && <AppearanceSettings/>}
         {/* Every navigation gets a soft rise-in so page changes feel alive */}
         <MotionConfig reducedMotion="user">
           <motion.div

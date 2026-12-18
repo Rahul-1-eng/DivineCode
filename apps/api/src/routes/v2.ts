@@ -1,3 +1,4 @@
+import { resumeRouter } from './resumeRoutes';
 import { learningRouter } from './learningRoutes';
 import { competitionRouter } from './competitionRoutes';
 import { trainingRouter } from './trainingRoutes';
@@ -184,6 +185,7 @@ export function mountV2Routes(app: Express, io: Server) {
   const contestAnnouncementsEnabled = process.env.CONTEST_ANNOUNCEMENTS_ENABLED === 'true';
 
   router.use('/training', trainingRouter);
+  router.use('/resume', resumeRouter);
   router.use('/learning', learningRouter);
   router.use('/competition', competitionRouter);
   router.get('/proxy/live-contests', asyncRoute(async (_req, res) => {

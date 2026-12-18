@@ -7,6 +7,9 @@ export interface PageMetadata {
 }
 
 const PAGE_METADATA: Record<string, { title: string; description: string; indexable?: boolean }> = {
+  '/incident-room':{title:'Incident room',description:'Learn to respond to six fictional security incidents. Every choice affects safety, service and trust.'},
+  '/resume':{title:'Résumé review',description:'Check résumé readability, compare job keywords and practise with an internship rubric.'},
+  '/clubs':{title:'Coding clubs',description:'Organise private practice challenges for a group.',indexable:false},
   '/project-mentor': { title: 'Project Mentor and Guided Learning', description: 'Plan an original technical project with step-by-step guidance, architecture, practical checkpoints and narrated lessons.' },
   '/': {
     title: 'Competitive Programming, Contests & AI Interviews',

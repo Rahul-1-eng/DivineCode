@@ -1,4 +1,3 @@
-import AppearanceSettings from '../../../components/AppearanceSettings';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/router';
 import { useSession } from 'next-auth/react';
@@ -10,7 +9,7 @@ type Result = {
   communityRated:boolean; contestName:string; date:string; team:boolean; rank:number|null; solved:number; individualSolved:number;
   score:number; penalty:number; coins:number|null; ratingBefore:number|null; ratingAfter:number|null;
   ratingStatus:'rated'|'organizer'|'unofficial'|'unrated'|'missing';
-  missed:string[];
+  missed:string[]; fromRoom?:boolean;
   earlierAttempts?:boolean;
   replay?:{minute:number;label:string;verdict:string}[];
 };
@@ -48,15 +47,48 @@ export default function ContestResults() {
     setError('');
     if (!id || status!=='authenticated') return;
     const abort = new AbortController();
-    fetchApi('/api/v2/training/results/'+encodeURIComponent(id),{signal:abort.signal, cache:'no-store'})
-      .then(data=>{if (!abort.signal.aborted) setResult(data);})
-      .catch(e=>{if (!abort.signal.aborted) setError(e.status ? e.message : 'Unable to reach the results service.');});
-    return ()=>abort.abort();
+    const options={signal:abort.signal,cache:'no-store' as const};
+    let timer:ReturnType<typeof setTimeout>|undefined;
+    async function load(attempt=0){
+      try{
+        const data=await fetchApi('/api/v2/training/results/'+encodeURIComponent(id),options);
+        if(!Array.isArray(data?.missed) || !data.ratingStatus)throw new Error('Missing result details.');
+        if(!abort.signal.aborted)setResult(data);
+      }catch(e:any){
+        if(abort.signal.aborted)return;
+        if(e.status===409 && attempt<6){
+          setError('The judge is finishing your contest. Checking again shortly…');
+          timer=setTimeout(()=>{if(!abort.signal.aborted)void load(attempt+1);},5000);
+          return;
+        }
+        if([404,502,503,504].includes(e.status)){
+          try{
+            const room=await fetchApi('/api/v2/contests/'+encodeURIComponent(id),options);
+            const me=room?.viewerMember;
+            const standing=room?.standings?.find((r:any)=>r.memberId===me?.id);
+            if(!abort.signal.aborted && room?.id===id && room.status==='ENDED' && room.resultsReady &&
+              me?.isOfficial && standing?.rank && (!room.isRated || (Number.isInteger(me.ratingBefore) && Number.isInteger(me.ratingAfter)))){
+              setError('');
+              setResult({contestName:room.title,date:room.endTime,team:!!me.teamId,rank:standing.rank,score:standing.score,
+                solved:standing.solved,individualSolved:standing.individualSolved,penalty:standing.penalty,coins:me.coinsEarned,
+                ratingStatus:room.isRated?'rated':'unrated',ratingBefore:room.isRated?me.ratingBefore:null,
+                ratingAfter:room.isRated?me.ratingAfter:null,communityRated:room.communityRated,missed:[],fromRoom:true});
+              return;
+            }
+          }catch{}
+        }
+        if(!abort.signal.aborted)setError(e.message||'Unable to reach the results service.');
+        return;
+      }
+      if(!abort.signal.aborted)setError('');
+    }
+    void load();
+    return ()=>{clearTimeout(timer);abort.abort();};
   },[id,status,session?.user?.email,reload,router]);
   const before=result?.ratingBefore, after=result?.ratingAfter;
   return <main className={css.wrap} style={{maxWidth:910}}>
-    <nav><a href="/">DivineCode</a><a href={link}>Back to contest</a><a href="/profile">My profile</a><AppearanceSettings inline/></nav>
-    {error ? <section className={css.panel}><h1>Results unavailable</h1><p role="alert">{error}</p>
+    <nav><a href="/">DivineCode</a><a href={link}>Back to contest</a><a href="/profile">My profile</a></nav>
+    {error ? <section className={css.panel}><h1>{error.startsWith('The judge')?'Processing results':'Results unavailable'}</h1><p role="alert">{error}</p>
       <button onClick={()=>setReload(n=>n+1)}>Retry</button></section> : !result ? <p role="status">Loading contest results…</p> :
     <>
       <FeedbackModal kind="CONTEST" refId={id} open={true}/>
@@ -88,6 +120,7 @@ export default function ContestResults() {
       {!!result.replay?.length && <Replay key={id} attempts={result.replay} earlier={result.earlierAttempts}/>}
       <section className={css.panel} style={{marginTop:20}}>
         <h2>After the contest</h2>
+        {result.fromRoom && <p>Showing the official final standings from your contest room. <button onClick={()=>setReload(n=>n+1)}>Retry detailed results</button></p>}
         {result.missed.length>0 && <p>{result.missed.length} unsolved Codeforces {result.missed.length===1?'problem':'problems'} · {result.missed.join(', ')}</p>}
         <div className={css.actions}>
           {result.missed.length>0 && <a href={'/training?set='+result.missed.slice(0,26).join(',')}>Practice missed problems →</a>}

@@ -1,3 +1,4 @@
+import {getApiBaseUrlForClient} from '../../../lib/api';
 import { fetchApiResponse } from '../../../lib/api';
 /**
  * @file edit.tsx
@@ -12,7 +13,7 @@ import toast, { Toaster } from 'react-hot-toast';
 
 export async function getServerSideProps() { return { props: {} }; }
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:4000';
+const API_BASE_URL = getApiBaseUrlForClient();
 const API_V2_BASE_URL = `${API_BASE_URL}/api/v2`;
 
 // --- Utility: Network Telemetry & Hydration ---

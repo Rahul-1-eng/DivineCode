@@ -1,4 +1,4 @@
-import AppearanceSettings from '../components/AppearanceSettings';
+import PracticeBreak from '../components/PracticeBreak';
 import AccountCopy from '../components/AccountCopy';
 import Coach from '../components/Coach';
 import learning from '../components/Learning.module.css';
@@ -77,7 +77,9 @@ function Workspace({storage, signedIn, ids, review}:{storage:string; signedIn:bo
         setOptions(choices);
       }
     } catch (e:any) {
-      if (controller===active.current) setError(e.status ? e.message : 'Unable to reach the practice service. Check the API and retry.');
+      if(controller===active.current){
+        setError(e.name==='AbortError'?'The practice catalog took too long to respond.':e.message || 'Practice is unavailable.');
+      }
     } finally { clearTimeout(timeout);if (controller===active.current) setBusy(false); }
   }
   useEffect(()=>{
@@ -114,7 +116,7 @@ function Workspace({storage, signedIn, ids, review}:{storage:string; signedIn:bo
     load({...choices,round:0});
   }
   return <main className={css.wrap}>
-    <nav><a href="/">DivineCode</a><a href="/practice">Practice hub</a><a href="/contests">Contests</a><a href="/clubs">Clubs</a><AppearanceSettings inline/></nav>
+    <nav><a href="/">DivineCode</a><a href="/practice">Practice hub</a><a href="/contests">Contests</a><a href="/clubs">Clubs</a></nav>
     <header className={css.banner}>
       <div>
         <small>{now.toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'})}</small>
@@ -146,6 +148,7 @@ function Workspace({storage, signedIn, ids, review}:{storage:string; signedIn:bo
         <div className={css.tabs}>{tabs.filter(t=>!ids || t!=='Retry').map(t=><button key={t} aria-pressed={tab===t} onClick={()=>{setTab(t);setCopy('');setNotice('');}}>{ids&&t==='Today'?'Shared':t}{t==='Review'&&due>0?' ('+due+')':''}</button>)}</div>
         {busy && <p role="status">Looking up rated Codeforces problems…</p>}
         {error && <p role="alert">{error} <button disabled={busy} onClick={()=>load(options)}>Try again</button></p>}
+        {error && !busy && !problems.length && tab==='Today' && !ids && <PracticeBreak key={options.topic} topic={options.topic}/>}
         {localError && <p role="alert">Storage is unavailable. Progress will only last until you leave this page.</p>}
         {notice && <p role="status">{notice}</p>}
         {copy && <label>Copy practice link<input value={copy} readOnly onFocus={e=>e.target.select()}/></label>}

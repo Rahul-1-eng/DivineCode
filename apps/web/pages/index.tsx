@@ -23,6 +23,8 @@ const ActivityHeatmap = dynamic(() => import('../components/ActivityHeatmap'), {
 
 
 const features = [
+  {title:'Incident room',href:'/incident-room',icon:'◈',text:'Respond to six security incidents. Follow the clues, protect people and learn from each choice.'},
+  {title:'Résumé review',href:'/resume',icon:'▤',text:'Check your résumé against a job description and explore the Hiring Agent internship rubric.'},
   { title: 'Coding clubs', href: '/clubs', icon: '◎', text: 'Create a private practice group, share challenges and follow community ratings.' },
   { title: 'Daily practice', href:'/training', icon:'↗', text:'Pick a topic, revisit missed problems and turn your practice set into a contest.' },
   { title: 'Project Mentor', href: '/project-mentor', icon: '✦', text: 'Turn any topic into a guided project with milestones, narrated lessons and practical checks.' },

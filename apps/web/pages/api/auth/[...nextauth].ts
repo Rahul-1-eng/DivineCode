@@ -1,3 +1,4 @@
+import {randomUUID} from 'node:crypto';
 /**
  * @file [...nextauth].ts
  * @author Rahul Kumar Sahoo
@@ -21,22 +22,23 @@ export default async function auth(req: NextApiRequest, res: NextApiResponse) {
       CredentialsProvider({
         name: 'Credentials',
         credentials: {
+          guest: {label:"Guest",type:"hidden"},
           handle: { label: "Handle", type: "text" },
           password: { label: "Password", type: "password" }
         },
         async authorize(credentials) {
-          if (!credentials?.handle || !credentials?.password) return null;
+          const guest=credentials?.guest==='true';
+          if (!guest && (!credentials?.handle || !credentials?.password)) return null;
           
           const apiBase = getApiBaseUrlForClient(Array.isArray(req.headers.host) ? req.headers.host[0] : req.headers.host);
           
           try {
-            const res = await fetch(`${apiBase}/api/v2/auth/login`, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                handle: credentials.handle,
-                password: credentials.password,
-              }),
+            const body=guest?{assertion:jwt.sign({purpose:'guest-start'},getSigningSecret(),{
+              algorithm:'HS256',issuer:'divinecode-web',audience:'divinecode-guest',expiresIn:30,jwtid:randomUUID()
+            })}:{handle:credentials?.handle,password:credentials?.password};
+            const res=await fetch(apiBase+'/api/v2/auth/'+(guest?'guest':'login'),{
+              method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),
+              signal:AbortSignal.timeout(15000)
             });
 
             const user = await res.json();

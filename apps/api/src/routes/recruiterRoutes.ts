@@ -7,7 +7,7 @@
 import { Router } from 'express';
 import crypto from 'crypto';
 import multer from 'multer';
-import pdfParse from 'pdf-parse';
+import {readPdf} from '../modules/resume/readPdf';
 import { prisma } from '../prisma/client';
 import { resolvedViewerFromRequest } from '../modules/contests/contestRules';
 import { processRecruiterTurn, generateRoundOpening, generateSessionReport, parseResumeToProfile, RecruiterAiUnavailableError } from '../modules/ai/aiService';
@@ -86,15 +86,9 @@ recruiterRouter.post('/resume', resumeUpload.single('resume'), async (req, res) 
       return res.status(400).json({ error: 'Only PDF resumes are supported.' });
     }
 
-    let rawText = '';
-    try {
-      const parsed = await pdfParse(file.buffer);
-      rawText = (parsed.text || '').trim();
-    } catch (pdfErr: any) {
-      console.error('[Resume PDF Extract Error]', pdfErr?.message);
-      return res.status(422).json({ error: 'Could not read this PDF. Please export a text-based (not scanned) resume and retry.' });
-    }
-
+    const extraction=await readPdf(file.buffer,true);
+    if('error' in extraction)return res.status(422).json(extraction);
+    const rawText=extraction.text;
     if (rawText.replace(/\s+/g, ' ').length < 120) {
       return res.status(422).json({ error: 'This PDF contains almost no extractable text — it may be a scanned image. Please upload a text-based resume.' });
     }

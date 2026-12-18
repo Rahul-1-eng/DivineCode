@@ -1,0 +1,90 @@
+.main{--paper:var(--bg-panel-solid);--ink:var(--text-main);--quiet:var(--text-muted);--line:var(--border-color);--accent:#8ee9ce;--inverse:#0c2631;--wash:#8ee9ce11;width:min(1140px,92%);margin:0 auto;padding:16px 0 84px;color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif}
+:global([data-theme=light]) .main{--accent:#096958;--inverse:#fff;--wash:#e3f6f0}
+.main *{box-sizing:border-box}
+.main nav,.row,.main header,.station,.deltas,.meters{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.main nav{padding-left:54px;min-height:42px;gap:22px}
+.main nav a{font-weight:650;font-size:14px;color:var(--ink)!important;text-decoration:none}
+.main nav a:hover{text-decoration:underline}
+.main nav a:first-child{font-weight:850;font-size:20px;margin-right:auto;letter-spacing:-.04em}
+.main header,.row,.station{justify-content:space-between}
+.main header{margin:38px 0 0;align-items:end}
+.main small,.station,.medal,.meters span,.options span,.deltas{font:600 12px/1.4 ui-monospace,Consolas,monospace;letter-spacing:.05em}
+.main small{color:var(--accent)}
+.main h1{font-size:clamp(40px,5.8vw,70px);line-height:1.06;letter-spacing:-.065em;margin:6px 0 0}
+.main h2{font-size:clamp(25px,3vw,36px);line-height:1.13;letter-spacing:-.04em;margin:16px 0;outline:none!important;scroll-margin-top:70px}
+.main p{color:var(--quiet);margin:10px 0 20px}
+.main .intro{max-width:715px;margin:14px 0 30px}
+.medal{padding:12px 15px;border-radius:8px;border:1px solid var(--line);color:var(--quiet);background:var(--paper)}
+.medal strong{color:var(--accent);font-size:16px}
+.stage{display:grid;grid-template-columns:minmax(0, .85fr) minmax(0,1.15fr);gap:22px;align-items:start}
+.main aside,.console,.cases button,.history{background:var(--paper);border:1px solid var(--line);border-radius:20px}
+.main aside{background:#0c1b30;color:#e5f0ff;overflow:hidden}
+.station{padding:22px 22px 0;color:#a9bfd8;text-transform:uppercase}
+.station span:first-child{color:#e1effb}
+.station i{display:inline-block;border-radius:50%;width:8px;height:8px;background:#79e8cf;margin-right:5px}
+.map{display:block;width:100%}
+.flow{animation:flow 1.25s linear infinite}
+.pulse{animation:pulse 2.5s ease-in-out infinite}
+.beacon{animation:float 4s ease-in-out infinite}
+@keyframes flow{to{stroke-dashoffset:-32}}
+@keyframes float{50%{transform:translateY(-8px)}}
+@keyframes pulse{50%{opacity:.32}}
+:global([data-scenery=off]) .map *{animation:none}
+@media(prefers-reduced-motion:reduce){.map *{animation:none}}
+.meters{padding:16px 22px 20px;gap:18px}
+.meters div{flex:1;min-width:64px;font-size:14px}
+.meters span{float:right;color:#c7d9ef;margin-top:4px}
+.meters meter{display:block;width:100%;height:9px;margin-top:10px;appearance:none;background:#2a405d;border:0;border-radius:6px}
+.meters meter::-webkit-meter-bar{background:#2a405d;border:0}
+.meters meter::-webkit-meter-optimum-value{background:#7de4cb}
+.meters meter::-webkit-meter-suboptimum-value{background:#ffbc6e}
+.main aside details{padding:14px 22px;border-top:1px solid #2a405d;color:#dbeafe;font-size:14px}
+.main aside p{color:#bbcee2}
+.main summary,.main button{cursor:pointer;font-weight:650}
+.console{padding:clamp(19px,3vw,36px)}
+.main button{font:inherit;text-align:left;color:var(--ink);background:none;border:0;transition:background .2s,border-color .2s}
+.main .link{font-size:14px;color:var(--quiet);padding:8px 10px;text-decoration:underline;text-underline-offset:4px}
+.main .primary{color:var(--inverse);background:var(--accent);padding:13px 22px;font-weight:750;border-radius:10px}
+.options{display:grid;gap:11px}
+.options button{display:flex;align-items:center;border:1px solid var(--line);border-radius:13px;padding:15px;gap:14px;line-height:1.42;font-weight:550}
+.options span{flex:none;display:grid;place-items:center;width:31px;height:31px;border-radius:9px;background:var(--wash);color:var(--accent);border:1px solid var(--line);font-size:14px}
+.options button:hover,.cases button:hover,.cases button[aria-current=true]{border-color:var(--accent);background:var(--wash)}
+.glossary{margin-top:24px;border-top:1px solid var(--line);padding-top:18px;color:var(--quiet);font-size:14px}
+.glossary strong{color:var(--ink)}
+.deltas{margin:20px 0;gap:10px}
+.deltas span{padding:7px 10px;border-radius:8px;border:1px solid var(--line)}
+.deltas span[data-sign='1']{color:var(--accent)}
+.deltas span[data-sign='-1']{color:var(--tone-danger,#ff9c90)}
+.note{margin:20px 0;padding:15px;border-left:3px solid var(--accent);background:var(--wash)}
+.note p,.history p{margin:5px 0}
+.history{margin:20px 0;padding:15px 22px;font-size:14px}
+.history li{margin-bottom:12px}
+.cases{margin:44px 0 0;scroll-margin-top:28px}
+.cases div{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.cases button{background:var(--paper);border:1px solid var(--line);border-radius:15px;padding:19px;display:grid;gap:4px}
+.cases strong{font-size:18px;letter-spacing:-.03em}
+.cases span,.cases p{font-size:14px;color:var(--quiet)}
+.cases small{font-size:11px;text-transform:uppercase}
+@media(max-width:860px){
+.stage{grid-template-columns:1fr;gap:14px}
+.main header{margin-top:28px}.main .intro{font-size:14px;margin-bottom:16px}
+.main aside{display:grid;grid-template-columns:38% 62%;align-items:center}
+.station{grid-column:1/-1;padding:15px 18px 0;font-size:11px}
+.main aside details{grid-column:1/-1;padding:10px 18px}
+.meters{padding:10px 16px;gap:5px;display:grid}
+.meters div{display:grid;grid-template-columns:52px 1fr 23px;align-items:center;gap:6px;font-size:12px}
+.meters meter{grid-area:1/2;margin:0}.meters span{grid-area:1/3;margin:0;font-size:11px}
+.cases div{grid-template-columns:1fr 1fr}.main nav{gap:10px}.main nav a{font-size:13px}
+}
+@media(max-width:540px){
+.main{padding-top:12px;font-size:15px}
+.main nav a:first-child{font-size:16px}.main nav a{font-size:12px}
+.main nav{padding-left:50px}
+.main h1{font-size:36px}
+.medal{border:0;background:none;padding:0;font-size:11px}
+.medal strong{font-size:13px}
+.main header{gap:8px}.main small{font-size:10px}
+.cases div{grid-template-columns:1fr}
+.cases button{padding:14px}
+.options button{padding:12px;gap:10px}.options span{width:27px;height:27px}
+}

@@ -1,3 +1,4 @@
+import {getApiBaseUrlForClient} from '../../lib/api';
 import { getApiSocketToken, keepSocketAuthFresh } from '../../lib/api';
 /**
  * @file [id].tsx (Workspace)
@@ -15,7 +16,7 @@ import VoiceInterviewer from '../../components/VoiceInterviewer';
 import { fetchApi } from '../../lib/api'; 
 
 const Editor = dynamic(() => import('../../lib/monaco'), { ssr: false, loading: () => <div style={{padding: 20, color: 'var(--text-muted)'}}>Provisioning Editor Environment...</div> });
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:4000';
+const API_BASE_URL = getApiBaseUrlForClient();
 
 interface Problem {
   id?: string;

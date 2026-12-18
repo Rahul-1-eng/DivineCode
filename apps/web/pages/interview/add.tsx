@@ -1,3 +1,4 @@
+import {getApiBaseUrlForClient} from '../../lib/api';
 import { fetchApiResponse } from '../../lib/api';
 /**
  * @file add.tsx
@@ -8,7 +9,7 @@ import { fetchApiResponse } from '../../lib/api';
 import { CSSProperties, useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:4000';
+const API_BASE_URL = getApiBaseUrlForClient();
 
 export default function AddQuestionPage() {
   const { data: session } = useSession();

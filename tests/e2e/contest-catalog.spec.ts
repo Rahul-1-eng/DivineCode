@@ -29,6 +29,8 @@ test('contest creator can filter and queue catalog problems and save appearance 
   await page.getByRole('button',{name:'Add',exact:true}).click();
   await expect(page.getByText('Selected problems (1)')).toBeVisible();
   await expect(page.getByRole('button',{name:'Added',exact:true})).toBeDisabled();
+  await expect(page.getByLabel('Appearance settings',{exact:true})).toHaveCount(0);
+  await page.goto('/');
   await page.getByLabel('Appearance settings',{exact:true}).click();
   await page.getByLabel('Color mode').selectOption('light');
   await expect(page.locator('html')).toHaveAttribute('data-theme','light');
