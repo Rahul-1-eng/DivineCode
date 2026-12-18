@@ -1,4 +1,6 @@
 import {useSession} from 'next-auth/react';
+import Link from 'next/link';
+import Icon from '../../components/Icon';
 import InterviewHistory from '../../components/InterviewHistory';
 /**
  * @file index.tsx
@@ -56,6 +58,7 @@ export default function AiRecruiterGateway() {
   const [otpBusy, setOtpBusy] = useState(false);
   const {status,data}=useSession();
   const [issue,report]=useState('');
+  const request=useRef<AbortController>();
   const saved=useRef<{input:string,id:string}>();
   const seq=useRef(0);
 
@@ -65,17 +68,24 @@ export default function AiRecruiterGateway() {
 
   async function loadEntitlement(){
     const version=++seq.current;
+    request.current?.abort();
+    const controller=new AbortController();
+    request.current=controller;
+    const timeout=setTimeout(()=>controller.abort(),15000);
     report('');
     try{
-      const info=await fetchApi('/api/v2/recruiter/entitlement',{cache:'no-store'});
+      const info=await fetchApi('/api/v2/recruiter/entitlement',{cache:'no-store',signal:controller.signal});
+      if(!info?.success)throw Error('Could not confirm your interview access.');
       if(seq.current===version)setEntitlement(info);
-    }catch(e:any){if(seq.current===version)report(e.message);}
+    }catch(e:any){
+      if(seq.current===version)report(controller.signal.aborted?'The interview service is slow to respond. You can warm up while you wait.':e.message);
+    }finally{clearTimeout(timeout);}
   }
   useEffect(()=>{
     setEntitlement(null);
     saved.current=undefined;
     if(status==='authenticated')void loadEntitlement();
-    return ()=>{seq.current++};
+    return ()=>{seq.current++;request.current?.abort();};
   },[status,data?.user?.email]);
 
   const baseCost = entitlement?.sessionCost ?? 100;
@@ -84,7 +94,7 @@ export default function AiRecruiterGateway() {
   const todayCost = Math.min(luckyCost, couponCost); // best-of, mirroring the server
   const priceLabel = entitlement?.isAdmin ? 'Admin' : todayCost===0 ? 'Free offer' : todayCost+' coins';
   const needsOtpFlow = entitlement && !entitlement.isAdmin && !entitlement.phoneVerified && todayCost===0;
-  const member=status==='authenticated'&&entitlement&&!entitlement.guest;
+  const member=status==='authenticated'&&entitlement&&!entitlement.guest&&!issue;
   const needsFunds=member&&!entitlement.isAdmin&&entitlement.coins<todayCost;
 
   const requestOtp = async () => {
@@ -214,8 +224,7 @@ export default function AiRecruiterGateway() {
         toast.error(err.message, { id: loadingToast, duration: 6000 });
         setCoupon(null);
       } else if (err?.status === 402 || err.message?.includes('coins') || err.message?.includes('Insufficient')) {
-        toast.error(`You need ${err?.data?.required ?? todayCost} coins for a session. Taking you to the coin store — 50 coins for just ₹10!`, { id: loadingToast, duration: 6000 });
-        setTimeout(() => router.push('/coins'), 1800);
+        toast.error('Your balance changed. Check the updated cost or apply a coupon. Your setup is still here.', { id: loadingToast, duration: 6000 });
       } else {
         toast.error(`${err.message || 'Could not start the interview.'}`, { id: loadingToast });
       }
@@ -233,6 +242,11 @@ export default function AiRecruiterGateway() {
       <Toaster position="top-center" toastOptions={{ style: { background: 'var(--bg-panel-solid)', color: 'var(--text-main)', border: '1px solid var(--border-color)' } }} />
 
       <style>{`
+        .wizard-card{box-sizing:border-box}
+        .dc-rehearse{display:flex;align-items:center;gap:14px;text-align:left;padding:16px;border-radius:16px;background:var(--table-hover);border:1px solid var(--border-color);color:var(--accent-primary)!important;text-decoration:none;line-height:1.5}
+        .dc-rehearse:hover{border-color:currentColor}
+        .dc-rehearse small{display:block;color:var(--text-muted);font-size:14px}
+        .dc-rehearse strong{font-size:16px}
         @media (max-width: 480px) {
           .wizard-card { padding: 26px 18px !important; }
           .wizard-actions { flex-direction: column-reverse !important; }
@@ -254,24 +268,28 @@ export default function AiRecruiterGateway() {
           
           {/* Node 0: The Paywall */}
           {step === 0 && (
-            <motion.div key="step0" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20, transition: { duration: 0.2 } }}>
-              <div style={{ textAlign: 'center', marginBottom: 35 }}>
-                <div style={{ fontSize: 54, marginBottom: 15, filter: 'drop-shadow(0 0 20px rgba(165, 180, 252, 0.4))' }}>🎯</div>
+            <motion.div key="step0" initial={false} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20, transition: { duration: 0.2 } }}>
+              <div style={{marginBottom:20}}>
                 <h1 style={STYLES.title}>Mock interview</h1>
-                <p><a style={{color:"var(--accent-primary)",fontWeight:700}} href="/resume">Review my résumé before the interview →</a></p>
+                <p style={{...STYLES.subtitle,marginBottom:16}}>Try a short rehearsal or set up three rounds with the AI interviewer.</p>
+                <Link href="/recruiter/warmup" prefetch={false} className="dc-rehearse">
+                  <Icon name="mic" size={26}/>
+                  <span><strong>Free interview warm-up</strong><small>Two timed prompts · No sign-in or coins</small></span>
+                  <span style={{marginLeft:'auto'}} aria-hidden="true">→</span>
+                </Link>
                 <InterviewHistory/>
-                <p style={STYLES.subtitle}>Practice three interview rounds, then review your answers and feedback.</p>
+                <p><Link style={{color:'var(--accent-primary)',fontWeight:650}} href="/resume" prefetch={false}>Review my résumé before the interview →</Link></p>
               </div>
 
-              <div style={STYLES.featureBox}>
-                <h3 style={{ margin: '0 0 15px 0', color: 'var(--accent-primary)', fontSize: 15, textTransform: 'uppercase', letterSpacing: 1 }}>What to expect</h3>
+              <details style={{...STYLES.featureBox,padding:16,marginBottom:18}}>
+                <summary style={{ margin: '0 0 15px 0', color: 'var(--accent-primary)', fontSize: 15, textTransform: 'uppercase', letterSpacing: 1 }}>What to expect in the full interview</summary>
                 <ul style={{ color: 'var(--text-main)', paddingLeft: 20, lineHeight: 1.8, margin: 0, fontSize: 15 }}>
                   <li><strong>Round 1</strong> · Solve a coding problem in the editor</li>
                   <li><strong>Round 2</strong> · Discuss your résumé and system design</li>
                   <li><strong>Round 3</strong> · Work through a behavioral question</li>
                   <li><strong>Feedback</strong> · Strengths, areas to improve and an interview verdict</li>
                 </ul>
-              </div>
+              </details>
 
               {!entitlement?.dailyClaimed && entitlement?.luckyDeal?.label && (
                 <div style={{ marginBottom: 18, padding: '12px 18px', borderRadius: 12, background: 'rgba(74,222,128,0.09)', border: '1px solid rgba(74,222,128,0.4)', color: 'var(--tone-positive, #4ade80)', fontWeight: 700, fontSize: 13.5, textAlign: 'center' }}>
@@ -286,12 +304,18 @@ export default function AiRecruiterGateway() {
               </> : issue ? <p role="alert">{issue} <button onClick={loadEntitlement}>Retry</button> <a href="/status">Check connection</a></p>
               : !member ? <p role="status">Checking interview access…</p> :
                 <button onClick={()=>setStep(1)} style={STYLES.primaryBtn}>Set up interview · {priceLabel}</button>}
-              {member && entitlement.starterCoins>0 && <p>Verify your mobile during setup to claim {entitlement.starterCoins} starter coins once. {entitlement.otpChannel!=='SMS'&&'SMS is currently unavailable.'}</p>}
+              {member && !entitlement.phoneVerified && (entitlement.starterCoins>0||needsOtpFlow) && (
+                <p role="status" style={{lineHeight:1.6,color:'var(--text-muted)'}}>
+                  {entitlement.otpChannel==='SMS'
+                    ? entitlement.starterCoins>0?'Verify your mobile during setup to claim '+entitlement.starterCoins+' starter coins once.':'Verify your mobile during setup to use this offer.'
+                    : <>SMS verification is unavailable. Starter coins and free offers that need verification are paused. <button onClick={loadEntitlement}>Check again</button></>}
+                </p>
+              )}
               {member && !entitlement.isAdmin && (
                 <p style={{ textAlign: 'center', marginTop: 14, marginBottom: 0, fontSize: 13, color: 'var(--text-muted)' }}>
                   Balance: <strong style={{ color: 'var(--tone-gold, #fbbf24)' }}>{entitlement.coins} 🪙</strong>
                   {' '}· <a href="/coins" style={{ color: 'var(--tone-link, #22d3ee)', cursor: 'pointer', textDecoration: 'underline dotted' }}>
-                    Buy coins — 50 for ₹10 →
+                    Open wallet →
                   </a>
                 </p>
               )}
@@ -439,6 +463,7 @@ export default function AiRecruiterGateway() {
                   </>}
                 </div>
               )}
+              {issue&&<p role="alert">{issue} <button onClick={loadEntitlement}>Retry</button></p>}
               {needsFunds && <p role="status">You have {entitlement.coins} coins. This interview costs {todayCost}. <a href="/coins">Open wallet</a></p>}
 
               {/* Coin payers can drop an admin coupon for a discounted session */}

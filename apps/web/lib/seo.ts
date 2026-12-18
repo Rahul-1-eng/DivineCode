@@ -65,6 +65,10 @@ const PAGE_METADATA: Record<string, { title: string; description: string; indexa
     title: 'AI Mock Interviews and Recruiter Sessions',
     description: 'Prepare for technical interviews with AI mock interviews and explore sessions with human recruiters.'
   },
+  '/recruiter/warmup': {
+    title: 'Free Interview Warm-up',
+    description: 'Rehearse a coding, system design or behavioral answer with a timer and guided follow-up questions.'
+  },
   '/recruiter/book': {
     title: 'Book a Recruiter Interview',
     description: 'Explore scheduling and booking options for a DivineCode recruiter interview.',

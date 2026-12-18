@@ -48,10 +48,12 @@ export default function Today() {
       pending = true;
       try {
         const data = await fetchApi('/api/v2/proxy/live-contests',{requireAuth:false,signal:controller.signal});
-        if (!data.success) throw new Error();
+        if (!data?.success || !Array.isArray(data.contests)) throw new Error();
         if (!controller.signal.aborted) {
           nextRefresh = Date.now() + 60000;
-          setEvents(data.contests);
+          setEvents(data.contests.filter((event:Event)=>event&&Number.isSafeInteger(event.id)&&
+            event.id>0&&typeof event.name==='string'&&Number.isFinite(event.startTimeSeconds))
+            .sort((a:Event,b:Event)=>a.startTimeSeconds-b.startTimeSeconds));
           setState(data.stale ? 'Cached schedule' : 'Schedule');
         }
       } catch {
@@ -71,7 +73,8 @@ export default function Today() {
   const total = rows.length;
   const done = rows.filter(p=>book?.entries[p.id]?.done).length;
   const due = Object.values(book?.entries || {}).filter(e=>e.due && day && e.due<=day).length;
-  const next = now && events.find(e=>e.startTimeSeconds*1000>now.getTime());
+  const upcoming = now ? events.filter(e=>e.startTimeSeconds*1000>now.getTime()) : [];
+  const next = upcoming[0];
   const greeting = hour<5 ? 'Still coding' : hour<12 ? 'Good morning' : hour<17 ? 'Good afternoon' : 'Good evening';
   const name = session?.user?.name==='Hiring Manager' ? 'guest' : session?.user?.name?.split(' ')[0];
   return <aside className={styles.card} aria-label="Today at DivineCode">
@@ -81,6 +84,7 @@ export default function Today() {
         <time>{now?.toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'})}</time></div>
       <div className={styles.line}>
         <Link prefetch={false} href="/training">{total ? done===total ? 'Set complete' : 'Resume practice' : 'Start daily practice'} →</Link>
+        {(!total||done===total)&&!due&&<Link href="/recruiter/warmup" prefetch={false}>Interview warm-up →</Link>}
         {total>0 && <span>{done} of {total} done</span>}
         {due>0 && <Link prefetch={false} href="/training?view=review">{due} due for review</Link>}
       </div>
@@ -90,7 +94,7 @@ export default function Today() {
           <small>{state==='Schedule'?'Up next on Codeforces':state} · in {countdown(next.startTimeSeconds*1000-now.getTime())}</small>
           <a href={'https://codeforces.com/contest/'+next.id} target="_blank" rel="noreferrer">{next.name} ↗</a>
           <time>{new Date(next.startTimeSeconds*1000).toLocaleString(undefined,{weekday:'short',hour:'numeric',minute:'2-digit',timeZoneName:'short'})}</time>
-          {events.length>1 && <details><summary>More contests</summary>{events.filter(e=>e.startTimeSeconds>next.startTimeSeconds).map(e=><a key={e.id} href={'https://codeforces.com/contest/'+e.id} target="_blank" rel="noreferrer">{e.name} · {new Date(e.startTimeSeconds*1000).toLocaleString()}</a>)}</details>}
+          {upcoming.length>1 && <details><summary>More contests</summary>{upcoming.slice(1).map(e=><a key={e.id} href={'https://codeforces.com/contest/'+e.id} target="_blank" rel="noreferrer">{e.name} · {new Date(e.startTimeSeconds*1000).toLocaleString()}</a>)}</details>}
         </> : <div className={styles.line}><small>{state==='Schedule'?'No upcoming Codeforces rounds':state}</small><Link prefetch={false} href="/contests">DivineCode contests →</Link></div>}
       </div>
     </div>

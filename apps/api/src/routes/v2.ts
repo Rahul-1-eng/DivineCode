@@ -116,14 +116,14 @@ function slugify(value: string) {
 
 async function resolveViewerUserId(viewer: ReturnType<typeof viewerFromRequest>, createIfMissing = false) {
   if (viewer.userId) {
-    const byId = await prisma.user.findUnique({ where: { id: viewer.userId } });
+    const byId = await prisma.user.findUnique({ where: { id: viewer.userId }, select: { id: true, email: true, role: true } });
     if (byId) { await ensurePlatformOwnerRole(byId); return byId.id; }
   }
 
   const email = viewer.email?.trim().toLowerCase();
   if (!email) return undefined;
 
-  const byEmail = await prisma.user.findUnique({ where: { email } });
+  const byEmail = await prisma.user.findUnique({ where: { email }, select: { id: true, email: true, role: true } });
   if (byEmail) { await ensurePlatformOwnerRole(byEmail); return byEmail.id; }
   if (!createIfMissing) return undefined;
 
@@ -143,7 +143,10 @@ async function resolveViewerUserId(viewer: ReturnType<typeof viewerFromRequest>,
 
 async function resolvedViewerFromRequest(req: Request, createIfMissing = false) {
   const viewer = viewerFromRequest(req);
-  const resolvedUserId = await resolveViewerUserId(viewer, createIfMissing);
+  // Only the owner path needs the additional role synchronisation below.
+  const resolvedUserId = viewer.userId && viewer.email !== PLATFORM_OWNER_EMAIL
+    ? viewer.userId
+    : await resolveViewerUserId(viewer, createIfMissing);
   return { ...viewer, userId: resolvedUserId };
 }
 

@@ -6,9 +6,14 @@
 
 import { Router } from 'express';
 import { prisma } from '../prisma/client';
-import { resolvedViewerFromRequest } from '../modules/contests/contestRules';
+import { viewerFromRequest } from '../modules/contests/contestRules';
 
 export const notificationRouter = Router();
+// The global JWT middleware has already verified the account and checked its ban status.
+notificationRouter.use((_req, res, next) => {
+  res.set('Cache-Control', 'private, no-store');
+  next();
+});
 
 export async function sendNotification(userId: string, title: string, message: string, link?: string, type: 'INFO' | 'SUCCESS' | 'WARNING' = 'INFO') {
   try {
@@ -23,7 +28,7 @@ export async function sendNotification(userId: string, title: string, message: s
 // Fetch user's notifications (INCLUDING GLOBAL ONES)
 notificationRouter.get('/', async (req, res) => {
   try {
-    const viewer = await resolvedViewerFromRequest(req, true);
+    const viewer = viewerFromRequest(req);
     if (!viewer.userId) return res.status(401).json({ error: 'Unauthorized' });
 
     const notifications = await prisma.notification.findMany({
@@ -45,7 +50,7 @@ notificationRouter.get('/', async (req, res) => {
 
 notificationRouter.put('/:id/read', async (req, res) => {
   try {
-    const viewer = await resolvedViewerFromRequest(req, true);
+    const viewer = viewerFromRequest(req);
     if (!viewer.userId) return res.status(401).json({ error: 'Unauthorized' });
 
     // Note: Marking 'ALL' as read updates it for everyone. 
@@ -63,7 +68,7 @@ notificationRouter.put('/:id/read', async (req, res) => {
 
 notificationRouter.put('/read-all', async (req, res) => {
   try {
-    const viewer = await resolvedViewerFromRequest(req, true);
+    const viewer = viewerFromRequest(req);
     if (!viewer.userId) return res.status(401).json({ error: 'Unauthorized' });
 
     await prisma.notification.updateMany({

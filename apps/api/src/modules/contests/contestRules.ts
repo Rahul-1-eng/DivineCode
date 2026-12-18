@@ -26,14 +26,14 @@ export function viewerFromRequest(req: any): ViewerContext {
 }
 export async function resolveViewerUserId(viewer: any, createIfMissing = false) {
   if (viewer.userId) {
-    const byId = await prisma.user.findUnique({ where: { id: viewer.userId } });
+    const byId = await prisma.user.findUnique({ where: { id: viewer.userId }, select: { id: true } });
     if (byId) return byId.id;
   }
 
   const email = viewer.email?.trim().toLowerCase();
   if (!email) return undefined;
 
-  const byEmail = await prisma.user.findUnique({ where: { email } });
+  const byEmail = await prisma.user.findUnique({ where: { email }, select: { id: true } });
   if (byEmail) return byEmail.id;
   if (!createIfMissing) return undefined;
 
@@ -52,8 +52,9 @@ username: `${usernameSeed}_${randomUUID().slice(0,8)}`
 }
 
 export async function resolvedViewerFromRequest(req: any, createIfMissing = false) {
-  const viewer = viewerFromRequest(req); 
-  const resolvedUserId = await resolveViewerUserId(viewer, createIfMissing);
+  const viewer = viewerFromRequest(req);
+  // req.user is the account already read and checked by the JWT middleware.
+  const resolvedUserId = viewer.userId || await resolveViewerUserId(viewer, createIfMissing);
   return { ...viewer, userId: resolvedUserId };
 }
 export function contestEndTime(contest: any) {
