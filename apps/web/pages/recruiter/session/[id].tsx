@@ -22,7 +22,7 @@ const Editor = dynamic(() => import('../../../lib/monaco'), {
 
 // Backend treats this exact placeholder as "no code written yet" — keep them in sync.
 const CODE_PLACEHOLDER = '// Initialize solution architecture here...\n';
-const interviewTurnIdempotencyEnabled = process.env.NEXT_PUBLIC_AI_INTERVIEW_TURN_IDEMPOTENCY_ENABLED === 'true';
+const interviewTurnIdempotencyEnabled = process.env.NEXT_PUBLIC_AI_INTERVIEW_TURN_IDEMPOTENCY_ENABLED !== 'false';
 
 function createInterviewTurnRequestId() {
   if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();

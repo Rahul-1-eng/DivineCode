@@ -1,6 +1,7 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  env: {NEXT_PUBLIC_WEB_REVISION: (process.env.VERCEL_GIT_COMMIT_SHA || '').slice(0,8)},
   transpilePackages: ['react-syntax-highlighter', 'refractor'],
   images: {
     remotePatterns: [ // Updated from 'domains' to 'remotePatterns' for Next.js 14+
@@ -20,7 +21,7 @@ const withPWA = require('next-pwa')({
     { urlPattern: ({url}) => url.pathname.startsWith('/api/'), handler: 'NetworkOnly', method: 'GET' },
     ...require('next-pwa/cache'),
   ],
-  register: true,
+  register: false,
   skipWaiting: true,
 });
 

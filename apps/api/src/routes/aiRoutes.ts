@@ -38,7 +38,7 @@ function asyncRoute(handler: AsyncHandler) {
 
 aiRouter.post('/ai/chat', asyncRoute(async (req, res) => {
   const { message, history, image } = req.body;
-  if (!geminiConfigured()) return res.json({ reply: "I am unable to think right now. Please check the GEMINI_API_KEYS / AI_API_KEY in the environment variables." });
+  if (!geminiConfigured()) return res.json({ reply: "AI chat is currently unavailable. Please try again later." });
 
   try {
     const contents = [];
@@ -89,7 +89,7 @@ aiRouter.post('/ai/chat', asyncRoute(async (req, res) => {
     }
     throw lastErr || new Error('All chat models failed.');
   } catch (e: any) {
-    console.error('[AI Chat] Error:', e.response?.data || e.message);
+    console.error('[AI Chat] Unavailable', e.response?.status || 'No usable response');
     res.json({ reply: "AI Service Error: Failed to generate a response. The model may be rate-limited or unavailable." });
   }
 }));

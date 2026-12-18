@@ -1,3 +1,4 @@
+import {phoneKey} from '../modules/sms/otpService';
 /**
  * @file coinRoutes.ts
  * @author Rahul
@@ -153,6 +154,28 @@ coinRouter.post('/purchases', async (req, res) => {
     const amountInr = applyPercentOff(pack.priceInr, percentOff);
     const discountInr = pack.priceInr - amountInr;
 
+    if(amountInr===0){
+      if(!user.smsVerifiedAt || !user.phoneVerified || !user.phone || user.email.endsWith('@guest.invalid'))
+        return res.status(403).json({error:'Verify your mobile in the interview setup to claim a free pack.',code:'PHONE_OTP_REQUIRED'});
+      if(!couponCode)throw new CouponError('A full discount requires a valid coupon.');
+      const result=await prisma.$transaction(async tx=>{
+        const coupon=await tx.coupon.findUnique({where:{code:couponCode}});
+        if(!coupon||applyPercentOff(pack.priceInr,coupon.percentOff)!==0||coupon.appliesTo==='AI_SESSION')
+          throw new CouponError('Check the current coupon and try again.');
+        await tx.benefitClaim.create({data:{scope:'coupon:'+coupon.id,accountId:user.id,phoneKey:phoneKey(user.phone)}});
+        const purchase=await tx.coinPurchase.create({data:{
+          userId:user.id,coins:pack.coins,amountInr,listPriceInr:pack.priceInr,discountInr,
+          couponCode,paymentMethod:'COUPON',status:'CREDITED'
+        }});
+        await redeemCoupon(tx,coupon.id,user.id,'COINS',purchase.id,true);
+        const wallet=await tx.user.update({where:{id:user.id},data:{coins:{increment:pack.coins}},select:{coins:true}});
+        await tx.activityLog.create({data:{userId:user.id,eventDescription:'Verified coupon pack',coinDelta:pack.coins}});
+        return wallet.coins;
+      });
+      mailCoinsCredited(user.email,{coins:pack.coins,amountInr:0,newBalance:result});
+      return res.status(201).json({success:true,credited:true,coins:pack.coins,newBalance:result});
+    }
+
     const purchase = await prisma.coinPurchase.create({
       data: {
         userId: user.id,
@@ -164,14 +187,6 @@ coinRouter.post('/purchases', async (req, res) => {
         status: 'PENDING_PAYMENT'
       }
     });
-
-    // A 100%-off coupon means there is nothing to pay — credit on the spot.
-    if (amountInr === 0) {
-      await prisma.coinPurchase.update({ where: { id: purchase.id }, data: { paymentMethod: 'COUPON' } });
-      const { newBalance } = await creditPurchase(purchase.id);
-      mailCoinsCredited(user.email, { coins: pack.coins, amountInr: 0, newBalance });
-      return res.status(201).json({ success: true, credited: true, coins: pack.coins, newBalance });
-    }
 
     mailCoinPurchaseCreated(user.email, { id: purchase.id, coins: pack.coins, amountInr }, PLATFORM_UPI_ID);
 
@@ -188,6 +203,7 @@ coinRouter.post('/purchases', async (req, res) => {
       }
     });
   } catch (err: any) {
+    if(err?.code==='P2002')return res.status(409).json({error:'This free pack has already been claimed.'});
     if (err instanceof CouponError) return res.status(400).json({ error: err.message });
     console.error('[Coin Purchase Create Error]', err);
     res.status(500).json({ error: 'Failed to start the coin purchase.' });

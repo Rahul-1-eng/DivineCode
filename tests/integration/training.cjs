@@ -79,9 +79,10 @@ async function check() {
     assert.deepEqual(first.missed,['2001B']);
     assert.deepEqual(first.replay,[{minute:1,label:'A',verdict:'WRONG_ANSWER'},{minute:4,label:'A',verdict:'ACCEPTED'},{minute:5,label:'A',verdict:'ACCEPTED'}]);
     assert.deepEqual(last.replay,[{minute:6,label:'B',verdict:'WRONG_ANSWER'}]);
-    assert.deepEqual([last.rank,last.solved,last.coins,last.ratingAfter],[2,0,-15,1184]);
+    assert.deepEqual([last.rank,last.solved,last.coins,last.ratingAfter],[2,0,0,1184]);
     assert.equal(await db.ratingHistory.count({where:{contestId:contest.id}}),2);
-    assert.equal((await db.user.findUnique({where:{id:ids[0]}})).coins,530);
+    assert.equal((await db.user.findUnique({where:{id:ids[0]}})).coins,230);
+    assert.equal((await db.user.findUniqueOrThrow({where:{id:ids[1]}})).coins,0);
     console.log('Two authenticated users, pending judge, duplicate acceptance, repeat finalization, standings, coins, rating and missed problems passed');
     const samples=[];
     await Promise.all(Array.from({length:4},async()=>{

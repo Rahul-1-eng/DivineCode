@@ -155,13 +155,18 @@ export async function fetchApi(endpoint: string, options: FetchOptions = {}) {
     const fallback:Record<number,string>={
       401:'Your session has expired. Sign in again.',
       403:'This action is unavailable for your account.',
-      404:'This page needs a newer API. Check that the web app and API are on the same release.',
+      404:'This service route was not found (404). Check the connection before retrying.',
       413:'That upload is too large. Choose a smaller file.',
       429:'Too many requests. Please wait a minute and retry.',
       502:'The API returned an unexpected response. Check the API address or retry shortly.',
       503:'This service is temporarily unavailable. Please retry shortly.',
       504:'The server took too long. Please try again.'
     };
+    if(code===404 && (!reason || data?.code==='UNKNOWN_API_ROUTE')){
+      const sameOrigin=typeof window!=='undefined' && getApiBaseUrl()===window.location.origin;
+      throw new ApiError(sameOrigin?'The website could not find its API route (404). Check the API address.':fallback[404],
+        404,{code:'UNKNOWN_API_ROUTE',retryable:false});
+    }
     throw new ApiError(reason||fallback[code]||'Could not complete the request (HTTP '+code+').',code,data);
   }
   return data;

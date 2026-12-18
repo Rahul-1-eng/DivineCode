@@ -2,7 +2,7 @@
 :global([data-theme=light]) .main{--accent:#096958;--inverse:#fff;--wash:#e3f6f0}
 .main *{box-sizing:border-box}
 .main nav,.row,.main header,.station,.deltas,.meters{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-.main nav{padding-left:54px;min-height:42px;gap:22px}
+.main nav{min-height:42px;gap:22px}
 .main nav a{font-weight:650;font-size:14px;color:var(--ink)!important;text-decoration:none}
 .main nav a:hover{text-decoration:underline}
 .main nav a:first-child{font-weight:850;font-size:20px;margin-right:auto;letter-spacing:-.04em}
@@ -88,3 +88,20 @@
 .cases button{padding:14px}
 .options button{padding:12px;gap:10px}.options span{width:27px;height:27px}
 }
+.team{margin:-8px 0 20px;padding:10px 18px;border-radius:16px;border:1px solid var(--line);background:var(--paper);font-size:14px}
+.team a,.team .link,.field .link{color:var(--accent)}
+.team p{margin:6px 0 12px}
+.form{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 0}
+.form input{min-width:0;flex:1 1 300px;background:var(--bg-main);color:var(--ink);border:1px solid var(--line);padding:12px;border-radius:10px;font:14px monospace}
+.field{border-left:3px solid var(--accent);background:var(--wash);padding:14px;margin:16px 0;border-radius:0 12px 12px 0}
+.field small{display:block;text-transform:uppercase}
+.field p{font-size:15px;margin:5px 0 0;color:var(--ink)}
+.ballot{display:block;margin-top:8px}
+.options button[aria-pressed=true]{border-color:var(--accent);background:var(--wash)}
+.meters meter::-webkit-meter-optimum-value,.meters meter::-webkit-meter-suboptimum-value{transition:width .55s ease}
+@media(prefers-reduced-motion:no-preference){
+  .field p,.console{animation:arrive .3s ease-out both}
+  .options button{transition:transform .18s ease,background .18s ease}
+  .options button:hover{transform:translateY(-2px)}
+}
+@keyframes arrive{from{opacity:.4;transform:translateY(6px)}to{opacity:1;transform:none}}

@@ -1,3 +1,5 @@
+import Explore from '../components/Explore';
+import Link from 'next/link';
 /**
  * @file index.tsx
  * @author Rahul Kumar Sahoo
@@ -21,34 +23,6 @@ const AnimatedBackground = dynamic(() => import('../components/AnimatedBackgroun
 const ActivityHeatmap = dynamic(() => import('../components/ActivityHeatmap'), { ssr: false });
 
 
-
-const features = [
-  {title:'Incident room',href:'/incident-room',icon:'◈',text:'Respond to six security incidents. Follow the clues, protect people and learn from each choice.'},
-  {title:'Résumé review',href:'/resume',icon:'▤',text:'Check your résumé against a job description and explore the Hiring Agent internship rubric.'},
-  { title: 'Coding clubs', href: '/clubs', icon: '◎', text: 'Create a private practice group, share challenges and follow community ratings.' },
-  { title: 'Daily practice', href:'/training', icon:'↗', text:'Pick a topic, revisit missed problems and turn your practice set into a contest.' },
-  { title: 'Project Mentor', href: '/project-mentor', icon: '✦', text: 'Turn any topic into a guided project with milestones, narrated lessons and practical checks.' },
-  { title: 'Live AI Recruiter', href: '/recruiter', icon: '🎯', text: 'Practice structured interview rounds and review feedback on your performance.' },
-  { title: 'Verified Contests', href: '/contests', icon: '🏆', text: 'Join coding contests, solve curated problems, and follow live standings.' },
-  { title: 'Interview Tracks', href: '/interview', icon: '💼', text: 'Practice curated multi-format technical interview tracks.' },
-  { title: 'Create Mashups', href: '/contests/create', icon: '⚡', text: 'Build custom contests from coding problems for your team or community.' },
-  { title: 'Duel Arena', href: '/duel', icon: '⚔️', text: 'Challenge another coder or practice with a bot in quick problem-solving rounds.' },
-  { title: 'AI Avatar Practice', href: '/practice', icon: '🤖', text: 'Work through coding problems with hints and complexity analysis tools.' },
-  { title: 'Real Recruiter Sessions', href: '/recruiter/book', icon: '🧑‍💼', text: 'Explore paid one-to-one mock interview sessions with human recruiters.' },
-  { title: 'Community Tutorials', href: '/community', icon: '🎬', text: 'Explore programming walkthroughs and explanations shared by the community.' },
-  { title: 'Execution Judge', href: '/judge', icon: '⚙️', text: 'Run code snippets and check solutions in supported programming languages.' }
-];
-
-const flagshipFeatureOrder = ['Daily practice', 'Verified Contests', 'Duel Arena', 'Live AI Recruiter'];
-const prioritizedFeatures = process.env.NEXT_PUBLIC_HOME_FLAGSHIP_HIERARCHY_ENABLED === 'false'
-  ? features
-  : [...features].sort((a, b) => {
-    const rank = (title: string) => {
-      const position = flagshipFeatureOrder.indexOf(title);
-      return position < 0 ? flagshipFeatureOrder.length : position;
-    };
-    return rank(a.title) - rank(b.title);
-  });
 
 const SUGGESTED_QUESTIONS = [
   "How many free AI interviews do I get?",
@@ -329,7 +303,7 @@ export default function Home() {
         }
       `}</style>
 
-      <motion.main initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.8 }} style={{ minHeight: '100vh', padding: 'clamp(16px, 4vw, 32px)', fontFamily: 'Inter, Arial, sans-serif', color: 'var(--text-main)', background: 'transparent', position: 'relative', zIndex: 1 }}>
+      <motion.main initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.35 }} style={{ minHeight: '100vh', padding: 'clamp(16px, 4vw, 32px)', fontFamily: 'Inter, Arial, sans-serif', color: 'var(--text-main)', background: 'transparent', position: 'relative', zIndex: 1 }}>
         
         <motion.nav className="dc-home-nav" initial={{ y: -30, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.2 }} style={{ maxWidth: 1200, margin: '0 auto 24px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
           
@@ -350,7 +324,7 @@ export default function Home() {
           
           <div className="nav-items" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center' }}>
             {navLinks.map(([item, href]) => (
-              <a key={item} href={href} className="nav-link" style={{ color: 'var(--text-muted)', textDecoration: 'none', padding: '8px 9px', borderRadius: 999, transition: '0.2s', fontSize: 'clamp(11px, 2vw, 14px)', fontWeight: 500, background: 'var(--button-ghost-bg)', border: '1px solid var(--button-ghost-border)' }} onMouseEnter={e => e.currentTarget.style.borderColor = 'var(--accent-primary)'} onMouseLeave={e => e.currentTarget.style.borderColor = 'var(--button-ghost-border)'}>{item}</a>
+              <Link key={item} href={href} prefetch={false} className="nav-link" style={{ color: 'var(--text-muted)', textDecoration: 'none', padding: '8px 9px', borderRadius: 999, transition: '0.2s', fontSize: 'clamp(11px, 2vw, 14px)', fontWeight: 500, background: 'var(--button-ghost-bg)', border: '1px solid var(--button-ghost-border)' }} onMouseEnter={e => e.currentTarget.style.borderColor = 'var(--accent-primary)'} onMouseLeave={e => e.currentTarget.style.borderColor = 'var(--button-ghost-border)'}>{item}</Link>
             ))}
 
             <NotificationBell />
@@ -394,7 +368,7 @@ export default function Home() {
           </section>
         )}
 
-        <motion.section initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.4 }} style={{ maxWidth: 1200, margin: '0 auto' }}>
+        <motion.section initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.1 }} style={{ maxWidth: 1200, margin: '0 auto' }}>
           <div className="glass-panel" style={{ padding: 'clamp(20px, 5vw, 48px)', borderRadius: 32, boxShadow: 'var(--light-shadow, 0 40px 120px rgba(0,0,0,0.1))' }}>
             
             <div className="hero-container">
@@ -476,15 +450,7 @@ export default function Home() {
           </div>
         </motion.section>
 
-        <motion.section initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.6 }} style={{ maxWidth: 1200, margin: '48px auto 0', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(clamp(250px, 100%, 360px), 1fr))', gap: 'clamp(16px, 2vw, 24px)' }}>
-          {prioritizedFeatures.map((f) => (
-            <a key={f.title} href={f.href} className="feature-card glass-panel" style={{ display: 'block', padding: 'clamp(16px, 4vw, 32px)', borderRadius: 24, cursor: 'pointer', color: 'inherit', textDecoration: 'none', transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)' }} onMouseEnter={e => { e.currentTarget.style.transform = 'translateY(-4px)'; e.currentTarget.style.borderColor = 'var(--accent-primary)'; }} onMouseLeave={e => { e.currentTarget.style.transform = 'none'; e.currentTarget.style.borderColor = 'var(--border-color)'; }}>
-              <div style={{ fontSize: 'clamp(24px, 5vw, 36px)', marginBottom: 16 }}>{f.icon}</div>
-              <h3 style={{ margin: '0 0 8px', fontSize: 'clamp(14px, 2.5vw, 18px)', color: 'var(--text-main)', fontWeight: 700 }}>{f.title}</h3>
-              <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: 'clamp(12px, 2vw, 14px)', lineHeight: 1.5 }}>{f.text}</p>
-            </a>
-          ))}
-        </motion.section>
+        <Explore/>
       </motion.main>
 
       <div style={{ position: 'fixed', bottom: 'clamp(12px, 4vw, 30px)', right: 'clamp(12px, 4vw, 30px)', zIndex: 50, display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }}>
@@ -578,6 +544,7 @@ export default function Home() {
             <h4 style={{ color: 'var(--text-main)', marginBottom: 12, fontSize: 'clamp(12px, 2vw, 14px)' }}>Resources</h4>
             <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
               {[
+                ['Connection check', '/status'],
                 ['GitHub Repository', 'https://github.com/Rahul-1-eng/DivineCode'], 
                 ['Architecture Docs', 'https://github.com/Rahul-1-eng/DivineCode/blob/main/README.md'], 
                 ['Deployment Guide', 'https://github.com/Rahul-1-eng/DivineCode/blob/main/DEPLOYMENT.md']

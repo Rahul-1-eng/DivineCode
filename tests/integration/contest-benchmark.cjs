@@ -11,7 +11,7 @@ const {getSharedRedisConnection}=require('../../apps/api/dist/queues/redis');
 async function measure(){
   const total=500;
   const id=randomUUID(),title='Benchmark '+id;
-  const users=Array.from({length:total},(_,i)=>({id:randomUUID(),username:id.slice(0,10)+'_'+i,email:id+i+'@example.test'}));
+  const users=Array.from({length:total},(_,i)=>({id:randomUUID(),coins:300,username:id.slice(0,10)+'_'+i,email:id+i+'@example.test'}));
   const ids=users.map(u=>u.id);
   const entries=users.map(u=>({id:randomUUID(),userId:u.id,displayName:u.username,contestId:id}));
   try{

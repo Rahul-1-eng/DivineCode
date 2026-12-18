@@ -143,6 +143,10 @@ export default function CoinsWallet() {
         loadAll();
       }
     } catch (err: any) {
+      if(err?.data?.code==='PHONE_OTP_REQUIRED'){
+        toast.error('Verify your mobile in the interview setup, then return to claim this pack.');
+        return;
+      }
       toast.error(err?.message || 'Could not start the purchase.');
     } finally {
       setBuyingPackId(null);

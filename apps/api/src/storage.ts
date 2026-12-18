@@ -20,6 +20,7 @@ export async function upsertGoogleUser(input: { name?: string; email?: string; a
       avatarUrl: input.avatar
     },
     create: {
+      coins: 0, starterPending: true,
       email,
       username: `${usernameSeed}_${Math.random().toString(36).substring(2, 6)}`,
       name: input.name || input.email,

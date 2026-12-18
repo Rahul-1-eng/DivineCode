@@ -15,6 +15,10 @@ jobs:
     env:
       DATABASE_URL: postgresql://ci:ci@localhost:5432/divinecode_ci
     services:
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
       postgres:
         image: postgres:16
         env:
@@ -41,7 +45,21 @@ jobs:
         run: npx prisma migrate deploy --schema prisma/schema.prisma
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/divinecode_ci?schema=public
-      - run: npx tsc --noEmit -p apps/api/tsconfig.json
+      - run: npx tsc -p apps/api/tsconfig.json
+      - name: Verify member interviews, awards and shared incident drills
+        env:
+          DIVINECODE_TEST_DATABASE: disposable
+          DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/divinecode_ci?schema=public
+          REDIS_URL: redis://127.0.0.1:6379
+          ENABLE_API_WORKERS: "false"
+          PORT: 4000
+        run: |
+          export NEXTAUTH_SECRET=$(openssl rand -hex 32)
+          node -r ./tests/integration/fixture-providers.cjs apps/api/dist/index.js &
+          api=$!
+          trap 'kill "$api" || true' EXIT
+          curl --fail --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:4000/health
+          node tests/integration/member.cjs
       - run: npx tsc --noEmit -p apps/web/tsconfig.json
       - run: npm exec --workspace apps/api -- jest --runInBand --forceExit
       - run: npm run build --workspace apps/web

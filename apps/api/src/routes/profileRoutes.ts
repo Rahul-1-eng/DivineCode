@@ -94,15 +94,12 @@ profileRouter.get('/me', async (req, res) => {
     }
     const email = viewer?.email;
     
-    console.log('📊 [PROFILE] GET /me request received');
-    console.log(`   📧 Email from session: ${email}`);
     
     if (!email) {
       console.error('❌ [PROFILE] Unauthorized: No email found');
       return res.status(401).json({ error: 'Unauthorized' });
     }
 
-    console.log(`🔍 [PROFILE] Searching for user with email: ${email}`);
     
     let user = await prisma.user.findUnique({
       where: { email },
@@ -137,7 +134,6 @@ profileRouter.get('/me', async (req, res) => {
       return res.status(404).json({ error: 'User not found' });
     }
 
-    console.log(`✅ [PROFILE] User found: ${user.username}`);
 
     let topicMasteryRecords = user.topicMastery || [];
     if (topicMasteryRecords.length === 0) {

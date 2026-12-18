@@ -4,10 +4,9 @@
  * @description Core AI orchestration layer. Handles resilient routing between Claude and Gemini,
  * structured data extraction, and fallback logic for API rate limits.
  */
-import axios from 'axios';
 import { prisma } from '../../prisma/client';
 import Anthropic from '@anthropic-ai/sdk';
-import { geminiGenerateContent, geminiConfigured } from './geminiKeys';
+import { geminiGenerateContent, geminiConfigured, geminiModel } from './geminiKeys';
 import {
   recruiterTurnEvaluationSchema,
   recruiterScorecardTurnEvaluationSchema,
@@ -21,12 +20,6 @@ import {
 const USE_CLAUDE_API = process.env.USE_CLAUDE_API === 'true';
 const CACHE_TTL_MS = 3600000; // 1 hour threshold to reduce redundant LLM calls
 
-// gemini-1.5-flash was retired (404s now); the -latest alias tracks whatever
-// stable flash Google currently serves, so this never rots again.
-const getAiModel = () => process.env.AI_MODEL || 'gemini-flash-latest';
-// Kept for "is Gemini configured at all" checks; actual requests go through the
-// key POOL (geminiKeys.ts) which rotates on quota exhaustion automatically.
-const getApiKey = () => process.env.GEMINI_API_KEY || process.env.AI_API_KEY || (process.env.GEMINI_API_KEYS || '').split(',')[0]?.trim();
 // Anthropic gets its OWN key — passing the Gemini key to the Claude client was
 // silently breaking every USE_CLAUDE_API branch with auth errors.
 const getClaudeKey = () => (process.env.ANTHROPIC_API_KEY || '').trim();
@@ -154,7 +147,7 @@ function parseAiJsonResponse<T>(text: string, isArray = false): T {
     cleanText = cleanText.replace(/```json/gi, '').replace(/```/g, '').trim();
     return JSON.parse(cleanText) as T;
   } catch (err) {
-    console.error('[AI Parser Error] Failed to deserialize payload:', err);
+    console.error('[AI Parser Error] Invalid model output.');
     // Return empty structures to prevent hard crashes downstream
     return (isArray ? [] : {}) as T;
   }
@@ -209,13 +202,12 @@ export function resolveTopicResources(topic: string, queryTags: string[] = []): 
 // -----------------------------------------------------------------------------
 
 export async function analyzeSubmissionLogic(submissionId: string, problemDescription: string, userCode: string) {
-  const apiKey = getApiKey();
-  if (!apiKey) return;
+  if (!geminiConfigured()) return;
 
   const prompt = `You are an expert code reviewer. Problem Description: ${sanitizeDescriptionForPrompt(problemDescription)}\nSubmitted Code:\n${userCode}\nAnalyze this code. Provide exactly four things:\n1. A short paragraph of feedback on the logic (is it optimal?).\n2. The Big-O Time Complexity (e.g., O(N log N)).\n3. A similarity score from 0.0 to 1.0 indicating how similar this is to a standard copied template or known online solution. (0.0 = highly original, 1.0 = exact copy of common online solution).\n4. A boolean indicating if it seems highly plagiarized or AI-generated (true if similarity score > 0.85).\nRespond strictly with JSON:\n{"feedback": "...", "complexity": "O(...)", "similarityScore": 0.8, "isPlagiarized": false}`;
 
   try {
-    const data = await geminiGenerateContent(getAiModel(), { contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json" } });
+    const data = await geminiGenerateContent(geminiModel(), { contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json" } });
     const result = parseAiJsonResponse<LogicAnalysisResult>(data.candidates[0].content.parts[0].text);
 
     await prisma.submission.update({
@@ -234,8 +226,7 @@ export async function analyzeSubmissionLogic(submissionId: string, problemDescri
 }
 
 export async function askAiChatbot(query: string, history: any[] = [], imageBase64?: string): Promise<string> {
-  const apiKey = getApiKey();
-  if (!apiKey && !getClaudeKey()) return "API Configuration key is missing from environment variables.";
+  if (!geminiConfigured() && !(USE_CLAUDE_API && getClaudeKey())) return "API Configuration key is missing from environment variables.";
 
   if (!imageBase64) {
     const cached = getCachedResponse(query);
@@ -276,12 +267,11 @@ export async function askAiChatbot(query: string, history: any[] = [], imageBase
         return reply;
       } catch (claudeErr: any) {
         // fall through to Gemini rather than surfacing a dead Claude account
-        console.warn('[AI Chat] Claude failed, using Gemini:', claudeErr?.message);
-        if (!apiKey) throw claudeErr;
+        console.warn('[AI Chat] Claude request failed.');
+        if (!geminiConfigured()) throw claudeErr;
       }
     }
 
-    // Fallback to Gemini 1.5 if Claude isn't active
     const historyContext = history.length > 0
       ? `\n--- Session Trace ---\n${history.map(m => `${m.role === 'model' || m.role === 'ai' ? 'AI Guide' : 'User'}: ${m.text}`).join('\n')}\n---------------------------\n`
       : '';
@@ -297,7 +287,7 @@ export async function askAiChatbot(query: string, history: any[] = [], imageBase
       });
     }
 
-    const data = await geminiGenerateContent(getAiModel(), {
+    const data = await geminiGenerateContent(geminiModel(), {
       contents: [{ role: 'user', parts }],
       generationConfig: { maxOutputTokens: 1024, temperature: 0.7 }
     });
@@ -307,13 +297,11 @@ export async function askAiChatbot(query: string, history: any[] = [], imageBase
     if (!imageBase64) setCachedResponse(query, reply);
     return reply;
   } catch (err: any) {
-    const apiErrorDetails = err.response?.data?.error?.message || err.message || 'Inference engine unreachable.';
-    
-    if (apiErrorDetails.includes('429') || apiErrorDetails.includes('quota')) {
+    if (err?.response?.status === 429 || err?.status === 429) {
       return `Rate Limited: API Quota Exceeded. Please try again later.`;
     }
     
-    return `AI Service Error: ${apiErrorDetails}`;
+    return "AI Service Error: Please try again later.";
   }
 }
 
@@ -346,8 +334,7 @@ export function buildMockInterviewPrompt(problemPrompt: string, userResponse: st
 }
 
 export async function conductAiInterview(problemPrompt: string, userResponse: string, chatHistory: any[] = [], currentCode?: string): Promise<InterviewEvaluation> {
-  const apiKey = getApiKey();
-  if (!apiKey && !getClaudeKey()) {
+  if (!geminiConfigured() && !(USE_CLAUDE_API && getClaudeKey())) {
     throw new Error('AI evaluation unavailable');
   }
 
@@ -377,12 +364,12 @@ export async function conductAiInterview(problemPrompt: string, userResponse: st
       } catch (claudeErr: any) {
         // A dead Claude account (no credits, revoked key) must not kill the
         // voice coach — fall through and let Gemini take the turn.
-        console.warn('[Voice AI] Claude failed, using Gemini:', claudeErr?.message);
-        if (!apiKey) throw claudeErr;
+        console.warn('[Voice AI] Claude request failed.');
+        if (!geminiConfigured()) throw claudeErr;
       }
     }
 
-    const data = await geminiGenerateContent(getAiModel(), {
+    const data = await geminiGenerateContent(geminiModel(), {
       contents: [{ role: 'user', parts: [{ text: prompt }] }]
       // Removed the strict responseMimeType config so Gemini doesn't crash on off-topic text
     });
@@ -406,13 +393,12 @@ export async function conductAiInterview(problemPrompt: string, userResponse: st
 }
 
 export async function extractProblemFromTextOrImage(rawTextOrUrl: string) {
-  const apiKey = getApiKey();
-  if (!apiKey) throw new Error("API configuration missing.");
+  if (!geminiConfigured()) throw new Error("API configuration missing.");
   
   const prompt = `You are a competitive programming parser. I will provide either raw scraped HTML, or OCR text from an image. Extract the problem details into a clean format. Find the hidden system tests if you can deduce them.\nData:\n${rawTextOrUrl}\nRespond strictly with JSON:\n{"title": "...", "descriptionHtml": "...", "testcases": [{"input": "...", "expectedOutput": "..."}], "requiresRedirect": false}`;
 
   try {
-    const data = await geminiGenerateContent(getAiModel(), { contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json" } });
+    const data = await geminiGenerateContent(geminiModel(), { contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json" } });
     return parseAiJsonResponse<ExtractionResult>(data.candidates[0].content.parts[0].text);
   } catch (error) {
     return { title: "Origin Mapping Fault", descriptionHtml: "Direct navigation required.", testcases: [], requiresRedirect: true };
@@ -420,14 +406,13 @@ export async function extractProblemFromTextOrImage(rawTextOrUrl: string) {
 }
 
 export async function extractProblemFromImageBase64(base64Data: string, mimeType: string = 'image/jpeg') {
-  const apiKey = getApiKey();
-  if (!apiKey) throw new Error("API configuration missing.");
+  if (!geminiConfigured()) throw new Error("API configuration missing.");
   
   const cleanBase64 = base64Data.replace(/^data:image\/\w+;base64,/, "");
   const prompt = `You are an expert Optical Character Recognition (OCR) system and competitive programming parser. I have provided an image of a coding problem. 1. Extract all text accurately. 2. Format the problem description beautifully into HTML (use <h3>, <p>, <ul>, and <pre> tags for constraints and code). 3. Identify the sample inputs and outputs. 4. Generate 5 additional tricky hidden test cases based on the constraints.\nRespond strictly with JSON:\n{"title": "Extracted Problem Title", "descriptionHtml": "<div class='problem-statement'>...</div>", "testcases": [{"input": "...", "expectedOutput": "..."}]}`;
 
   try {
-    const data = await geminiGenerateContent(getAiModel(), { contents: [{ parts: [ { text: prompt }, { inlineData: { mimeType, data: cleanBase64 } } ] }], generationConfig: { responseMimeType: "application/json" } });
+    const data = await geminiGenerateContent(geminiModel(), { contents: [{ parts: [ { text: prompt }, { inlineData: { mimeType, data: cleanBase64 } } ] }], generationConfig: { responseMimeType: "application/json" } });
     return parseAiJsonResponse<ExtractionResult>(data.candidates[0].content.parts[0].text);
   } catch (error: any) {
     throw new Error("OCR parsing failed on provided image buffer.");
@@ -435,13 +420,12 @@ export async function extractProblemFromImageBase64(base64Data: string, mimeType
 }
 
 export async function generateTestCasesWithAI(problemDescription: string, masterSolution: string) {
-  const apiKey = getApiKey();
-  if (!apiKey) throw new Error("API configuration missing.");
+  if (!geminiConfigured()) throw new Error("API configuration missing.");
   
   const prompt = `You are an expert competitive programming judge. Problem Description: ${sanitizeDescriptionForPrompt(problemDescription)}\nMaster Solution (Always Correct):\n${masterSolution}\nGenerate 20 tricky, edge-case system test cases for this problem. Include edge cases like 0, negative numbers, maximum constraints, or empty arrays where applicable. This is for the serial judge system. Respond strictly with a JSON array of objects. Do not include markdown formatting.\nFormat: [{"input": "...", "expectedOutput": "...", "explanation": "..."}]`;
 
   try {
-    const data = await geminiGenerateContent(getAiModel(), { contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json" } });
+    const data = await geminiGenerateContent(geminiModel(), { contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json" } });
     return parseAiJsonResponse<TestCase[]>(data.candidates[0].content.parts[0].text, true);
   } catch (error: any) {
     return [];
@@ -449,13 +433,12 @@ export async function generateTestCasesWithAI(problemDescription: string, master
 }
 
 export async function findFailingTestCaseWithAI(problemDescription: string, userCode: string) {
-  const apiKey = getApiKey();
-  if (!apiKey) throw new Error("API configuration missing.");
+  if (!geminiConfigured()) throw new Error("API configuration missing.");
   
   const prompt = `You are an expert competitive programming tutor. Problem Description: ${sanitizeDescriptionForPrompt(problemDescription)}\nUser's Failing Code:\n${userCode}\nThe user's code is getting a "Wrong Answer" or "Runtime Error". 1. Find the logical flaw. 2. Provide exactly ONE short test case input that makes their code fail. 3. Provide the expected correct output for that input. 4. Provide a 1-sentence hint (do NOT give them the code solution).\nRespond strictly with a JSON object.\nFormat: {"input": "...", "expectedOutput": "...", "hint": "..."}`;
 
   try {
-    const data = await geminiGenerateContent(getAiModel(), { contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json" } });
+    const data = await geminiGenerateContent(geminiModel(), { contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json" } });
     return parseAiJsonResponse<DebugResult>(data.candidates[0].content.parts[0].text);
   } catch (error: any) {
     throw new Error("Failed to parse AI inference debug response.");
@@ -463,13 +446,12 @@ export async function findFailingTestCaseWithAI(problemDescription: string, user
 }
 
 export async function generateSolutionExplanationWithAI(problemDescription: string) {
-  const apiKey = getApiKey();
-  if (!apiKey) throw new Error("API configuration missing.");
+  if (!geminiConfigured()) throw new Error("API configuration missing.");
   
   const prompt = `You are an AI programming tutor. A student is stuck on this problem:\n${sanitizeDescriptionForPrompt(problemDescription)}\nBreak down the optimal approach step-by-step. Do not just output raw code. Explain the logic, data structures used, and time complexity. Respond strictly with a JSON object.\nFormat: {"summary": "...", "steps": ["step 1...", "step 2..."], "complexity": "..."}`;
 
   try {
-    const data = await geminiGenerateContent(getAiModel(), { contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json" } });
+    const data = await geminiGenerateContent(geminiModel(), { contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json" } });
     return parseAiJsonResponse<SolutionExplanation>(data.candidates[0].content.parts[0].text);
   } catch (error: any) {
     throw new Error("Failed to generate structural explanation.");
@@ -477,13 +459,12 @@ export async function generateSolutionExplanationWithAI(problemDescription: stri
 }
 
 export async function generateToughTestCases(problemDescriptionHtml: string) {
-  const apiKey = getApiKey();
-  if (!apiKey) return [];
+  if (!geminiConfigured()) return [];
   
   const prompt = `You are an expert competitive programming judge. Read the following problem description:\n${sanitizeDescriptionForPrompt(problemDescriptionHtml)}\nGenerate exactly 20 tricky, edge-case system test cases for this problem to feed the serial judge. Respond strictly with a JSON array of objects. Format: [{"input": "...", "expectedOutput": "..."}]`;
 
   try {
-    const data = await geminiGenerateContent(getAiModel(), { contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json" } });
+    const data = await geminiGenerateContent(geminiModel(), { contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json" } });
     return parseAiJsonResponse<TestCase[]>(data.candidates[0].content.parts[0].text, true);
   } catch (error: any) {
     return [];
@@ -491,13 +472,12 @@ export async function generateToughTestCases(problemDescriptionHtml: string) {
 }
 
 export async function debugCodeWithAI(userCode: string, problemDescription: string) {
-  const apiKey = getApiKey();
-  if (!apiKey) throw new Error("API configuration missing.");
+  if (!geminiConfigured()) throw new Error("API configuration missing.");
   
   const prompt = `You are a competitive programming debugger. Problem Description: ${sanitizeDescriptionForPrompt(problemDescription)}\nUser Code: ${userCode}\nFind the logical error. Provide: 1. A short hint about the bug. 2. A minimal input that breaks the code. 3. The expected correct output for that input.\nReturn ONLY JSON: {"hint": "...", "input": "...", "expectedOutput": "..."}`;
 
   try {
-    const data = await geminiGenerateContent(getAiModel(), { contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json" } });
+    const data = await geminiGenerateContent(geminiModel(), { contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json" } });
     return parseAiJsonResponse<DebugResult>(data.candidates[0].content.parts[0].text);
   } catch (error: any) {
     return { hint: "Syntax constraint mapping failure.", input: "", expectedOutput: "" };
@@ -505,8 +485,7 @@ export async function debugCodeWithAI(userCode: string, problemDescription: stri
 }
 
 export async function analyzeUserWeaknesses(submissions: { problemTitle: string, code: string, verdict: string }[]): Promise<WeaknessAnalysis | null> {
-  const apiKey = getApiKey();
-  if (!apiKey) return null;
+  if (!geminiConfigured() && !(USE_CLAUDE_API && getClaudeKey())) return null;
 
   const submissionsText = submissions.map((s, i) => `Problem ${i+1}: ${s.problemTitle}\nVerdict: ${s.verdict}\nCode:\n${s.code}`).join('\n\n---\n\n');
 
@@ -542,12 +521,12 @@ export async function analyzeUserWeaknesses(submissions: { problemTitle: string,
         const text = response.content[0].type === 'text' ? response.content[0].text : '{}';
         return parseAiJsonResponse<WeaknessAnalysis>(text);
       } catch (claudeErr: any) {
-        console.warn('[Weakness AI] Claude failed, using Gemini:', claudeErr?.message);
-        if (!apiKey) throw claudeErr;
+        console.warn('[Weakness AI] Claude request failed.');
+        if (!geminiConfigured()) throw claudeErr;
       }
     }
 
-    const data = await geminiGenerateContent(getAiModel(), { contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json" } });
+    const data = await geminiGenerateContent(geminiModel(), { contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json" } });
     return parseAiJsonResponse<WeaknessAnalysis>(data.candidates[0].content.parts[0].text);
   } catch (error: any) {
     // Graceful silent failure to prevent blocking UI telemetry during report generation
@@ -655,6 +634,7 @@ async function callGeminiRaw(prompt: string): Promise<string> {
       } catch (err: any) {
         lastErr = err;
         const status = err?.response?.status;
+        if (status === 401 || status === 403) throw err;
         if (status === 404) break;                          // unknown model → try the next model
         if (status && status < 500 && status !== 429) break; // hard client error → next model
         // transient (429 / 5xx / timeout) → one retry on the same model
@@ -687,7 +667,8 @@ async function recruiterInference<T>(prompt: string, validate: (raw: any) => T):
       const raw = await provider.call(prompt);
       return validate(strictJsonExtract(raw));
     } catch (err: any) {
-      const detail = err?.response?.data?.error?.message || err?.message || 'unknown failure';
+      const status = err?.response?.status ?? err?.status;
+      const detail = Number.isInteger(status) ? 'HTTP ' + status : 'No usable response';
       failures.push(`${provider.name}: ${detail}`);
       console.error(`[Recruiter AI] Provider "${provider.name}" failed → ${detail}`);
     }

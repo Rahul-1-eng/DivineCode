@@ -24,7 +24,9 @@ model User {
   contestGlickoRating         Float                    @default(1500)
   contestGlickoDeviation      Float                    @default(350)
   contestGlickoVolatility     Float                    @default(0.06)
-  coins                       Int                      @default(300)
+  coins                       Int                      @default(0)
+  starterPending              Boolean                  @default(false)
+  smsVerifiedAt               DateTime?
   createdAt                   DateTime                 @default(now())
   updatedAt                   DateTime                 @updatedAt
   resetPasswordToken          String?                  @unique
@@ -1025,6 +1027,7 @@ model InterviewSession {
   profileId    String
   profile      CandidateProfile       @relation(fields: [profileId], references: [id])
   mode         InterviewMode          @default(FULL_PIPELINE)
+  launchKey    String?                @unique
   coinsSpent   Int
   status       InterviewSessionStatus @default(IN_PROGRESS)
   currentRound Int                    @default(1)
@@ -1071,7 +1074,7 @@ model InterviewTurn {
   hintProvided Boolean @default(false)
   requestId String?
   replayResponse Json?
-  tags           String[] // e.g., ["arrays", "time-complexity"]
+  tags           String[] @default([]) // e.g., ["arrays", "time-complexity"]
 
   createdAt DateTime @default(now())
 
@@ -1349,4 +1352,15 @@ model ClubChallenge {
   endsAt DateTime
   club CodingClub @relation(fields:[clubId], references:[id], onDelete:Cascade)
   @@index([clubId,createdAt])
+}
+
+// No FK cascade. A deleted account must not make its starter grant available again.
+model BenefitClaim {
+  scope     String
+  phoneKey  String
+  accountId String
+  createdAt DateTime @default(now())
+
+  @@id([scope, phoneKey])
+  @@unique([scope, accountId])
 }

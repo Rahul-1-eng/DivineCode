@@ -28,7 +28,7 @@ describe('getPageMetadata', () => {
 
   it('provides an indexable homepage canonical', () => {
     const metadata = getPageMetadata('/');
-    expect(metadata.canonical).toBe('https://divinecode-web.vercel.app/');
+    expect(metadata.canonical).toBe('https://divine-code-web.vercel.app/');
     expect(metadata.indexable).toBe(true);
   });
 });

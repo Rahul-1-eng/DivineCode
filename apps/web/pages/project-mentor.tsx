@@ -89,7 +89,7 @@ export default function ProjectMentor() {
       <div className="controls"><label>Experience<select value={level} onChange={e=>setLevel(e.target.value)}><option value="beginner">Beginner — from the basics</option><option value="intermediate">Intermediate</option><option value="advanced">Advanced</option></select></label><label>Time budget (days)<input type="number" min={1} max={90} value={days} onChange={e=>setDays(Math.min(90,Math.max(1,Number(e.target.value)||1)))}/></label></div>
       <button className="primary" disabled={busy||topic.trim().length<3} onClick={generate}>{busy?'Preparing your learning plan…':'Generate my project plan'}</button>
       {busy&&<button onClick={()=>abort.current?.abort()}>Cancel</button>}
-      {error&&<p role="alert" className="error">{error} {status!=='authenticated'&&<Link href="/signin">Sign in</Link>}</p>}
+      {error&&<p role="alert" className="error">{error} <a href="/status" target="_blank" rel="noreferrer">Check connection ↗</a> {status!=='authenticated'&&<Link href="/signin">Sign in</Link>}</p>}
       <button disabled={busy||topic.trim().length<3} onClick={startOffline}>Use an offline workshop</button>
       <p>Start with a four-step template for building a demo. It uses your topic and time budget without sending them to an AI service.</p>
     </section>

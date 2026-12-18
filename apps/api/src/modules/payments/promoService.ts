@@ -26,7 +26,7 @@ export interface LuckyDeal {
   label: string | null;
 }
 
-function istDateKey(now = new Date()): string {
+export function istDateKey(now = new Date()): string {
   // en-CA gives YYYY-MM-DD directly
   return now.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
 }
@@ -42,7 +42,7 @@ export function todayLuckyDeal(now = new Date()): LuckyDeal {
       aiSessionPercentOff: 100,
       coinPackPercentOff: 50,
       platformFeePercentOff: 100,
-      label: '🍀 LUCKY DAY — AI interviews are FREE today, coin packs 50% off, zero platform fee on recruiter bookings!'
+      label: '🍀 LUCKY DAY — One free AI interview per verified mobile today, coin packs 50% off, zero platform fee on recruiter bookings!'
     };
   }
   if (roll < 17) {
@@ -102,11 +102,19 @@ export async function validateCoupon(rawCode: string, context: CouponContext, us
  * (couponId, userId) constraint is the concurrency guard — a double redeem
  * throws and rolls the whole transaction back.
  */
-export async function redeemCoupon(tx: any, couponId: string, userId: string, context: CouponContext, refId?: string) {
+export async function redeemCoupon(tx: any, couponId: string, userId: string, context: CouponContext, refId?: string, freePack=false) {
+  // A completed paid order still needs to settle even if a promotion has
+  // ended in the meantime. For instant awards check the cap under row lock.
+  if(freePack || context==='AI_SESSION'){
+    const count=await tx.$executeRaw`UPDATE "Coupon" SET "usedCount"="usedCount"+1
+      WHERE id=${couponId} AND active=true AND ("expiresAt" IS NULL OR "expiresAt">NOW())
+      AND ("maxUses" IS NULL OR "usedCount"<"maxUses")`;
+    if(count!==1)throw new CouponError('The offer has expired or reached its limit.');
+  }
   await tx.couponRedemption.create({
     data: { couponId, userId, context, refId: refId || null }
   });
-  await tx.coupon.update({
+  if(!freePack && context!=='AI_SESSION')await tx.coupon.update({
     where: { id: couponId },
     data: { usedCount: { increment: 1 } }
   });

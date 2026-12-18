@@ -62,7 +62,7 @@ export async function processContestRewards(contestId: string) {
         participants: {
           orderBy: { userId:'asc' },
           include: {
-            user: { select:{ id:true, username:true, rating:true, communityRating:true, contestGlickoRating:true, contestGlickoDeviation:true, contestGlickoVolatility:true } },
+            user: { select:{ id:true, username:true, coins:true, rating:true, communityRating:true, contestGlickoRating:true, contestGlickoDeviation:true, contestGlickoVolatility:true } },
             standing: { select:{ rank:true, solved:true, individualSolved:true } }
           }
         }
@@ -127,7 +127,7 @@ export async function processContestRewards(contestId: string) {
       
       // Penalize complete inactivity to discourage farming baseline participation tokens
       if (personalSolves === 0 && groupSolves === 0) {
-        earnedCoins = -15; 
+        earnedCoins = -Math.min(15, Math.max(0,pA.user.coins)); 
       }
 
       const oldRating = pA.user[column];
@@ -141,7 +141,7 @@ export async function processContestRewards(contestId: string) {
       });
       const g=glickoUpdates.get(userId);
       payouts.push(Prisma.sql`(
-        ${userId}::text,${pA.id}::text,${oldRating}::int,${newRating}::int,${earnedCoins}::int,
+        ${userId}::text,${pA.id}::text,${oldRating}::int,${newRating}::int,${earnedCoins}::int,${pA.user.coins}::int,
         ${g?.ratingBefore??null}::float8,${g?.ratingAfter??null}::float8,
         ${g?.deviationBefore??null}::float8,${g?.deviationAfter??null}::float8,
         ${g?.volatilityBefore??null}::float8,${g?.volatilityAfter??null}::float8
@@ -167,14 +167,14 @@ export async function processContestRewards(contestId: string) {
     for(let start=0;start<payouts.length;start+=250){
       const chunk=payouts.slice(start,start+250);
       const batch=Prisma.sql`(VALUES ${Prisma.join(chunk)}) AS p(
-        uid,pid,previous,updated,coins,gr0,gr1,gd0,gd1,gv0,gv1)`;
+        uid,pid,previous,updated,coins,prior_coins,gr0,gr1,gd0,gd1,gv0,gv1)`;
       const users=await tx.$executeRaw`
         UPDATE "User" AS u SET ${rating}=p.updated, "coins"=u."coins"+p.coins, "updatedAt"=NOW(),
           "contestGlickoRating"=COALESCE(p.gr1,u."contestGlickoRating"),
           "contestGlickoDeviation"=COALESCE(p.gd1,u."contestGlickoDeviation"),
           "contestGlickoVolatility"=COALESCE(p.gv1,u."contestGlickoVolatility")
         FROM ${batch}
-        WHERE u.id=p.uid AND u.${rating}=p.previous AND (p.gr0 IS NULL OR
+        WHERE u.id=p.uid AND (p.coins>0 OR u."coins"=p.prior_coins) AND u.${rating}=p.previous AND (p.gr0 IS NULL OR
           (u."contestGlickoRating"=p.gr0 AND u."contestGlickoDeviation"=p.gd0 AND u."contestGlickoVolatility"=p.gv0))`;
       if(users!==chunk.length)throw new Error('Concurrent rating change. Retry contest rewards.');
       const snapshots=await tx.$executeRaw`

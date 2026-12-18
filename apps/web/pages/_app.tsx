@@ -31,6 +31,12 @@ export default function App({ Component, pageProps }: AppProps) {
     process.env.NEXT_PUBLIC_SITE_URL
   );
 
+  useEffect(()=>{
+    // Private browsing and managed browsers may decline registration.
+    if(process.env.NODE_ENV==='production' && 'serviceWorker' in navigator)
+      navigator.serviceWorker.register('/sw.js',{scope:'/'}).catch(()=>{});
+  },[]);
+
   useEffect(() => {
     if (typeof window !== 'undefined') {
       setIsOffline(!navigator.onLine);
