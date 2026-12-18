@@ -1,3 +1,4 @@
+import {getApiBaseUrlForClient} from '../lib/api';
 /**
  * @file reset-password.tsx
  * @author Rahul Kumar Sahoo
@@ -8,7 +9,7 @@ import { useState, useEffect } from 'react';
 import Head from 'next/head';
 import { useRouter } from 'next/router';
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:4000';
+const API_BASE_URL = getApiBaseUrlForClient();
 
 export default function ResetPassword() {
   const router = useRouter();

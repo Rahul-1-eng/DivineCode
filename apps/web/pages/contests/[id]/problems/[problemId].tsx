@@ -1,3 +1,4 @@
+import {getApiBaseUrlForClient} from '../../../../lib/api';
 import { getApiSocketToken, keepSocketAuthFresh } from '../../../../lib/api';
 /**
  * @file [problemId].tsx
@@ -19,7 +20,7 @@ export async function getServerSideProps() { return { props: {} }; }
 
 const Editor = dynamic(() => import('../../../../lib/monaco'), { ssr: false, loading: () => <div style={{padding: 20, color: 'var(--text-muted)'}}>Loading Editor...</div> });
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:4000';
+const API_BASE_URL = getApiBaseUrlForClient();
 const ICE_SERVERS = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:global.stun.twilio.com:3478' }] };
 
 type TestCase = { id: string; input: string; expectedOutput: string; output: string; status: 'idle' | 'running' | 'passed' | 'failed' | 'error'; isPublic?: boolean };

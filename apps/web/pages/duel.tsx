@@ -1,3 +1,4 @@
+import {getApiBaseUrlForClient} from '../lib/api';
 /**
  * @file duel.tsx
  * @author Rahul Kumar Sahoo
@@ -11,7 +12,7 @@ import { io, Socket } from 'socket.io-client';
 import { motion, AnimatePresence } from 'framer-motion';
 import { fetchApi, getApiSocketToken, guestDemosEnabled } from '../lib/api';
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:4000';
+const API_BASE_URL = getApiBaseUrlForClient();
 const SOCKET_URL = process.env.NEXT_PUBLIC_SOCKET_URL || API_BASE_URL;
 const ICE_SERVERS = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
 const BOT_QUESTIONS = [

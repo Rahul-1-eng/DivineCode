@@ -85,36 +85,10 @@ export default function SignInPage() {
     setLoading(true);
     setError('');
     try {
-      // 1. Silently attempt to register the guest account
-      const registration = await fetch(`${apiBase}/api/v2/auth/register`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ 
-          username: 'GuestRecruiter', 
-          email: 'recruiter@divinecode.local', 
-          name: 'Hiring Manager', 
-          password: 'GuestPassword123!' 
-        })
-      });
-
-      if (!registration.ok) {
-        const data = await registration.json().catch(() => ({}));
-        if (registration.status !== 400 || data.error !== 'Username or email handle already registered.') {
-          setError('Guest account setup failed (HTTP ' + registration.status + '). Check the API and database logs.');
-          setLoading(false);
-          return;
-        }
-      }
-
-      // 2. Log them in instantly
-      const res = await signIn('credentials', { 
-        redirect: false, 
-        handle: 'GuestRecruiter', 
-        password: 'GuestPassword123!' 
-      });
+      const res=await signIn('credentials',{redirect:false,guest:'true'});
 
       if (!res?.ok || res.error) {
-        setError('Guest sign-in failed. Check API credentials, database availability, and NextAuth configuration.');
+        setError('Could not start a guest session. Check that the API and website are on the same version and try again.');
         setLoading(false);
       } else {
         // Redirect to Home Page
@@ -164,7 +138,7 @@ export default function SignInPage() {
             <div style={{ marginTop: 30, padding: 20, background: 'var(--accent-glow)', borderLeft: '4px solid var(--accent-primary)', borderRadius: '0 12px 12px 0' }}>
               <h3 style={{ color: 'var(--accent-primary)', margin: '0 0 8px 0', fontSize: 16 }}>👋 Here for a portfolio review?</h3>
               <p style={{ color: 'var(--text-main)', margin: 0, fontSize: 14, lineHeight: 1.5 }}>
-                Click the <strong>Recruiter Test Drive</strong> button to instantly drop into a pre-configured guest session and explore the AI Interviewer and real-time collaboration features.
+                Click the <strong>Recruiter Test Drive</strong> button to start a separate guest session and explore the AI Interviewer and real-time collaboration features. Guest work is linked to this session. Use a personal account for real documents.
               </p>
             </div>
           </div>

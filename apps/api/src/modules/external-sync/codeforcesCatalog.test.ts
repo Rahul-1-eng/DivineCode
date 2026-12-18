@@ -1,4 +1,4 @@
-import { catalogQuery, filterCatalog, normalizeCatalog, catalogContestInput, getCodeforcesCatalog } from './codeforcesCatalog';
+import { restoreCatalog, catalogQuery, filterCatalog, normalizeCatalog, catalogContestInput, getCodeforcesCatalog } from './codeforcesCatalog';
 import axios from 'axios';
 
 jest.mock('axios');
@@ -40,4 +40,14 @@ describe('Codeforces catalog',()=>{
     const [a,b]=await Promise.all([getCodeforcesCatalog(),getCodeforcesCatalog()]);
     expect(a).toBe(b);expect(await getCodeforcesCatalog()).toBe(a);expect(axios.get).toHaveBeenCalledTimes(1);
   });
+});
+
+test('only recent, validated catalog snapshots can supply practice links',()=>{
+  const now=Date.now();
+  const problems=normalizeCatalog(provider);
+  const saved={fetchedAt:now,problems:[{...problems[0],url:'https://example.invalid/'}]};
+  expect(restoreCatalog(JSON.stringify(saved),now)?.problems[0].url).toBe(problems[0].url);
+  expect(restoreCatalog(JSON.stringify(saved),now+86400000)).toBeUndefined();
+  saved.problems[0].rating=-1;
+  expect(restoreCatalog(JSON.stringify(saved),now)).toBeUndefined();
 });

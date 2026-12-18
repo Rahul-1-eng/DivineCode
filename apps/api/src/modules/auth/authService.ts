@@ -16,6 +16,7 @@ export async function registerUser({ username, email, name, password }: any) {
   const cleanUsername = String(username).trim();
   const cleanEmail = String(email).trim().toLowerCase();
 
+  if(cleanEmail.endsWith('@guest.invalid') || cleanEmail==='recruiter@divinecode.local')throw new Error('Use your own email address.');
   const existingUser = await prisma.user.findFirst({
     where: { OR: [{ username: cleanUsername }, { email: cleanEmail }] }
   });
@@ -51,7 +52,7 @@ export async function loginUser({ handle, password }: any) {
     }
   });
 
-  if (!existingUser || !existingUser.passwordHash) throw new Error('Invalid credentials.');
+  if (!existingUser || !existingUser.passwordHash || existingUser.email==='recruiter@divinecode.local') throw new Error('Invalid credentials.');
 
   const isValid = await bcrypt.compare(password, existingUser.passwordHash);
   if (!isValid) throw new Error('Invalid credentials.');

@@ -1,4 +1,3 @@
-import AppearanceSettings from '../components/AppearanceSettings';
 import {useEffect,useState} from 'react';
 import {useSession} from 'next-auth/react';
 import {useRouter} from 'next/router';
@@ -16,7 +15,7 @@ export default function Clubs(){
   const router=useRouter();
   const set=typeof router.query.set==='string'?router.query.set:'';
   return <main className={css.wrap}>
-    <nav><a href="/">DivineCode</a><a href="/training">Practice</a><a href="/contests">Contests</a><AppearanceSettings inline/></nav>
+    <nav><a href="/">DivineCode</a><a href="/training">Practice</a><a href="/contests">Contests</a></nav>
     <header className={css.banner}><div><small>Campus & friends</small><h1>Coding clubs</h1>
       <p>Set a weekly challenge for your study group and follow each other’s community ratings.</p></div>
       <Skyline hour={14}/></header>

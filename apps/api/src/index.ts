@@ -1,3 +1,4 @@
+import {configureCatalogStore} from './modules/external-sync/codeforcesCatalog';
 /**
  * @file index.ts
  * @author Rahul Kumar Sahoo
@@ -69,7 +70,9 @@ const aiLimiter = rateLimit({
 });
 
 app.use((req: Request, res: Response, next: NextFunction) => {
-  console.log(`📡 [${req.method}] ${req.url} - Origin: ${req.headers.origin}`);
+  res.setHeader('X-Content-Type-Options','nosniff');
+  res.setHeader('Referrer-Policy','no-referrer');
+  res.vary('Origin');
   const origin = req.headers.origin;
   if (origin && allowedOrigins.includes(origin)) {
     res.setHeader('Access-Control-Allow-Origin', origin);
@@ -89,6 +92,8 @@ app.use((req: Request, res: Response, next: NextFunction) => {
   next();
 });
 
+app.disable('x-powered-by');
+app.use('/api/v2/resume', express.json({limit:'96kb'}));
 app.use(express.json({ limit: '10mb' }));
 
 app.use(async (req: Request, res: Response, next: NextFunction) => {
@@ -101,7 +106,7 @@ app.use(async (req: Request, res: Response, next: NextFunction) => {
   try {
     if (!authHeader.startsWith('Bearer ')) throw new Error('Invalid auth scheme');
     claims = jwt.verify(authHeader.slice(7), getSigningSecret(), { algorithms: ['HS256'] }) as jwt.JwtPayload;
-    if (typeof claims.email !== 'string' || claims.purpose) throw new Error('Invalid identity');
+    if (typeof claims.email !== 'string' || claims.email.trim().toLowerCase()==='recruiter@divinecode.local' || claims.purpose) throw new Error('Invalid identity');
   } catch {
     return res.status(401).json({ error: 'Invalid or expired session. Please sign in again.' });
   }
@@ -139,6 +144,7 @@ const io = new Server(server, {
 
 const pubClient = new Redis(process.env.REDIS_URL || 'redis://localhost:6379');
 const subClient = pubClient.duplicate();
+configureCatalogStore(pubClient);
 io.adapter(createAdapter(pubClient, subClient));
 
 app.use(createHealthRouter({
@@ -298,6 +304,16 @@ app.post('/api/auth/login', async (req: Request, res: Response) => {
       : 'Invalid username or password.';
     return res.status(401).json({ error: message });
   }
+});
+
+app.use('/api',(_req,res)=>res.status(404).json({
+  code:'UNKNOWN_API_ROUTE',error:'This API route is unavailable. Check that the web app and API use the same release.'
+}));
+app.use((err:any,_req:Request,res:Response,next:NextFunction)=>{
+  if(res.headersSent)return next(err);
+  if(err?.type==='entity.too.large')return res.status(413).json({error:'Request too large. Reduce the file or text size.'});
+  if(err?.type==='entity.parse.failed')return res.status(400).json({error:'The request body was invalid.'});
+  return res.status(500).json({error:'The service could not finish this request. Please retry.'});
 });
 
 const PORT = Number(process.env.PORT) || 4000;

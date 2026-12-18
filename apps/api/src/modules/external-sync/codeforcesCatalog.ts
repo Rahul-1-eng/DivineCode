@@ -19,6 +19,36 @@ let cached: Catalog | undefined;
 let loading: Promise<Catalog> | undefined;
 let retryAfter = 0;
 
+// Share the last verified public catalog across processes. A cold or unavailable
+// cache must never block the upstream request or widen the freshness window.
+type CatalogStore={get:(key:string)=>Promise<string|null>;setex:(key:string,ttl:number,data:string)=>Promise<unknown>};
+const catalogKey='dc:public:cf-catalog:1';
+let store:CatalogStore|undefined;
+export function configureCatalogStore(client:CatalogStore){store=client;}
+export function restoreCatalog(raw:string,now:number):Catalog|undefined{
+  const value=JSON.parse(raw);
+  if(!Number.isSafeInteger(value?.fetchedAt)||value.fetchedAt>now||now-value.fetchedAt>=STALE_MS||
+     !Array.isArray(value.problems)||!value.problems.length)return;
+  const problems:CatalogProblem[]=[];
+  for(const p of value.problems){
+    if(!Number.isInteger(p?.contestId)||p.contestId<1||p.contestId>=100000||typeof p.index!=='string'||
+      !/^[A-Z][0-9]?$/.test(p.index)||typeof p.title!=='string'||p.id!==String(p.contestId)+p.index||
+      !Number.isInteger(p.rating)||p.rating<800||p.rating>3500||!Array.isArray(p.tags)||
+      !p.tags.every((t:unknown)=>typeof t==='string')||!Number.isInteger(p.solvedCount)||p.solvedCount<0)return;
+    problems.push({...p,url:'https://codeforces.com/problemset/problem/'+p.contestId+'/'+p.index});
+  }
+  return {fetchedAt:value.fetchedAt,problems};
+}
+async function readShared(){
+  if(!store)return;
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  try{
+    const raw=await Promise.race([store.get(catalogKey),new Promise<null>(resolve=>{timer=setTimeout(()=>resolve(null),300);})]);
+    const restored=raw && restoreCatalog(raw,Date.now());
+    if(restored && (!cached || restored.fetchedAt>cached.fetchedAt))cached=restored;
+  }catch{}finally{clearTimeout(timer);}
+}
+
 export function normalizeCatalog(result: any): CatalogProblem[] {
   if (!Array.isArray(result?.problems) || !Array.isArray(result?.problemStatistics)) throw new Error('Invalid Codeforces catalog');
   const solves = new Map<string, number>();
@@ -54,10 +84,13 @@ export async function getCodeforcesCatalog(): Promise<Catalog> {
   }
   if (!loading) loading = (async () => {
     try {
+      await readShared();
+      if(cached && Date.now()-cached.fetchedAt<FRESH_MS)return cached;
       const { data } = await axios.get('https://codeforces.com/api/problemset.problems', { timeout: 9500, maxRedirects: 0, maxContentLength: 24 * 1024 * 1024 });
       if (data?.status !== 'OK') throw new Error('Codeforces request failed');
       const result = { problems: normalizeCatalog(data.result), fetchedAt: Date.now() };
       cached = result;
+      if(store)void store.setex(catalogKey,STALE_MS/1000,JSON.stringify(result)).catch(()=>{});
       retryAfter = 0;
       return result;
     } catch {

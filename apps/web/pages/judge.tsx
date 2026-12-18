@@ -1,3 +1,4 @@
+import {getApiBaseUrlForClient} from '../lib/api';
 import { fetchApiResponse } from '../lib/api';
 /**
  * @file judge.tsx
@@ -11,7 +12,7 @@ import { useSession } from 'next-auth/react';
 import { motion, AnimatePresence } from 'framer-motion';
 import toast, { Toaster } from 'react-hot-toast';
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:4000';
+const API_BASE_URL = getApiBaseUrlForClient();
 const API_V2_BASE_URL = `${API_BASE_URL}/api/v2`;
 
 type TestCase = { id: string; input: string; expectedOutput: string; output: string; status: 'idle' | 'running' | 'passed' | 'failed' | 'error' };

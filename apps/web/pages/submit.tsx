@@ -1,3 +1,4 @@
+import {getApiBaseUrlForClient} from '../lib/api';
 import { fetchApiResponse } from '../lib/api';
 /**
  * @file submit.tsx
@@ -13,7 +14,7 @@ import { openSubmissionSocket, waitForSubmissionStatus } from '../lib/api';
 
 export async function getServerSideProps() { return { props: {} }; }
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:4000';
+const API_BASE_URL = getApiBaseUrlForClient();
 const API_V2_BASE_URL = `${API_BASE_URL}/api/v2`;
 
 const starter = `#include <bits/stdc++.h>\nusing namespace std;\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n    return 0;\n}\n`;

@@ -1,3 +1,4 @@
+import AppearanceSettings from '../components/AppearanceSettings';
 /**
  * @file profile.tsx
  * @author Rahul
@@ -239,9 +240,10 @@ export default function ProfilePage() {
     <main style={page}>
       <section style={{ maxWidth: 1120, margin: '0 auto', boxSizing: 'border-box' }}>
         
-        <nav style={nav}>
+        <nav style={{...nav,flexWrap:'wrap',gap:10}}>
           <a href="/" style={brand}>← DivineCode</a>
           <button onClick={() => signOut({ callbackUrl: '/signin' })} style={ghost}>Sign out</button>
+          <AppearanceSettings inline/>
         </nav>
         
         <section style={hero}>

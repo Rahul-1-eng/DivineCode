@@ -22,6 +22,8 @@ export function verifyDuelSocketIdentity(token: unknown): DuelSocketIdentity | n
     throw new Error('Duel socket authentication expired or invalid');
   }
 
+  if(claims.purpose || (typeof claims.email==='string' && claims.email.toLowerCase()==='recruiter@divinecode.local'))
+    throw new Error('Invalid duel socket authentication token');
   const identity = {
     id: typeof claims.id === 'string' ? claims.id : typeof claims.sub === 'string' ? claims.sub : undefined,
     email: typeof claims.email === 'string' ? claims.email : undefined

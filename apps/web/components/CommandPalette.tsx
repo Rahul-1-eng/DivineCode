@@ -1,3 +1,4 @@
+import {getApiBaseUrlForClient} from '../lib/api';
 /**
  * @file CommandPalette.tsx
  * @author Rahul Kumar Sahoo
@@ -8,7 +9,7 @@ import { useEffect, useState, useRef } from 'react';
 import { useRouter } from 'next/router';
 import { motion, AnimatePresence } from 'framer-motion';
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:4000';
+const API_BASE_URL = getApiBaseUrlForClient();
 
 export default function CommandPalette() {
   const [isOpen, setIsOpen] = useState(false);
