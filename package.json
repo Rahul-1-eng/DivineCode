@@ -17,6 +17,7 @@
     "test:unit": "jest --config apps/api/jest.config.js --runInBand",
     "test:e2e": "playwright test",
     "check:production": "node apps/web/scripts/check-local.cjs --production",
+    "check:gemini": "node apps/api/dist/scripts/checkGemini.js",
     "check:local": "node apps/web/scripts/check-local.cjs",
     "typecheck": "tsc --noEmit -p apps/api/tsconfig.json && tsc --noEmit -p apps/web/tsconfig.json"
   },

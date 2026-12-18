@@ -109,6 +109,17 @@ BENEFIT_SECRET=<stable private random key for phone claims>
 
 Keep `BENEFIT_SECRET` stable across replicas, redeploys and signing-key changes. Without it, the signing key derives the phone identifiers. Changing the derivation key without a migration breaks duplicate detection for previously deleted identities. Omit an unused provider variable entirely. Placeholder values can appear configured while being invalid.
 
+### Gemini access and rotation
+
+Create a dedicated Gemini key in [Google AI Studio](https://aistudio.google.com/api-keys) for each environment. Keep it in Render's Environment settings on the server that contacts Google. Never add credentials to source control, chat, build arguments or public web variables. A Gemini key is separate from the Google sign-in client credentials.
+
+- Direct mode (default) — set `GEMINI_API_KEY` on the API and on any background process that directly calls Gemini.
+- Queued mode — start `npm run worker:ai --workspace apps/api` with the key and shared Redis. Set `AI_QUEUE_ENABLED=true` on API and job producers. They can run without the key. Keep `AI_MODEL` consistent across services.
+- For a planned rotation, `GEMINI_API_KEYS` accepts a comma-separated list in priority order. The single key and legacy `AI_API_KEY` are appended if present. Remove obsolete entries from all three variables. [Google rate limits](https://ai.google.dev/gemini-api/docs/rate-limits) apply per project. Extra keys in a project share that quota.
+- If a credential was exposed, follow [Google’s rotation guidance](https://ai.google.dev/gemini-api/docs/api-key), revoke it and review project usage. Never keep it as a fallback.
+
+After building the API, run `npm run check:gemini` from the repository root in the environment of the server holding the credential. It requests only model metadata, prints results by position and exits nonzero if any check fails. It sends no prompts. A pass confirms metadata access and advertised generation support. Test a synthetic prompt separately to verify inference. A 401 or 403 calls for checking credentials and restrictions, a 404 for checking `AI_MODEL`, and a 429 for reviewing project limits. Web route errors such as a missing `/health` require the separate deployment checks above.
+
 ### Vercel
 
 ```dotenv
