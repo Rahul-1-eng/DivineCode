@@ -34,6 +34,7 @@ export const groups:Record<string,string[]>={
   Together:['/clubs','/community','/incident-room','/duel']
 };
 export const destinations=[...prioritizedFeatures,
+  {title:'Free interview warm-up',href:'/recruiter/warmup',text:'Try a timed question with guided follow-ups, without signing in.'},
   {title:'Connection check',href:'/status',text:'API status and account access'},
   {title:'Leaderboard',href:'/leaderboard',text:'Ratings'},
   {title:'My profile',href:'/profile',text:'Settings and activity'}

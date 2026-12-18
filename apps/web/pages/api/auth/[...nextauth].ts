@@ -37,7 +37,7 @@ export default async function auth(req: NextApiRequest, res: NextApiResponse) {
               algorithm:'HS256',issuer:'divinecode-web',audience:'divinecode-guest',expiresIn:30,jwtid:randomUUID()
             })}:{handle:credentials?.handle,password:credentials?.password};
             const res=await fetch(apiBase+'/api/v2/auth/'+(guest?'guest':'login'),{
-              method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),
+              method:'POST',redirect:'error',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),
               signal:AbortSignal.timeout(15000)
             });
 
@@ -55,7 +55,7 @@ export default async function auth(req: NextApiRequest, res: NextApiResponse) {
             console.warn("Credentials sign-in rejected by API:", res.status);
             return null;
           } catch (error) {
-            console.error('Credentials auth failed:', error);
+            console.warn('Credentials service unavailable.');
             return null;
           }
         }
@@ -75,7 +75,7 @@ export default async function auth(req: NextApiRequest, res: NextApiResponse) {
             const assertion = jwt.sign({ email: user.email, name: user.name, avatar: user.image, purpose: 'google-sync' }, getSigningSecret(), { expiresIn: '60s', issuer: 'divinecode-web', audience: 'divinecode-google-sync' });
             const apiBase = getApiBaseUrlForClient(Array.isArray(req.headers.host) ? req.headers.host[0] : req.headers.host);
             const res = await fetch(`${apiBase}/api/auth/google`, {
-              method: 'POST',
+              method: 'POST', redirect: 'error', signal: AbortSignal.timeout(25000),
               headers: { 'Content-Type': 'application/json', 'x-google-assertion': assertion },
               body: JSON.stringify({
                 name: user.name,
@@ -91,7 +91,7 @@ export default async function auth(req: NextApiRequest, res: NextApiResponse) {
             }
             (user as any).id = data.user.id;
             (user as any).handle = data.user.username;
-          } catch (error) { console.error('Google sync error', error); return false; }
+          } catch (error) { console.warn('Google account sync unavailable.'); return false; }
         }
         return true;
       },

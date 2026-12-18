@@ -26,6 +26,20 @@ async function signup(){
 }
 async function run(){
   const a=await signup(),b=await signup();
+  await require('./review.cjs')({db,api,ids,a,b});
+  const day=new Date();
+  day.setUTCHours(0,0,0,0);
+  const rows=[0,0,1,364,365,-1].map(offset=>({
+    userId:a.id,createdAt:new Date(day.getTime()-offset*86400000),language:'cpp',code:'private'
+  }));
+  await db.submission.createMany({data:[...rows,{...rows[0],userId:b.id}]});
+  await api(null,'profile/me?view=home',undefined,401);
+  const home=await api(a.token,'profile/me?view=home');
+  assert.deepEqual(Object.keys(home).sort(),['activity','coins','rating','username']);
+  assert.deepEqual(home.activity,[3,2,0].map(i=>({
+    date:rows[i].createdAt.toISOString().slice(0,10),count:i===0?2:1
+  })));
+  console.log('PASS home activity, isolated accounts, UTC boundaries and compact response');
   const profile=async(token,goal='Internship')=>(await api(token,'recruiter/profile',{field:'Software',goal,techStack:['Node.js']})).profile.id;
   const balance=async token=>(await api(token,'recruiter/entitlement')).coins;
   assert.equal((await api(a.token,'recruiter/entitlement')).luckyDeal.label,'Disposable provider fixture',
@@ -105,6 +119,7 @@ run().catch(e=>{console.error(e);process.exitCode=1}).finally(async()=>{
   await db.activityLog.deleteMany({where:{userId:{in:ids}}});
   await db.interviewSession.deleteMany({where:{userId:{in:ids}}});
   await db.candidateProfile.deleteMany({where:{userId:{in:ids}}});
+  await db.submission.deleteMany({where:{userId:{in:ids}}});
   await db.user.deleteMany({where:{id:{in:ids}}});
   await db.$disconnect();
 });

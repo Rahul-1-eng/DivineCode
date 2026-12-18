@@ -10,6 +10,9 @@ const checks=[
   ['PDF extraction',api+'/api/v2/resume/extract',401,'POST'],
   ['Web sign-in providers',web+'/api/auth/providers',200,'GET'],
   ['Database, Redis and queue',api+'/health',200,'GET'],
+  ['Daily puzzle grading',api+'/api/v2/mcqs/check',400,'POST'],
+  ['Interview practice grading',api+'/api/v2/interview/questions/local-check/check',400,'POST'],
+  ['Private home summary',api+'/api/v2/profile/me?view=home',401,'GET'],
   ['Daily practice route',api+'/api/v2/training/plan',400,'POST'],
   ['Project Mentor route',api+'/api/v2/ai/project/plan',401,'POST'],
   ['Private results route',api+'/api/v2/training/results/local-check',401,'GET'],
@@ -27,7 +30,7 @@ const checks=[
       if(method!=='OPTIONS'){
         const data=await response.json();
         if(url.endsWith('/release')){
-          if(data.app!=='DivineCode'||!(data.contract>=6))throw Error('Incompatible API release');
+          if(data.app!=='DivineCode'||!(data.contract>=7))throw Error('Incompatible API release');
           console.log('API build '+(data.revision||'local'));
         }
         if(url.endsWith('/health') && data.status!=='ok')throw Error('Check database and Redis');

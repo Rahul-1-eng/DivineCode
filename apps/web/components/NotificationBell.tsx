@@ -1,205 +1,161 @@
-import {getApiBaseUrlForClient} from '../lib/api';
-import { getApiSocketToken, keepSocketAuthFresh } from '../lib/api';
-/**
- * @file NotificationBell.tsx
- * @author Rahul Kumar Sahoo
- * @description Reusable UI component for the product experience.
- */
-
 import { useEffect, useState, useRef } from 'react';
 import { useSession } from 'next-auth/react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useRouter } from 'next/router';
-import { io } from 'socket.io-client';
 import toast from 'react-hot-toast';
-import { fetchApi } from '../lib/api';
+import { fetchApi, getApiBaseUrlForClient, getApiSocketToken, keepSocketAuthFresh } from '../lib/api';
+import Icon from './Icon';
 
-const API_BASE_URL = getApiBaseUrlForClient();
+type Notice = { id:string; title:string; message:string; createdAt:string; isRead:boolean; link?:string; userId:string };
+type Props = { onTicker:(event:string)=>void };
 
-export default function NotificationBell() {
-  const { data: session } = useSession();
-  const router = useRouter();
-  const [notifications, setNotifications] = useState<any[]>([]);
-  const [isOpen, setIsOpen] = useState(false);
-  const [unreadCount, setUnreadCount] = useState(0);
-  const dropdownRef = useRef<HTMLDivElement>(null);
+function readIds(key:string): string[] {
+  try {
+    const ids=JSON.parse(localStorage.getItem(key)||'[]');
+    return Array.isArray(ids)?ids.filter(id=>typeof id==='string'):[];
+  } catch { return []; }
+}
 
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(event.target as Node)) setIsOpen(false);
+export default function NotificationBell({onTicker}:Props) {
+  const {data:session,status}=useSession();
+  const router=useRouter();
+  const account=session?.user?.email;
+  const key='dc:read-notices:'+((session?.user as {id?:string})?.id || session?.user?.name || 'guest');
+  const [notices,setNotices]=useState<Notice[]>([]);
+  const [open,setOpen]=useState(false);
+  const [state,setState]=useState('Loading notifications…');
+  const [saving,setSaving]=useState(false);
+  const root=useRef<HTMLDivElement>(null);
+  const toggle=useRef<HTMLButtonElement>(null);
+  const revision=useRef(0);
+  const unread=notices.filter(item=>!item.isRead).length;
+
+  useEffect(()=>{
+    if(!open)return;
+    const outside=(event:Event)=>{if(!root.current?.contains(event.target as Node))setOpen(false);};
+    const escape=(event:KeyboardEvent)=>{
+      if(event.key==='Escape'){setOpen(false);toggle.current?.focus();}
     };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+    document.addEventListener('pointerdown',outside,true);
+    document.addEventListener('focusin',outside,true);
+    document.addEventListener('keydown',escape);
+    return ()=>{
+      document.removeEventListener('pointerdown',outside,true);
+      document.removeEventListener('focusin',outside,true);
+      document.removeEventListener('keydown',escape);
+    };
+  },[open]);
 
-  const fetchNotifications = async () => {
-    if (!session?.user?.email) return;
-    try {
-      // Use fetchApi to guarantee JWT Authorization headers are attached
-      let data = await fetchApi('/api/v2/notifications', {
-        headers: { 'x-user-email': session.user.email }
+  useEffect(()=>{
+    if(status==='loading')return;
+    const controller=new AbortController();
+    const {signal}=controller;
+    let pending=false;
+    let stopSocket=()=>{};
+    let nextCheck=0;
+    async function refresh() {
+      if(!account||pending||document.hidden||Date.now()<nextCheck)return;
+      pending=true;
+      const version=revision.current;
+      try {
+        const data:Notice[]=await fetchApi('/api/v2/notifications',{signal});
+        if(signal.aborted||version!==revision.current)return;
+        const read=new Set(readIds(key));
+        setNotices(data.map(n=>n.userId==='ALL'&&read.has(n.id)?{...n,isRead:true}:n));
+        setState("You're all caught up!");
+      } catch {
+        if(!signal.aborted)setState('Notifications unavailable. Retrying shortly.');
+      } finally {pending=false;nextCheck=Date.now()+15000;}
+    }
+
+    // The public ticker and the signed-in notification room share a transport.
+    // Keep the socket client out of the initial page bundle.
+    void import('socket.io-client').then(({io})=>{
+      if(signal.aborted)return;
+      const socket=io(getApiBaseUrlForClient(),{
+        autoConnect:false,transports:['websocket','polling'],reconnectionDelayMax:5000,timeout:10000,
+        auth:account ? cb=>{void getApiSocketToken().then(token=>cb({token}));} : {}
       });
-      
-      if (data && Array.isArray(data)) {
-        const readGlobals = JSON.parse(localStorage.getItem('read_global_notifs') || '[]');
-        data = data.map((n: any) => {
-          if (n.userId === 'ALL' && readGlobals.includes(n.id)) {
-            return { ...n, isRead: true };
-          }
-          return n;
+      socket.on('global_ticker',onTicker);
+      const stop=account?keepSocketAuthFresh(socket):()=>{};
+      if(account){
+        socket.on('connect',()=>socket.emit('join-personal-notifications'));
+        socket.on('new_notification',(item:Notice)=>{
+          revision.current++;
+          setNotices(prev=>[item,...prev.filter(n=>n.id!==item.id)].slice(0,50));
+          toast.success(item.title);
         });
-
-        setNotifications(data);
-        setUnreadCount(data.filter((n: any) => !n.isRead).length);
       }
-    } catch (err) {
-      console.error("Failed to fetch notifications:", err);
-    }
-  };
-
-  useEffect(() => {
-    fetchNotifications();
-    const interval = setInterval(fetchNotifications, 30000);
-    
-    const socket = io(API_BASE_URL, { auth: cb => { void getApiSocketToken().then(token => cb({ token })); }, transports: ['websocket', 'polling'], reconnection: true, reconnectionDelayMax: 5000, timeout: 10000 });
-    
-    const stopAuthRefresh = keepSocketAuthFresh(socket);
-    if (session?.user?.email) {
-       socket.on('connect', () => {
-         socket.emit('join-personal-notifications', session.user!.email);
-       });
-       
-       socket.on('new_notification', (newNotif) => {
-         setNotifications(prev => [newNotif, ...prev]);
-         setUnreadCount(prev => prev + 1);
-         toast.success(newNotif.title, { icon: newNotif.type === 'SUCCESS' ? '🏆' : '🔵' });
-       });
-    }
-
-    return () => {
+      stopSocket=()=>{stop();socket.disconnect();};
+      socket.connect();
+    }).catch(()=>{ /* HTTP refresh remains available. */ });
+    const interval=account?setInterval(refresh,30000):undefined;
+    if(account){void refresh();document.addEventListener('visibilitychange',refresh);}
+    return ()=>{
+      controller.abort();
       clearInterval(interval);
-      stopAuthRefresh(); socket.disconnect();
+      document.removeEventListener('visibilitychange',refresh);
+      stopSocket();
     };
-  }, [session]);
+  },[account,status,key,onTicker]);
 
-  const markAsRead = async (id: string, link: string | null, userId: string) => {
+  async function markRead(selected?:Notice) {
+    if(saving)return;
+    setSaving(true);
+    revision.current++;
+    const items=selected?[selected]:notices;
     try {
-      if (userId === 'ALL') {
-        const readGlobals = JSON.parse(localStorage.getItem('read_global_notifs') || '[]');
-        readGlobals.push(id);
-        localStorage.setItem('read_global_notifs', JSON.stringify(readGlobals));
-      } else {
-        await fetchApi(`/api/v2/notifications/${id}/read`, {
-          method: 'PUT',
-          headers: { 'x-user-email': session?.user?.email || '' }
-        });
+      if(!selected || (!selected.isRead && selected.userId!=='ALL')){
+        const path=selected?encodeURIComponent(selected.id)+'/read':'read-all';
+        await fetchApi('/api/v2/notifications/'+path,{method:'PUT'});
       }
+      const globals=items.filter(n=>n.userId==='ALL').map(n=>n.id);
+      if(globals.length) {
+        try{localStorage.setItem(key,JSON.stringify(Array.from(new Set([...readIds(key),...globals])).slice(-500)));}catch{}
+      }
+      const ids=new Set(items.map(n=>n.id));
+      setNotices(prev=>prev.map(n=>ids.has(n.id)?{...n,isRead:true}:n));
+      if(selected){
+        setOpen(false);
+        if(selected.link?.startsWith('/')&&!/^\/[\/\\]/.test(selected.link))void router.push(selected.link);
+      }
+    } catch {toast.error('Could not update notifications. Please retry.');}
+    finally {revision.current++;setSaving(false);}
+  }
 
-      setUnreadCount(prev => Math.max(0, prev - 1));
-      setNotifications(prev => prev.map(n => n.id === id ? { ...n, isRead: true } : n));
-      setIsOpen(false);
-      if (link) router.push(link);
-    } catch (err) {}
-  };
-
-  const markAllRead = async () => {
-    try {
-      const globalIds = notifications.filter(n => n.userId === 'ALL' && !n.isRead).map(n => n.id);
-      const readGlobals = JSON.parse(localStorage.getItem('read_global_notifs') || '[]');
-      localStorage.setItem('read_global_notifs', JSON.stringify([...readGlobals, ...globalIds]));
-
-      await fetchApi(`/api/v2/notifications/read-all`, {
-        method: 'PUT',
-        headers: { 'x-user-email': session?.user?.email || '' }
-      });
-      
-      setUnreadCount(0);
-      setNotifications(prev => prev.map(n => ({ ...n, isRead: true })));
-    } catch (err) {}
-  };
-
-  if (!session) return null;
-
-  return (
-    <div style={{ position: 'relative', display: 'inline-block' }} ref={dropdownRef}>
-      <style>{`
-        @keyframes bell-pulse {
-          0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
-          70% { box-shadow: 0 0 0 10px rgba(239, 68, 68, 0); }
-          100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
-        }
-        .has-notifications { animation: bell-pulse 2s infinite; }
-      `}</style>
-      
-      <button 
-        onClick={() => setIsOpen(!isOpen)} 
-        style={{ background: 'transparent', border: 'none', fontSize: 24, cursor: 'pointer', position: 'relative', padding: 0 }}
-      >
-        🔔
-        {unreadCount > 0 && (
-          <span className="has-notifications" style={{ position: 'absolute', top: -5, right: -5, background: '#ef4444', color: '#fff', fontSize: 11, fontWeight: 'bold', width: 18, height: 18, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '2px solid var(--bg-panel)' }}>
-            {unreadCount > 9 ? '9+' : unreadCount}
-          </span>
-        )}
-      </button>
-
-      <AnimatePresence>
-        {isOpen && (
-          <motion.div 
-  initial={{ opacity: 0, y: 10, scale: 0.95 }} 
-  animate={{ opacity: 1, y: 0, scale: 1 }} 
-  exit={{ opacity: 0, y: 10, scale: 0.95 }}
-  style={{ 
-    position: 'absolute', 
-    top: '55px', 
-    /* The Magic Number: Shifts the box 75px right, perfectly centering it under the Bell and Sun icons */
-    right: '-75px', 
-    width: '320px', 
-    /* Ensures it never bleeds off the edge of any phone screen */
-    maxWidth: 'calc(100vw - 20px)', 
-    background: 'var(--bg-panel)', 
-    backdropFilter: 'blur(10px)', 
-    border: '1px solid var(--border-color)', 
-    borderRadius: 12, 
-    boxShadow: 'var(--light-shadow, 0 20px 40px rgba(0,0,0,0.6))',
-    overflow: 'hidden', 
-    zIndex: 999 
-  }}
->
-  <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--border-color)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'var(--bg-panel-solid)' }}>
-    <strong style={{ color: 'var(--text-main)' }}>Notifications</strong>
-    {unreadCount > 0 && (
-      <button onClick={markAllRead} style={{ background: 'transparent', border: 'none', color: 'var(--accent-primary)', fontSize: 12, cursor: 'pointer', fontWeight: 'bold' }}>Mark all read</button>
-    )}
-  </div>
-  
-  <div style={{ maxHeight: 350, overflowY: 'auto', background: 'var(--bg-panel)' }}>
-    {notifications.length === 0 ? (
-      <div style={{ padding: 30, textAlign: 'center', color: 'var(--text-muted)', fontSize: 14 }}>You're all caught up!</div>
-    ) : (
-      notifications.map(notif => (
-        <div 
-          key={notif.id} 
-          onClick={() => markAsRead(notif.id, notif.link, notif.userId)}
-          style={{ padding: '12px 16px', borderBottom: '1px solid var(--border-color)', cursor: 'pointer', background: notif.isRead ? 'transparent' : 'var(--accent-glow)', display: 'flex', gap: 12, alignItems: 'flex-start', transition: '0.2s' }}
-          onMouseEnter={(e) => e.currentTarget.style.background = 'var(--table-hover)'}
-          onMouseLeave={(e) => e.currentTarget.style.background = notif.isRead ? 'transparent' : 'var(--accent-glow)'}
-        >
-          <div style={{ fontSize: 20 }}>
-            {notif.type === 'SUCCESS' ? '🏆' : notif.type === 'WARNING' ? '⚠️' : '🔵'}
-          </div>
-          <div>
-            <div style={{ color: notif.isRead ? 'var(--text-muted)' : 'var(--text-main)', fontWeight: notif.isRead ? 400 : 600, fontSize: 14, marginBottom: 4 }}>{notif.title}</div>
-            <div style={{ color: 'var(--text-muted)', fontSize: 13, lineHeight: 1.4 }}>{notif.message}</div>
-            <div style={{ color: 'var(--text-muted)', opacity: 0.8, fontSize: 11, marginTop: 6 }}>{new Date(notif.createdAt).toLocaleDateString()}</div>
-          </div>
-        </div>
-      ))
-    )}
-  </div>
-</motion.div>
-        )}
-      </AnimatePresence>
-    </div>
-  );
+  if(!account)return null;
+  return <div className="notifications" ref={root}>
+    <button ref={toggle} className="toggle" aria-label={'Notifications, '+unread+' unread'}
+      aria-expanded={open} onClick={()=>setOpen(!open)}>
+      <Icon name="bell" size={21}/>
+      {unread>0&&<span>{unread>9?'9+':unread}</span>}
+    </button>
+    <AnimatePresence>
+      {open&&<motion.section aria-label="Notifications" className="dc-notice-panel"
+        initial={{opacity:0,y:5}} animate={{opacity:1,y:0}} exit={{opacity:0,y:5}}>
+        <header><strong>Notifications</strong>
+          {unread>0&&<button disabled={saving} onClick={()=>markRead()}>Mark all read</button>}
+        </header>
+        {!notices.length&&<p role="status">{state}</p>}
+        {notices.map(n=><button className="item" key={n.id} disabled={saving} onClick={()=>markRead(n)}>
+          <strong>{!n.isRead&&<i aria-label="Unread"/>}{n.title}</strong>
+          <span>{n.message}</span><time>{new Date(n.createdAt).toLocaleString()}</time>
+        </button>)}
+      </motion.section>}
+    </AnimatePresence>
+    <style jsx>{`
+      .notifications{position:relative}
+      button{color:var(--accent-primary);background:none;cursor:pointer;border:0}
+      .toggle{display:grid;place-items:center;color:var(--text-main);position:relative;width:40px;height:40px;border-radius:12px}
+      .toggle:hover,.toggle[aria-expanded=true],.item:hover{background:var(--table-hover)}
+      .toggle span{position:absolute;top:0;right:0;background:#b52442;color:white;line-height:18px;min-width:18px;border-radius:10px;font-size:11px}
+      .notifications :global(.dc-notice-panel){position:absolute;right:-64px;top:48px;z-index:1000;border:1px solid var(--border-color);border-radius:16px;width:min(340px,calc(100vw - 32px));overflow:auto;max-height:min(65vh,440px);background:var(--bg-panel-solid);box-shadow:0 12px 32px #0002}
+      header{display:flex;justify-content:space-between;padding:16px;gap:10px}
+      p{color:var(--text-muted);padding:10px 16px;font-size:14px;text-align:center}
+      .item{display:grid;gap:5px;padding:14px 16px;width:100%;text-align:left;color:var(--text-main);overflow-wrap:anywhere;border-top:1px solid var(--border-color);line-height:1.45}
+      .item span,.item time{color:var(--text-muted)}
+      i{display:inline-block;width:7px;height:7px;background:var(--accent-primary);border-radius:50%;margin-right:6px}
+      @media(max-width:1040px){.notifications :global(.dc-notice-panel){position:fixed;top:88px;right:16px}}
+    `}</style>
+  </div>;
 }

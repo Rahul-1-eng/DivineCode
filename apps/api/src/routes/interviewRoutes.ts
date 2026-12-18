@@ -79,18 +79,38 @@ interviewRouter.get('/questions', async (req, res) => {
   try {
     const questions = await prisma.interviewQuestion.findMany({
       where: { isApproved: true },
-      include: { track: true },
+      select: {
+        id:true, trackId:true, title:true, prompt:true, options:true, isMultiple:true,
+        difficulty:true, tags:true, sourceCompany:true, track:true
+      },
       orderBy: { createdAt: 'desc' }
     });
-
-    const mappedQuestions = questions.map(q => ({
-      ...q,
-      correctIndex: q.correctIndices && q.correctIndices.length > 0 ? q.correctIndices[0] : 0
-    }));
-
-    res.json(mappedQuestions); 
+    res.json(questions);
   } catch (err: any) {
     res.status(500).json({ error: 'Failed to fetch questions' });
+  }
+});
+
+// Feedback for a single selection in the public interview practice bank.
+interviewRouter.post('/questions/:id/check', async (req,res) => {
+  res.set('Cache-Control','private, no-store');
+  const choice = req.body?.choice;
+  if(!Number.isInteger(choice) || choice<0) return res.status(400).json({error:'Select an option.'});
+  try {
+    const question = await prisma.interviewQuestion.findFirst({
+      where:{id:req.params.id,isApproved:true},
+      select:{options:true,correctIndices:true,correctIndex:true,expectedAnswer:true}
+    });
+    if(!question) return res.status(404).json({error:'Question unavailable.'});
+    if(!Array.isArray(question.options) || choice>=question.options.length)
+      return res.status(400).json({error:'Select an available option.'});
+    const indices = question.correctIndices.length ? question.correctIndices : [question.correctIndex];
+    const length = question.options.length;
+    const valid = indices.filter((n):n is number=>n!==null && n>=0 && n<length);
+    if(!valid.length)return res.status(422).json({error:'This question needs review.'});
+    return res.json({correct:valid.includes(choice),correctIndices:valid,explanation:question.expectedAnswer});
+  } catch {
+    return res.status(500).json({error:'Could not check your selection.'});
   }
 });
 
@@ -172,7 +192,8 @@ interviewRouter.post('/questions', async (req, res) => {
       return res.status(400).json({ error: 'At least two options are required.' });
     }
 
-    if (!Array.isArray(correctIndices) || correctIndices.length === 0) {
+    if (!Array.isArray(correctIndices) || !correctIndices.length ||
+        correctIndices.some(index=>!Number.isInteger(index)||index<0||index>=options.length)) {
       return res.status(400).json({ error: 'At least one correct index must be provided.' });
     }
 

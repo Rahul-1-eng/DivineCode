@@ -1,4 +1,4 @@
-import Explore from '../components/Explore';
+import Explore,{Shortcuts,useShortcuts} from '../components/Explore';
 import Link from 'next/link';
 /**
  * @file index.tsx
@@ -6,17 +6,17 @@ import Link from 'next/link';
  * @description Page-level experience and view logic.
  */
 
-import { useEffect, useState, useRef } from 'react';
+import { useCallback, useEffect, useState, useRef } from 'react';
 import { useSession } from 'next-auth/react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion } from 'framer-motion';
 import { useRouter } from 'next/router';
 import dynamic from 'next/dynamic';
 import Head from 'next/head';
-import { io } from 'socket.io-client';
+import Icon from '../components/Icon';
 import AppearanceSettings from '../components/AppearanceSettings';
 import NotificationBell from '../components/NotificationBell';
 import Today from '../components/Today';
-import { fetchApi, getApiBaseUrlForClient, fetchApiResponse } from '../lib/api';
+import { fetchApi } from '../lib/api';
 import { getLiveContestSummaries, LiveContestSummary } from '../lib/homeContests';
 
 const AnimatedBackground = dynamic(() => import('../components/AnimatedBackground'), { ssr: false });
@@ -24,22 +24,20 @@ const ActivityHeatmap = dynamic(() => import('../components/ActivityHeatmap'), {
 
 
 
-const SUGGESTED_QUESTIONS = [
-  "How many free AI interviews do I get?",
-  "How do I book a session with a real recruiter?",
-  "How do the Elo ratings and Coins work here?"
-];
+const SupportChat=dynamic(()=>import('../components/SupportChat'),{ssr:false});
 
 const DAILY_QUOTES = [
-  "Every top-tier coder was once a beginner who just refused to quit. Put in the reps today.",
-  "Stop staring at the editorial. Start writing code. The best way to learn is to break things and fix them.",
-  "A failed testcase isn't a defeat—it's just an edge case you haven't conquered yet.",
-  "Consistency beats intensity. Solve one problem today, and you're already ahead of who you were yesterday.",
-  "The hardest bug you fix today becomes the intuition you use tomorrow. Keep pushing.",
-  "Make it work, make it right, make it fast. Don't worry about elegant code on your first try.",
-  "It's not about how fast you type. It's about how deeply you understand the problem before you touch the keyboard."
+  "Revisit a problem you solved this week. Can you explain why your solution works?",
+  "Try a small example by hand before you start coding.",
+  "When a test fails, find the smallest input that still breaks your solution.",
+  "Before you submit, check what happens with an empty input or a single element.",
+  "Pick a problem from your last contest and try it again without the editorial.",
+  "Explain your solution aloud. Which step would an interviewer ask about?",
+  "Solve one problem two ways and compare the running times."
 ];
 
+type Activity = {date:string;count:number};
+const levelFor = (count:number) => count === 0 ? 0 : count === 1 ? 1 : count <= 3 ? 2 : count <= 5 ? 3 : 4;
 const transformSubmissionsToHeatmap = (submissions: any[]): any[] => {
   if (!submissions || submissions.length === 0) {
     return [];
@@ -57,7 +55,7 @@ const transformSubmissionsToHeatmap = (submissions: any[]): any[] => {
   const heatmapData = Object.entries(submissionsByDate).map(([date, count]) => ({
     date,
     count,
-    level: count === 0 ? 0 : count === 1 ? 1 : count <= 3 ? 2 : count <= 5 ? 3 : 4
+    level: levelFor(count)
   }));
 
   return heatmapData;
@@ -66,7 +64,11 @@ const transformSubmissionsToHeatmap = (submissions: any[]): any[] => {
 export default function Home() {
   
   const { data: session, status } = useSession();
-  const [profile, setProfile] = useState<any>(null);
+  const account = session?.user?.email;
+  const [loaded, setProfile] = useState<{owner:string;username:string;coins:number;rating:number}|null>(null);
+  const profile = account && loaded?.owner===account ? loaded : null;
+  const [refresh, retry] = useState(0);
+  const [rankingState,setRankingState] = useState('Loading leaderboard…');
   const [profileError, setProfileError] = useState<string | null>(null);
   const [heatmapData, setHeatmapData] = useState<any[]>([]);
   const [heatmapLoading, setHeatmapLoading] = useState(false);
@@ -74,16 +76,14 @@ export default function Home() {
   const [liveContests, setLiveContests] = useState<LiveContestSummary[]>([]);
   const router = useRouter();
 
-  const [isChatOpen, setIsChatOpen] = useState(false);
-  const [chatInput, setChatInput] = useState('');
-  const [isAiTyping, setIsAiTyping] = useState(false);
-  const [aiRetryCount, setAiRetryCount] = useState(0);
-  const chatEndRef = useRef<HTMLDivElement>(null);
-  
-  const [chatHistory, setChatHistory] = useState<{role: string, text: string, image?: string}[]>([
-    { role: 'ai', text: 'Ask me about a problem, a test case or where to find something on DivineCode.' }
-  ]);
-
+  const shortcuts=useShortcuts();
+  const [chatVisible,showChat]=useState(false);
+  const [startedChat,startChat]=useState(false);
+  const launcher=useRef<HTMLButtonElement>(null);
+  const closeChat=useCallback(()=>{
+    showChat(false);
+    requestAnimationFrame(()=>launcher.current?.focus({preventScroll:true}));
+  },[]);
   const [liveEvents, setLiveEvents] = useState<string[]>([]);
 
   const navLinks = [
@@ -96,148 +96,62 @@ export default function Home() {
 
   const [quoteOfTheDay, setQuote] = useState(DAILY_QUOTES[0]);
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
     const rotate = () => setQuote(DAILY_QUOTES[new Date().getDay()]);
     rotate();
     const dayClock = setInterval(rotate,60000);
     if (process.env.NEXT_PUBLIC_HOME_LIVE_CONTESTS_ENABLED === 'true') {
-      fetchApi('/api/v2/contests', { requireAuth: false })
+      fetchApi('/api/v2/contests', { requireAuth:false,signal:controller.signal })
         .then((data) => {
-          if (active) setLiveContests(getLiveContestSummaries(data));
+          if (!controller.signal.aborted) setLiveContests(getLiveContestSummaries(data));
         })
-        .catch((error) => console.warn('[Home] Live contest strip unavailable:', error));
+        .catch(() => {});
     }
 
-    const socket = io(getApiBaseUrlForClient(), { transports: ['websocket', 'polling'], reconnection: true, reconnectionDelayMax: 5000, timeout: 10000 });
-    socket.on('global_ticker', (newEvent: string) => {
-      setLiveEvents(prev => [newEvent, ...prev].slice(0, 10));
-    });
     return () => {
-      active = false;
+      controller.abort();
       clearInterval(dayClock);
-      socket.disconnect();
     };
   }, []);
 
+  const receiveTicker = useCallback((event:string)=>{
+    if(typeof event==='string')setLiveEvents(prev=>[event,...prev].slice(0,10));
+  },[]);
+
   useEffect(() => {
-    if (status === 'authenticated' && session?.user?.email) {
-      fetchApi('/api/v2/leaderboard/global', { requireAuth: false })
-        .then(data => { 
-          if (Array.isArray(data)) {
-            setTopUsers(data.slice(0, 5));
-          }
-        })
-        .catch(err => console.error('❌ Leaderboard fetch error:', err));
+    setProfile(null);
+    setProfileError(null);
+    setHeatmapData([]);
+    setTopUsers([]);
+    if (!account) return;
+    const controller = new AbortController();
+    const {signal} = controller;
+    setRankingState('Loading leaderboard…');
+    fetchApi('/api/v2/leaderboard/global',{requireAuth:false,signal})
+      .then(data=>{
+        if(signal.aborted)return;
+        if(!Array.isArray(data))throw Error();
+        setTopUsers(data.slice(0,5));
+        setRankingState('No rankings yet.');
+      })
+      .catch(()=>{if(!signal.aborted)setRankingState('Rankings are temporarily unavailable.');});
 
-      setHeatmapLoading(true);
-      
-      fetchApi('/api/v2/profile/me')
-        .then(data => {
-          setProfile(data);
-          setProfileError(null);
-          const transformed = data.submissions ? transformSubmissionsToHeatmap(data.submissions) : [];
-          setHeatmapData(transformed);
-        })
-        .catch(err => {
-          console.error('❌ Profile fetch error:', err);
-          setProfileError(err.message || 'Error');
-          setProfile(null); 
-        })
-        .finally(() => {
-          setHeatmapLoading(false);
-        });
-    }
-  }, [session, status]);
-
-  useEffect(() => { 
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' }); 
-  }, [chatHistory, isAiTyping]);
-
-  const sendToAI = async (text: string, imageBase64: string | null = null, retryCount = 0) => {
-    const MAX_RETRIES = 2;
-    
-    const userMsg = { role: 'user', text: text + (imageBase64 ? '\n[Image Attached]' : ''), image: imageBase64 || undefined };
-    setChatHistory(prev => [...prev, userMsg]);
-    setIsAiTyping(true);
-    setAiRetryCount(retryCount);
-    
-    const payloadHistory = chatHistory.slice(1).map(m => ({ 
-      role: m.role === 'ai' ? 'model' : 'user', 
-      text: m.text 
-    }));
-
-    try {
-      const res = await fetchApiResponse('/api/v2/ai/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: text, history: payloadHistory, image: imageBase64 }),
-        // The backend walks a fallback chain of Gemini models (12s cap each)
-        // when the primary is overloaded — give it room to finish.
-        signal: AbortSignal.timeout(55000)
-      });
-
-      if (!res.ok) throw new Error(`API returned ${res.status}: ${res.statusText}`);
-
-      const data = await res.json();
-      
-      if (data.error) throw new Error(data.error);
-
-      if (data.reply) {
-        setChatHistory(prev => [...prev, { role: 'ai', text: data.reply }]);
-        setAiRetryCount(0);
-      } else {
-        throw new Error('No reply from AI');
-      }
-    } catch (err) {
-      let errorMsg = '';
-      const errorString = String(err);
-      // AbortSignal.timeout throws "TimeoutError: signal timed out" — neither
-      // word matches a case-sensitive 'timeout' check, so classify lowercase.
-      const lowerError = errorString.toLowerCase();
-
-      if (errorString.includes('429') || errorString.includes('rate')) {
-        errorMsg = '⚠️ Google Gemini API rate limited (60 requests/min on free tier). Try again in a moment.';
-        
-        if (retryCount < MAX_RETRIES) {
-          setTimeout(() => {
-            sendToAI(text, imageBase64, retryCount + 1);
-          }, 3000);
-          errorMsg += ` Retrying... (${retryCount + 1}/${MAX_RETRIES})`;
-        } else {
-          errorMsg += ' 💡 Fix: Upgrade Gemini API to paid tier or ask admin to switch to Claude API.';
-        }
-      } else if (lowerError.includes('timeout') || lowerError.includes('timed out') || lowerError.includes('abort')) {
-        errorMsg = '⏱️ The AI is taking longer than usual (the model is under heavy demand). Please try again in a moment.';
-      } else if (errorString.includes('401') || errorString.includes('403')) {
-        errorMsg = '🔐 API authentication failed. Check backend configuration (AI_API_KEY).';
-      } else {
-        errorMsg = `❌ AI Service Error: ${errorString.substring(0, 100)}. Try again later.`;
-      }
-      
-      setChatHistory(prev => [...prev, { role: 'ai', text: errorMsg }]);
-    } finally { 
-      setIsAiTyping(false); 
-    }
-  };
-
-  const handleSendSupportMessage = () => {
-    if (!chatInput.trim()) return;
-    const text = chatInput;
-    setChatInput('');
-    sendToAI(text);
-  };
-
-  const handleImageUpload = (e: any) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (event) => {
-       const base64 = event.target?.result as string;
-       sendToAI(chatInput || "Please analyze this uploaded image.", base64);
-       setChatInput('');
-    };
-    reader.readAsDataURL(file);
-  };
+    setHeatmapLoading(true);
+    fetchApi('/api/v2/profile/me?view=home',{signal})
+      .then(data=>{
+        if(signal.aborted)return;
+        if(!data || Array.isArray(data))throw Error();
+        // Older APIs return the complete profile during rolling deployments.
+        const days=Array.isArray(data.activity)
+          ? data.activity.map((day:Activity)=>({...day,level:levelFor(day.count)}))
+          : transformSubmissionsToHeatmap(data.submissions);
+        setHeatmapData(days);
+        setProfile({owner:account,username:data.username,coins:data.coins,rating:data.rating});
+      })
+      .catch(()=>{if(!signal.aborted)setProfileError('Could not load your activity.');})
+      .finally(()=>{if(!signal.aborted)setHeatmapLoading(false);});
+    return ()=>controller.abort();
+  },[account,refresh]);
 
   return (
     <>
@@ -271,7 +185,34 @@ export default function Home() {
           .nav-link {background:transparent!important;border-color:transparent!important}
           .nav-link:hover {color:var(--accent-primary)!important;background:var(--button-ghost-bg)!important}
         }
-        .hero-glow { text-shadow: 0 0 40px var(--accent-glow); }
+        .dc-headline span{color:var(--accent-primary)}
+        .dc-intro{color:var(--text-muted);font-size:clamp(16px,1.4vw,19px);line-height:1.6;max-width:42ch;margin:0 0 24px}
+        .nav-items:has(.dc-account) .nav-link:nth-child(5){display:none}
+        .nav-items:has(.dc-account) .appearance-label{display:none}
+        .nav-items .dc-account .dc-login{max-width:136px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;box-sizing:border-box}
+        @media(min-width:1081px) and (max-width:1200px){.nav-items:has(.dc-account) .nav-link:nth-child(3){display:none}}
+        .dc-search{border:0;background:none;color:var(--text-main);display:grid;place-items:center;width:40px;height:40px;cursor:pointer;border-radius:12px}
+        .dc-search:hover{background:var(--table-hover)}
+        .dc-note{font-size:14px;line-height:1.6;color:var(--text-muted);margin:26px 0 0;padding:0 0 0 14px;border-left:2px solid var(--border-color)}
+        .dc-note strong{display:block;color:var(--text-main)}
+        .button-group{display:flex;gap:10px;flex-wrap:wrap}
+        .button-group a{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:46px;padding:12px 16px;font-size:14px;font-weight:700;color:var(--text-main)!important;background:var(--bg-panel-solid);border:1px solid var(--border-color);text-decoration:none;border-radius:12px;transition:transform .18s,border-color .18s}
+        .button-group a:first-child,.dc-home-nav .dc-login{background:var(--accent-primary);color:var(--on-accent,#062433)!important;border-color:transparent}
+        .dc-login{padding:11px 16px;border-radius:11px;font-weight:700;font-size:14px;text-decoration:none}
+        .button-group a:hover{border-color:var(--accent-primary)}
+        @media(prefers-reduced-motion:no-preference){.button-group a:hover{transform:translateY(-2px)}}
+        @media(max-width:1080px){.dc-home-nav .nav-items .nav-link{display:none}.dc-home-nav .nav-items{justify-content:flex-end!important}}
+        @media(max-width:855px){.dc-home-nav{gap:6px!important}.dc-home-nav .nav-items{flex:1;gap:4px!important}.dc-home-nav .dc-account{justify-content:flex-end!important;gap:4px!important}.dc-login{padding:11px 12px;font-size:13px}}
+        @media(max-width:720px){.dc-note{display:none}.dc-home-nav .dc-account{width:100%;margin:4px 0 0!important}.dc-home-nav{align-items:flex-start!important}.dc-home-nav .nav-items{flex:1 1 148px}.dc-home-nav .nav-items summary{padding:9px!important}}
+        @media(max-width:720px){
+          .dc-home-nav{display:grid!important;grid-template-columns:1fr auto auto auto;align-items:center!important}
+          .dc-home-nav .nav-items{display:contents!important}
+          .dc-home-nav .dc-account{grid-column:1/-1;justify-content:space-between!important}
+          .dc-home-nav .dc-account .dc-login{margin-left:auto;max-width:42vw}
+          .dc-home-nav .nav-link{display:none!important}
+        }
+        @media(max-width:380px){.dc-account a,.dc-account span{padding:8px!important}.dc-home-nav .dc-search{width:32px}.dc-home-nav{gap:2px!important}}
+        
         .footer-link:hover { color: var(--accent-primary) !important; }
         @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .4; } } 
         .skeleton-pulse { animation: pulse 1.5s cubic-bezier(0.4, 0, 0.6, 1) infinite; }
@@ -283,7 +224,7 @@ export default function Home() {
         @media (max-width: 768px) {
           .nav-items { gap: 8px !important; }
           .nav-link { display: none; }
-          .nav-link:nth-child(-n+2) { display: inline-block; }
+
           .hero-container { flex-direction: column !important; gap: 24px !important; }
           .hero-left { width: 100% !important; }
           .hero-right { width: 100% !important; }
@@ -293,7 +234,7 @@ export default function Home() {
 
         @media (max-width: 768px) {
           .nav-items details[open] div { position:fixed!important;top:90px!important;right:16px!important; }
-          .home-chat-hint {display:none}
+  
         }
         @media (max-width: 480px) {
           main { padding: 16px 12px 80px !important; overflow-x: clip; }
@@ -303,55 +244,57 @@ export default function Home() {
         }
       `}</style>
 
-      <motion.main initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.35 }} style={{ minHeight: '100vh', padding: 'clamp(16px, 4vw, 32px)', fontFamily: 'Inter, Arial, sans-serif', color: 'var(--text-main)', background: 'transparent', position: 'relative', zIndex: 1 }}>
+      <main style={{ minHeight: '100vh', padding: 'clamp(16px, 4vw, 32px)', fontFamily: 'Inter, Arial, sans-serif', color: 'var(--text-main)', background: 'transparent', position: 'relative', zIndex: 1 }}>
         
-        <motion.nav className="dc-home-nav" initial={{ y: -30, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.2 }} style={{ maxWidth: 1200, margin: '0 auto 24px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+        <nav className="dc-home-nav" style={{ maxWidth: 1200, margin: '0 auto 24px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
           
           {/* The branded logo is included in the hero section. */}
-          <a href="/" style={{ display: 'flex', alignItems: 'center', gap: 10, color: 'var(--text-main)', textDecoration: 'none', fontWeight: 900, fontSize: 'clamp(16px, 4vw, 24px)', letterSpacing: '-0.03em', flexShrink: 0 }}>
+          <Link href="/" style={{ display: 'flex', alignItems: 'center', gap: 10, color: 'var(--text-main)', textDecoration: 'none', fontWeight: 900, fontSize: 'clamp(16px, 4vw, 24px)', letterSpacing: '-0.03em', flexShrink: 0 }}>
             <img 
-              src="/logo.png" 
-              alt="DivineCode Logo" 
+              src="/divinecode.svg" 
+              alt="" 
               style={{ 
                 width: 'clamp(32px, 8vw, 44px)', 
                 height: 'clamp(32px, 8vw, 44px)', 
                 objectFit: 'contain',
-                filter: 'drop-shadow(0 0 10px var(--accent-glow))' 
+                filter: 'drop-shadow(0 3px 5px #1375a522)' 
               }} 
             />
             <span>DivineCode</span>
-          </a>
+          </Link>
           
           <div className="nav-items" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center' }}>
             {navLinks.map(([item, href]) => (
               <Link key={item} href={href} prefetch={false} className="nav-link" style={{ color: 'var(--text-muted)', textDecoration: 'none', padding: '8px 9px', borderRadius: 999, transition: '0.2s', fontSize: 'clamp(11px, 2vw, 14px)', fontWeight: 500, background: 'var(--button-ghost-bg)', border: '1px solid var(--button-ghost-border)' }} onMouseEnter={e => e.currentTarget.style.borderColor = 'var(--accent-primary)'} onMouseLeave={e => e.currentTarget.style.borderColor = 'var(--button-ghost-border)'}>{item}</Link>
             ))}
 
-            <NotificationBell />
+            <button aria-label="Find a page" title="Find a page (Ctrl K)" className="dc-search" onClick={()=>window.dispatchEvent(new Event('divinecode:search'))}><Icon name="search" size={20}/></button>
+            <NotificationBell key={account||'public'} onTicker={receiveTicker}/>
 
             <AppearanceSettings inline />
 
             {status === 'loading' ? (
               <div className="skeleton-pulse" style={{ width: 120, height: 36, borderRadius: 999, background: 'var(--button-ghost-bg)' }} />
             ) : session ? (
-              <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginLeft: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+              <div className="dc-account" style={{ display: 'flex', gap: 8, alignItems: 'center', marginLeft: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
                 {profile ? (
                   <>
-                    <span style={{ padding: '6px 12px', borderRadius: 999, background: 'rgba(251,191,36,.1)', color: 'var(--tone-gold, #fbbf24)', fontWeight: 700, fontSize: 'clamp(10px, 2vw, 12px)', border: '1px solid rgba(251,191,36,0.2)' }}>🏆 {profile.rating ?? '—'}</span>
-                    <a href="/coins" title="Open the coin wallet — buy coins, redeem coupons" style={{ padding: '6px 12px', borderRadius: 999, background: 'var(--accent-glow)', color: 'var(--accent-primary)', fontWeight: 700, fontSize: 'clamp(10px, 2vw, 12px)', border: '1px solid var(--accent-glow)', textDecoration: 'none', cursor: 'pointer' }}>🪙 {profile.coins || 0} +</a>
+                    <span style={{ padding: '6px 12px', borderRadius: 999, background: 'rgba(251,191,36,.1)', color: 'var(--tone-gold, #fbbf24)', fontWeight: 700, fontSize: 'clamp(10px, 2vw, 12px)', border: '1px solid rgba(251,191,36,0.2)' }}><Icon name="trophy" size={16}/> {profile.rating ?? '—'}</span>
+                    <a href="/coins" title="Open the coin wallet — buy coins, redeem coupons" style={{ padding: '6px 12px', borderRadius: 999, background: 'var(--accent-glow)', color: 'var(--accent-primary)', fontWeight: 700, fontSize: 'clamp(10px, 2vw, 12px)', border: '1px solid var(--accent-glow)', textDecoration: 'none', cursor: 'pointer' }}><Icon name="wallet" size={16}/> {profile.coins || 0} +</a>
                   </>
                 ) : profileError ? (
-                  <span style={{ fontSize: '11px', color: 'var(--tone-danger, #ef4444)', padding: '6px 12px' }}>⚠️ {profileError}</span>
+                  <span style={{ fontSize: '11px', color: 'var(--tone-danger, #ef4444)', padding: '6px 12px' }}>Activity unavailable</span>
                 ) : (
                   <div className="skeleton-pulse" style={{ width: 100, height: 32, borderRadius: 999, background: 'var(--button-ghost-bg)' }} />
                 )}
-                <a href="/profile" style={{ color: '#000', textDecoration: 'none', padding: '8px 16px', borderRadius: 999, fontWeight: 800, fontSize: 'clamp(11px, 2vw, 13px)', background: 'linear-gradient(135deg,#818cf8,#22d3ee)' }}>{profile?.username || session.user?.name?.split(' ')[0] || 'Dashboard'}</a>
+                <Link href="/profile" prefetch={false} className="dc-login">{profile?.username?.startsWith('guest_')?'Guest profile':profile?.username || session.user?.name?.split(' ')[0] || 'Dashboard'}</Link>
               </div>
             ) : (
-              <a href="/signin" style={{ color: '#000', padding: '8px 16px', borderRadius: 999, fontWeight: 800, fontSize: 'clamp(11px, 2vw, 13px)', background: '#fff', textDecoration: 'none' }}>Authenticate</a>
+              <Link href="/signin" prefetch={false} className="dc-login">Sign in</Link>
             )}
           </div>
-        </motion.nav>
+        </nav>
+        <Shortcuts pins={shortcuts.pins}/>
 
         {liveEvents.length>0 && <details style={{maxWidth:1200,margin:'0 auto 16px',fontSize:14}}>
           <summary style={{cursor:'pointer'}}>Arena updates · {liveEvents[0]}</summary>
@@ -368,25 +311,20 @@ export default function Home() {
           </section>
         )}
 
-        <motion.section initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ delay: 0.1 }} style={{ maxWidth: 1200, margin: '0 auto' }}>
+        <section style={{ maxWidth: 1200, margin: '0 auto' }}>
           <div className="glass-panel" style={{ padding: 'clamp(20px, 5vw, 48px)', borderRadius: 32, boxShadow: 'var(--light-shadow, 0 40px 120px rgba(0,0,0,0.1))' }}>
             
             <div className="hero-container">
               <div className="hero-left" style={{ flex: '1 1 100%', minWidth: 0 }}>
                 <p style={{ color: 'var(--accent-primary)', fontWeight: 800, letterSpacing: '.15em', textTransform: 'uppercase', fontSize: 'clamp(10px, 2.5vw, 12px)', marginBottom: 16 }}>DivineCode Arena</p>
-                <h1 className="hero-glow" style={{ fontSize: 'clamp(30px, 4.5vw, 60px)', lineHeight: 1, fontWeight: 900, letterSpacing: '-0.05em', margin: '0 0 20px', color: 'var(--text-main)' }}>Train today.<br />Compete together.</h1>
+                <h1 className="dc-headline" style={{ fontSize: 'clamp(30px, 4.5vw, 60px)', lineHeight: 1, fontWeight: 900, letterSpacing: '-0.05em', margin: '0 0 20px', color: 'var(--text-main)' }}>Train today.<br /><span>Compete together.</span></h1>
                 
-                <div style={{ background: 'var(--bg-card)', padding: 'clamp(14px, 3vw, 24px)', borderRadius: 16, borderLeft: '4px solid var(--accent-primary)', margin: '0 0 24px' }}>
-                  <p style={{ color: 'var(--text-main)', fontSize: 'clamp(13px, 2.5vw, 16px)', lineHeight: 1.6, margin: 0, fontStyle: 'italic' }}>"{quoteOfTheDay}"</p>
-                  <p style={{ color: 'var(--text-muted)', fontSize: 'clamp(10px, 2vw, 12px)', margin: '10px 0 0', fontWeight: 700, textTransform: 'uppercase', letterSpacing: 1 }}>Practice note</p>
+                <p className="dc-intro">Build a daily problem set, race a friend in a duel, or rehearse your next interview.</p>
+                <div className="button-group">
+                  <Link prefetch={false} href="/recruiter"><Icon name="mic"/> Try a mock interview</Link>
+                  <Link prefetch={false} href="/contests/create"><Icon name="add"/> Create a contest</Link>
                 </div>
-
-                <div className="button-group" style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-                <motion.a whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.98 }} href="/recruiter" style={{ display: 'inline-block', color: '#000', textDecoration: 'none', padding: 'clamp(10px, 2vw, 14px) clamp(16px, 3vw, 28px)', borderRadius: 999, fontWeight: 900, background: 'linear-gradient(135deg, #a5b4fc, #a855f7)', boxShadow: '0 10px 30px rgba(168,85,247,0.4)', fontSize: 'clamp(12px, 2vw, 14px)' }}>
-                  Try a mock interview
-                </motion.a>
-                <motion.a whileHover={{ scale: 1.03 }} whileTap={{ scale: 0.98 }} href="/contests/create" style={{ display: 'inline-block', color: 'var(--text-main)', textDecoration: 'none', padding: 'clamp(10px, 2vw, 14px) clamp(16px, 3vw, 28px)', borderRadius: 999, fontWeight: 800, border: '1px solid var(--border-color)', background: 'var(--bg-card)', fontSize: 'clamp(12px, 2vw, 14px)' }}>Create a contest</motion.a>
-              </div>
+                <p className="dc-note"><strong>Practice note</strong> {quoteOfTheDay}</p>
               </div>
 
               <Today />
@@ -403,7 +341,7 @@ export default function Home() {
                       </h3>
                       
                       {topUsers.length === 0 ? (
-                        <p style={{ color: 'var(--text-muted)', fontSize: 'clamp(12px, 2vw, 14px)' }}>Loading leaderboard...</p>
+                        <p style={{ color: 'var(--text-muted)', fontSize: 'clamp(12px, 2vw, 14px)' }}>{rankingState}</p>
                       ) : (
                         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
                           {topUsers.map((u, i) => {
@@ -424,7 +362,7 @@ export default function Home() {
                                     {hasUsername ? u.username : u.name}
                                   </span>
                                 </div>
-                                <span style={{ color: 'var(--accent-primary)', fontWeight: 800, fontSize: 'clamp(11px, 2vw, 13px)', flexShrink: 0 }}>{u.rating || 1200}</span>
+                                <span style={{ color: 'var(--accent-primary)', fontWeight: 800, fontSize: 'clamp(11px, 2vw, 13px)', flexShrink: 0 }}>{u.rating ?? 1200}</span>
                               </motion.div>
                             );
                           })}
@@ -439,96 +377,36 @@ export default function Home() {
                 ) : session ? (
                   <div style={{ background: 'var(--bg-panel)', borderRadius: 24, padding: 'clamp(20px, 4vw, 32px)', border: '1px solid var(--border-color)', textAlign: 'center' }}>
                     {profileError ? (
-                      <p style={{ color: 'var(--tone-danger, #ef4444)', fontSize: 'clamp(12px, 2vw, 14px)', margin: 0 }}>❌ Failed to load profile: {profileError}</p>
+                      <p style={{ color: 'var(--tone-danger, #ef4444)', fontSize: 'clamp(12px, 2vw, 14px)', margin: 0 }}>{profileError} <button onClick={()=>retry(n=>n+1)} style={{cursor:'pointer',color:'var(--accent-primary)',border:0,background:'none'}}>Try again</button></p>
                     ) : (
-                      <p style={{ color: 'var(--text-muted)', fontSize: 'clamp(12px, 2vw, 14px)', margin: 0 }}>⏳ Loading your profile data...</p>
+                      <p style={{ color: 'var(--text-muted)', fontSize: 'clamp(12px, 2vw, 14px)', margin: 0 }}>Loading your activity…</p>
                     )}
                   </div>
                 ) : null}
               </div>
             </div>
           </div>
-        </motion.section>
+        </section>
 
-        <Explore/>
-      </motion.main>
+        <Explore {...shortcuts}/>
+      </main>
 
-      <div style={{ position: 'fixed', bottom: 'clamp(12px, 4vw, 30px)', right: 'clamp(12px, 4vw, 30px)', zIndex: 50, display: 'flex', flexDirection: 'column', alignItems: 'flex-end' }}>
-        <AnimatePresence>
-          {isChatOpen && (
-            <motion.div initial={{ opacity: 0, y: 20, scale: 0.95 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 20, scale: 0.95 }} className="glass-panel" style={{ width: 'clamp(280px, 90vw, 350px)', height: 'clamp(300px, 80vh, 500px)', border: '1px solid var(--accent-primary)', borderRadius: 16, display: 'flex', flexDirection: 'column', overflow: 'hidden', boxShadow: 'var(--light-shadow, 0 20px 50px rgba(0,0,0,0.5))', marginBottom: 12 }}>
-              <div style={{ background: 'var(--bg-panel-solid)', padding: '12px 16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border-color)' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <div style={{ width: 28, height: 28, background: 'var(--bg-main)', borderRadius: '50%', display: 'grid', placeItems: 'center', fontSize: 16 }}>🤖</div>
-                  <strong style={{ color: 'var(--text-main)', fontSize: 'clamp(12px, 2vw, 14px)' }}>Divine AI</strong>
-                </div>
-                <button aria-label="Close support chat" onClick={() => setIsChatOpen(false)} style={{ background: 'transparent', border: 'none', color: 'var(--text-muted)', fontSize: 20, cursor: 'pointer', padding: 0 }}>×</button>
-              </div>
-              
-              <div style={{ flex: 1, padding: 12, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 10 }}>
-                {chatHistory.map((msg, i) => (
-                    <div key={i} style={{ alignSelf: msg.role === 'user' ? 'flex-end' : 'flex-start', background: msg.role === 'user' ? 'var(--accent-primary)' : 'var(--bg-card)', color: msg.role === 'user' ? 'var(--on-accent, #000)' : 'var(--text-main)', maxWidth: '85%', padding: '8px 12px', borderRadius: 10, fontSize: 'clamp(12px, 2vw, 13px)', lineHeight: 1.4, whiteSpace: 'pre-wrap', wordBreak: 'break-word', border: '1px solid var(--border-color)' }}>
-                      {msg.text}
-                      {msg.image && <img src={msg.image} alt="Uploaded" style={{ width: '100%', borderRadius: 6, marginTop: 8, maxHeight: 200 }} />}
-                    </div>
-                ))}
-                
-                {chatHistory.length === 1 && !isAiTyping && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }}>
-                    <p style={{ color: 'var(--text-muted)', fontSize: '11px', margin: 0, marginBottom: 4 }}>Quick prompts:</p>
-                    {SUGGESTED_QUESTIONS.map((q, i) => (
-                      <button 
-                        key={i} 
-                        onClick={() => sendToAI(q)} 
-                        style={{ background: 'var(--accent-glow)', color: 'var(--accent-primary)', border: '1px solid var(--accent-glow)', borderRadius: 6, padding: '6px 10px', textAlign: 'left', cursor: 'pointer', fontSize: '11px', transition: '0.2s' }}
-                      >
-                        {q.substring(0, 30)}...
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                {isAiTyping && <div style={{ alignSelf: 'flex-start', background: 'var(--bg-card)', color: 'var(--text-muted)', padding: '8px 12px', borderRadius: 10, fontSize: '12px', border: '1px solid var(--border-color)' }}>⏳ Thinking{aiRetryCount > 0 ? ` (retry ${aiRetryCount})` : ''}...</div>}
-                <div ref={chatEndRef} />
-              </div>
-              
-              <div style={{ padding: 10, background: 'var(--bg-panel-solid)', borderTop: '1px solid var(--border-color)', display: 'flex', gap: 6, alignItems: 'center' }}>
-                <label style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', width: 32, height: 32, background: 'var(--bg-card)', borderRadius: 6, border: '1px solid var(--border-color)', fontSize: 14 }}>
-                  📷<input type="file" accept="image/*" style={{ display: 'none' }} onChange={handleImageUpload} />
-                </label>
-                <input value={chatInput} onChange={e => setChatInput(e.target.value)} onKeyDown={e => e.key === 'Enter' && handleSendSupportMessage()} placeholder="Ask..." style={{ flex: 1, background: 'var(--bg-card)', border: '1px solid var(--border-color)', color: 'var(--text-main)', borderRadius: 6, padding: '6px 10px', outline: 'none', fontSize: 'clamp(11px, 2vw, 12px)' }} />
-                <button
-                  aria-label="Send support message"
-                  onClick={handleSendSupportMessage}
-                  style={{ background: 'var(--accent-primary)', color: 'var(--on-accent, #000)', border: 'none', width: 32, height: 32, borderRadius: 6, cursor: 'pointer', fontWeight: 'bold', fontSize: 16 }}
-                >
-                  ↑
-                </button>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-        
-        {!isChatOpen && (
-           <motion.div style={{ display: 'flex', alignItems: 'flex-end', gap: 8 }}>
-             <div className="glass-panel home-chat-hint" style={{ padding: '8px 12px', borderRadius: '12px 12px 0 12px', color: 'var(--text-main)', boxShadow: 'var(--light-shadow, 0 10px 25px rgba(0,0,0,0.1))', fontSize: 'clamp(10px, 2vw, 12px)', border: '1px solid var(--accent-glow)', maxWidth: '120px' }}>
-               Ask about DivineCode
-             </div>
-             <button aria-label="Open support chat" onClick={() => setIsChatOpen(true)} style={{ width: 54, height: 54, borderRadius: '50%', background: 'linear-gradient(135deg, #38bdf8, #818cf8)', display: 'flex', justifyContent: 'center', alignItems: 'center', fontSize: 28, boxShadow: '0 10px 25px var(--accent-glow)', border: '2px solid var(--bg-panel-solid)', cursor: 'pointer', flexShrink: 0, padding: 0 }}>
-               🤖
-             </button>
-           </motion.div>
-        )}
+      <div style={{position:'fixed',bottom:'clamp(12px,3vw,28px)',right:'clamp(12px,3vw,28px)',zIndex:50}}>
+        {startedChat&&<SupportChat key={account||'public'} open={chatVisible} close={closeChat}/>}
+        {!chatVisible&&<button aria-label="Open support chat" title="Ask about DivineCode" ref={launcher}
+          onClick={()=>{startChat(true);showChat(true);}}
+          style={{width:52,height:52,display:'grid',placeItems:'center',background:'var(--accent-primary)',color:'var(--on-accent,#062433)',cursor:'pointer',border:'2px solid var(--bg-panel-solid)',borderRadius:18,boxShadow:'0 8px 24px #0002'}}>
+          <Icon name="chat" size={25}/>
+        </button>}
       </div>
-
      <footer style={{ background: 'var(--bg-panel)', borderTop: '1px solid var(--border-color)', padding: 'clamp(24px, 5vw, 60px) clamp(12px, 3vw, 20px)', marginTop: '40px', backdropFilter: 'blur(10px)', position: 'relative', zIndex: 10 }}>
         <div style={{ maxWidth: 1180, margin: '0 auto', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 'clamp(24px, 4vw, 40px)' }}>
           <div>
             <h3 style={{ color: 'var(--text-main)', fontSize: 'clamp(14px, 2.5vw, 18px)', marginBottom: 12, display: 'flex', alignItems: 'center', gap: 10 }}>
-              <img src="/logo.png" alt="DivineCode Logo" style={{ width: 28, height: 28, objectFit: 'contain' }} /> 
+              <img src="/divinecode.svg" alt="" style={{ width: 28, height: 28, objectFit: 'contain' }} /> 
               DivineCode
             </h3>
-            <p style={{ color: 'var(--text-muted)', fontSize: 'clamp(12px, 2vw, 13px)', lineHeight: 1.6 }}>The ultimate OS for competitive programmers.</p>
+            <p style={{ color: 'var(--text-muted)', fontSize: 'clamp(12px, 2vw, 13px)', lineHeight: 1.6 }}>Practice, compete and prepare for technical interviews.</p>
           </div>
 
           <div>

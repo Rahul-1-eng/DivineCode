@@ -20,7 +20,7 @@ const prompt = { contents: [{ parts: [{ text: 'private prompt' }] }] };
 
 beforeEach(() => {
   jest.clearAllMocks();
-  process.env = { ...env, GEMINI_API_KEY: '', GEMINI_API_KEYS: '', AI_API_KEY: '', AI_MODEL: model, AI_QUEUE_ENABLED: 'false' };
+  process.env = { ...env, GEMINI_ROUND_ROBIN: 'false', GEMINI_API_KEY: '', GEMINI_API_KEYS: '', GEMINI_BACKUP_API_KEYS: '', AI_API_KEY: '', AI_MODEL: model, AI_QUEUE_ENABLED: 'false' };
   jest.spyOn(console, 'warn').mockImplementation(() => {});
 });
 
@@ -98,4 +98,69 @@ it('allows a queue producer with no credential to request test generation', asyn
   expect(await generateToughTestCases('Add one')).toEqual(cases);
   expect(enqueueGeneration).toHaveBeenCalledWith(model, expect.objectContaining({ contents: expect.any(Array) }), expect.any(Number));
   expect(post).not.toHaveBeenCalled();
+});
+
+it('preserves the original list and both legacy variables before eight unique backups', () => {
+  const additional = Array.from({ length: 8 }, (_, i) => 'backup-' + i);
+  Object.assign(process.env, {
+    GEMINI_API_KEYS: 'primary, other',
+    GEMINI_API_KEY: 'single',
+    AI_API_KEY: 'legacy',
+    GEMINI_BACKUP_API_KEYS: 'primary, ' + additional.join('\r\n') + ', backup-0, '
+  });
+  expect(geminiKeyPool()).toEqual(['primary', 'other', 'single', 'legacy', ...additional]);
+  delete process.env.GEMINI_BACKUP_API_KEYS;
+  expect(geminiKeyPool()).toEqual(['primary', 'other', 'single', 'legacy']);
+});
+
+it('tries the supplemental credential last and returns to the original after Retry-After', async () => {
+  const now = Date.UTC(2026, 11, 18, 12);
+  const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+  process.env.GEMINI_API_KEYS = 'original-quota';
+  process.env.GEMINI_BACKUP_API_KEYS = 'secondary-quota';
+  post.mockRejectedValueOnce({ response: { status: 429, headers: { 'retry-after': new Date(now + 120000).toUTCString() } } })
+    .mockResolvedValueOnce({ data: 'secondary' })
+    .mockResolvedValueOnce({ data: 'secondary' })
+    .mockResolvedValueOnce({ data: 'primary' });
+  await expect(generateDirect(model, prompt, 3000)).resolves.toBe('secondary');
+  clock.mockReturnValue(now + 90000);
+  await expect(generateDirect(model, prompt, 3000)).resolves.toBe('secondary');
+  clock.mockReturnValue(now + 121000);
+  await expect(generateDirect(model, prompt, 3000)).resolves.toBe('primary');
+  expect(post.mock.calls.map(call => call[2]?.headers?.['x-goog-api-key'])).toEqual([
+    'original-quota', 'secondary-quota', 'secondary-quota', 'original-quota'
+  ]);
+});
+
+it('does not retry permission denials on the backup list', async () => {
+  process.env.GEMINI_API_KEY = 'blocked-credential';
+  process.env.GEMINI_BACKUP_API_KEYS = 'unneeded-backup';
+  post.mockRejectedValueOnce({ response: { status: 403 } });
+  await expect(generateDirect(model, prompt, 3000)).rejects.toMatchObject({ response: { status: 403 } });
+  expect(post).toHaveBeenCalledTimes(1);
+});
+
+it('keeps a newer quota pause if an earlier concurrent request succeeds late', async () => {
+  process.env.GEMINI_API_KEY = 'concurrent-credential';
+  let resolve: (data: any) => void;
+  post.mockReturnValueOnce(new Promise(accept => { resolve = accept; }))
+    .mockRejectedValueOnce({ response: { status: 429 } });
+  const earlier = generateDirect(model, prompt, 3000);
+  await expect(generateDirect(model, prompt, 3000)).rejects.toMatchObject({ response: { status: 429 } });
+  resolve({ data: 'finished' });
+  expect(await earlier).toBe('finished');
+  await expect(generateDirect(model, prompt, 3000)).rejects.toMatchObject({ response: { status: 429 } });
+  expect(post).toHaveBeenCalledTimes(2);
+});
+
+it('rotates the starting key only on opt-in and skips keys still cooling down', async () => {
+  Object.assign(process.env, { GEMINI_API_KEYS: 'roll-a,roll-b', GEMINI_BACKUP_API_KEYS: 'roll-c' });
+  post.mockResolvedValue({ data: {} });
+  for (let i = 0; i < 2; i++) await generateDirect(model, prompt, 5000);
+  process.env.GEMINI_ROUND_ROBIN = 'true';
+  post.mockRejectedValueOnce({ response: { status: 429 } });
+  for (let i = 0; i < 4; i++) await generateDirect(model, prompt, 5000);
+  expect(post.mock.calls.map(call => call[2]?.headers?.['x-goog-api-key'])).toEqual([
+    'roll-a', 'roll-a', 'roll-a', 'roll-b', 'roll-b', 'roll-c', 'roll-b'
+  ]);
 });

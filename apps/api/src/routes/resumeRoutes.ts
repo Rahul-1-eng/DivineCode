@@ -5,7 +5,7 @@ import multer from 'multer';
 import {z} from 'zod';
 import {viewerFromRequest} from '../modules/contests/contestRules';
 import {geminiConfigured,geminiGenerateContent,geminiModel} from '../modules/ai/geminiKeys';
-import {evaluate,evaluationInput} from '../modules/resume/evaluate';
+import {reviewResume} from '../modules/resume/review';
 import {getSharedRedisConnection} from '../queues/redis';
 import {consumeInterviewTurnQuota} from '../modules/ai/interviewTurnRateLimit';
 
@@ -34,8 +34,8 @@ resumeRouter.post('/review',async(req,res)=>{
   try{await consumeInterviewTurnQuota(getSharedRedisConnection(),'resume:'+res.locals.user,3,300);}
   catch{return res.status(429).json({error:'AI reviews are temporarily limited. Please try again in five minutes.'});}
   try{
-    const output=await geminiGenerateContent(geminiModel(),evaluationInput(input.data.resume),45000);
-    const raw=output.candidates?.[0]?.content?.parts?.map((p:any)=>p.text||'').join('')||'';
-    return res.json(evaluate(JSON.parse(raw)));
+    const model=geminiModel();
+    const review=await reviewResume(input.data.resume,(body,timeout)=>geminiGenerateContent(model,body,timeout));
+    return res.json(review);
   }catch{return res.status(503).json({error:'The provider did not return a validated review. Check your text and try again later.'});}
 });

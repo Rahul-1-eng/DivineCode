@@ -95,7 +95,7 @@ export default function PracticePage() {
 
     let hasCachedProblems = false;
     try {
-      const cached = sessionStorage.getItem('dc-practice-data');
+      const cached = sessionStorage.getItem('dc-practice-public-v7');
       if (cached) {
         const { problems: p, mcqs: m } = JSON.parse(cached);
         if (Array.isArray(p) && p.length) { hasCachedProblems = true; setProblems(p); setLoading(false); }
@@ -114,7 +114,7 @@ export default function PracticePage() {
       if (freshProblems) setProblems(freshProblems);
       if (freshMcqs) setMcqData(freshMcqs);
       if (freshProblems || freshMcqs) {
-        try { sessionStorage.setItem('dc-practice-data', JSON.stringify({ problems: freshProblems || [], mcqs: freshMcqs || [] })); } catch { /* quota */ }
+        try { sessionStorage.setItem('dc-practice-public-v7', JSON.stringify({ problems: freshProblems || [], mcqs: freshMcqs || [] })); } catch { /* quota */ }
       }
       if (!freshProblems && !hasCachedProblems) {
         setLoadError('The practice service is not responding. You can retry or browse the read-only sample problems.');
@@ -204,11 +204,27 @@ export default function PracticePage() {
     return shuffled.slice(0, Math.min(5, shuffled.length));
   }, [mcqData]);
 
-  const submitLogicalGames = () => {
-    let currentScore = 0;
-    dailyLogicalGames.forEach(q => { if (logicalAnswers[q.id] === q.correctIndex) currentScore++; });
-    setLogicalScore(currentScore);
+  const [checking,setChecking]=useState(false);
+  const [feedback,setFeedback]=useState<Record<number,number>>({});
+  const submitLogicalGames = async () => {
+    if(checking)return;
+    const selections=dailyLogicalGames.map(q=>({id:q.id,choice:logicalAnswers[q.id]}));
+    if(selections.some(s=>s.choice===undefined)){
+      toast.error('Choose one answer for each puzzle first.');
+      return;
+    }
+    setChecking(true);
     setIsStopwatchRunning(false);
+    try{
+      const result=await fetchApi('/api/v2/mcqs/check',{
+        method:'POST',requireAuth:false,body:JSON.stringify(selections),signal:AbortSignal.timeout(12000)
+      });
+      if(!Number.isInteger(result?.score)||!result.answers)throw Error();
+      setFeedback(result.answers);
+      setLogicalScore(result.score);
+    }catch{
+      toast.error('Could not check your answers. Your choices are saved here. Try again.');
+    }finally{setChecking(false);}
   };
 
   // --- SLIDING PUZZLE LOGIC ---
@@ -351,7 +367,7 @@ export default function PracticePage() {
       <section style={{ maxWidth: 1200, margin: '0 auto' }}>
         <nav style={nav}>
           <a href="/" style={brand}>
-            <img src="/logo.png" alt="DivineCode Logo" style={{ width: 32, height: 32, objectFit: 'contain' }} />
+            <img src="/divinecode.svg" alt="" style={{ width: 32, height: 32, objectFit: 'contain' }} />
             DivineCode Practice
           </a>
           <div style={{display:"flex",flexWrap:"wrap",gap:10}}><a href="/training" style={pill}>Daily practice</a><a href="/contests" style={pill}>Contests</a></div>
@@ -470,7 +486,7 @@ export default function PracticePage() {
                     <button onClick={() => setIsStopwatchRunning(!isStopwatchRunning)} style={{ background: isStopwatchRunning ? '#ef4444' : '#10b981', color: '#fff', border: 'none', padding: '8px 16px', borderRadius: 8, fontWeight: 'bold', cursor: 'pointer' }}>
                       {isStopwatchRunning ? '⏸ Pause' : '▶ Start'}
                     </button>
-                    <button onClick={() => { setStopwatchTime(0); setLogicalScore(null); setLogicalAnswers({}); setIsStopwatchRunning(false); }} style={{ background: 'var(--border-color)', color: 'var(--text-main)', border: 'none', padding: '8px 16px', borderRadius: 8, fontWeight: 'bold', cursor: 'pointer' }}>
+                    <button disabled={checking} onClick={() => { setStopwatchTime(0); setLogicalScore(null); setLogicalAnswers({}); setIsStopwatchRunning(false); }} style={{ background: 'var(--border-color)', color: 'var(--text-main)', border: 'none', padding: '8px 16px', borderRadius: 8, fontWeight: 'bold', cursor: 'pointer' }}>
                       🔄 Reset
                     </button>
                   </div>
@@ -490,10 +506,10 @@ export default function PracticePage() {
                         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: 10 }}>
                           {q.options.map((opt: string, optIdx: number) => {
                             const isSelected = logicalAnswers[q.id] === optIdx;
-                            const showCorrect = logicalScore !== null && q.correctIndex === optIdx;
-                            const showWrong = logicalScore !== null && isSelected && q.correctIndex !== optIdx;
+                            const showCorrect = logicalScore !== null && feedback[q.id] === optIdx;
+                            const showWrong = logicalScore !== null && isSelected && feedback[q.id] !== optIdx;
                             return (
-                              <button key={optIdx} disabled={logicalScore !== null} onClick={() => { setLogicalAnswers(prev => ({ ...prev, [q.id]: optIdx })); if (!isStopwatchRunning && stopwatchTime === 0) setIsStopwatchRunning(true); }} style={{ padding: '12px 16px', borderRadius: 8, textAlign: 'left', cursor: logicalScore !== null ? 'default' : 'pointer', transition: '0.2s', background: showCorrect ? 'rgba(74,222,128,0.2)' : showWrong ? 'rgba(248,113,113,0.2)' : isSelected ? 'var(--accent-glow)' : 'var(--bg-panel-solid)', border: `1px solid ${showCorrect ? '#4ade80' : showWrong ? '#f87171' : isSelected ? 'var(--accent-primary)' : 'var(--border-color)'}`, color: showCorrect ? 'var(--tone-positive, #4ade80)' : showWrong ? 'var(--tone-danger, #f87171)' : 'var(--text-main)' }}>
+                              <button key={optIdx} disabled={checking||logicalScore !== null} onClick={() => { setLogicalAnswers(prev => ({ ...prev, [q.id]: optIdx })); if (!isStopwatchRunning && stopwatchTime === 0) setIsStopwatchRunning(true); }} style={{ padding: '12px 16px', borderRadius: 8, textAlign: 'left', cursor: logicalScore !== null ? 'default' : 'pointer', transition: '0.2s', background: showCorrect ? 'rgba(74,222,128,0.2)' : showWrong ? 'rgba(248,113,113,0.2)' : isSelected ? 'var(--accent-glow)' : 'var(--bg-panel-solid)', border: `1px solid ${showCorrect ? '#4ade80' : showWrong ? '#f87171' : isSelected ? 'var(--accent-primary)' : 'var(--border-color)'}`, color: showCorrect ? 'var(--tone-positive, #4ade80)' : showWrong ? 'var(--tone-danger, #f87171)' : 'var(--text-main)' }}>
                                 {String.fromCharCode(65 + optIdx)}. {opt}
                               </button>
                             );
@@ -501,7 +517,7 @@ export default function PracticePage() {
                         </div>
                       </div>
                     ))}
-                    {logicalScore === null ? <button onClick={submitLogicalGames} style={{ background: 'var(--accent-primary)', color: 'var(--on-accent, #000)', padding: 16, borderRadius: 12, border: 'none', fontSize: 18, fontWeight: 'bold', cursor: 'pointer', marginTop: 10 }}>Submit Answers & Stop Clock</button>
+                    {logicalScore === null ? <button disabled={checking} onClick={submitLogicalGames} style={{ background: 'var(--accent-primary)', color: 'var(--on-accent, #000)', padding: 16, borderRadius: 12, border: 'none', fontSize: 18, fontWeight: 'bold', cursor: 'pointer', marginTop: 10 }}>{checking?'Checking answers…':'Submit Answers & Stop Clock'}</button>
                     : <div style={{ background: 'linear-gradient(135deg, rgba(74,222,128,0.2), var(--accent-glow))', padding: 25, borderRadius: 12, border: '1px solid var(--accent-primary)', textAlign: 'center' }}><h3 style={{ margin: '0 0 10px', fontSize: 24, color: 'var(--text-main)' }}>Session Complete!</h3><p style={{ margin: 0, fontSize: 18, color: 'var(--text-muted)' }}>You scored <strong style={{ color: 'var(--tone-positive, #4ade80)' }}>{logicalScore} / {dailyLogicalGames.length}</strong> in <strong style={{ color: 'var(--accent-primary)' }}>{formatTime(stopwatchTime)}</strong>.</p></div>}
                   </div>
                 )}

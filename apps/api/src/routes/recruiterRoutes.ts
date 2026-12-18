@@ -9,7 +9,7 @@ import crypto from 'crypto';
 import multer from 'multer';
 import {readPdf} from '../modules/resume/readPdf';
 import { prisma } from '../prisma/client';
-import { resolvedViewerFromRequest } from '../modules/contests/contestRules';
+import { resolvedViewerFromRequest, viewerFromRequest } from '../modules/contests/contestRules';
 import { processRecruiterTurn, generateRoundOpening, generateSessionReport, parseResumeToProfile, RecruiterAiUnavailableError } from '../modules/ai/aiService';
 import { recruiterTurnInputSchema, recruiterTurnRequestIdSchema, sessionReportSchema } from '../modules/ai/interviewSchemas';
 import { calculateInterviewRoundScorecard } from '../modules/ai/interviewScorecard';
@@ -133,10 +133,16 @@ recruiterRouter.post('/profile', async (req, res) => {
 // 1b. Show the same price and verification requirements as the launch route.
 recruiterRouter.get('/entitlement', async (req, res) => {
   try {
-    const viewer = await resolvedViewerFromRequest(req, true);
-    if (!viewer.email) return res.status(401).json({ error: 'Unauthorized' });
+    const { userId } = viewerFromRequest(req);
+    if (!userId) return res.status(401).json({ error: 'Unauthorized' });
 
-    const user = await prisma.user.findUnique({ where: { email: viewer.email } });
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        role: true, email: true, phone: true, phoneVerified: true,
+        smsVerifiedAt: true, starterPending: true, coins: true
+      }
+    });
     if (!user) return res.status(404).json({ error: 'User not found' });
 
     const isAdmin = user.role === 'ADMIN';

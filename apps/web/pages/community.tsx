@@ -210,7 +210,7 @@ export default function CommunityHubPage() {
       <section style={{ maxWidth: 1200, margin: '0 auto' }}>
        <nav style={nav}>
           <a href="/" style={brand}>
-            <img src="/logo.png" alt="DivineCode Logo" style={{ width: 32, height: 32, objectFit: 'contain' }} />
+            <img src="/divinecode.svg" alt="" style={{ width: 32, height: 32, objectFit: 'contain' }} />
             Community Hub
           </a>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>

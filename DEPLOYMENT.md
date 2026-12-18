@@ -1,5 +1,14 @@
 # DivineCode deployment
 
+## V7 rollout
+
+Release the API and web client from the same reviewed commit. The API now grades the daily logic puzzles and interview practice after each submission. V6 clients expect answers in the catalog, so refresh open tabs once both deployments finish. On rollback, restore both services together.
+
+1. Run the unit suite and production builds. Check the integration suite only against an isolated local database. The two practice checks and the home summary need no new database columns.
+2. Deploy the API first. Confirm `/api/v2/release` reports contract 7 and includes `practice-grading` and `home-summary`. Redeploy the web project immediately and compare revisions at `/status`.
+3. Run `npm run check:production` and check a normal member sign-in, one puzzle, interview feedback, team chat and a private results page. Avoid testing real purchases or sending real OTPs during automation.
+4. For a repeatable local measurement, start a disposable API with its test database and run `node tests/integration/home-benchmark.cjs` with the same local environment as the member test. It creates a temporary member with 2,000 submissions, warms each view three times, measures 20 alternating requests per view, and removes the fixtures. Latencies include local HTTP, not a remote network.
+
 ## Resolve missing API routes
 
 The web client and API are separate services. A successful Vercel build can coexist with a previous API build. A plain HTML 404 also occurs when a request goes to the wrong host. A private resource can legitimately return a JSON 404.
@@ -8,13 +17,13 @@ The web client and API are separate services. A successful Vercel build can coex
 2. Confirm the public origin of the existing Render API. For this project the expected request is `POST https://divinecode-xbfb.onrender.com/api/v2/training/plan`. The hostname must be your API service. A request to the Vercel web host usually means the public API variable was missing when it built. Repeated path prefixes indicate a bad origin.
 3. In the existing Render API and worker, check the linked repository, branch, root, build and last successful commit. For the release before V6 the merged main commit was `60b3dab`. Use the intended current main revision for production. Resolve build and migration failures before using Manual Deploy. No new paid service is necessary for an existing stack.
 4. Confirm API health and routes first. Update production environment values in Vercel, then redeploy the web project. Hard refresh an existing tab and sign in again. If preview access shows a Vercel sign-in page, use the production origin or an authorised preview account. Keep preview access controls enabled.
-5. Run `npm run check:production` from the V6 checkout. It uses public endpoints, empty inputs and no credentials. Set `CHECK_API_ORIGIN` and `CHECK_WEB_ORIGIN` only if your HTTPS origins differ. The release probe requires V6. Earlier builds can still pass individual route checks.
+5. Run `npm run check:production` from the V7 checkout. It uses public endpoints, empty inputs and no credentials. Set `CHECK_API_ORIGIN` and `CHECK_WEB_ORIGIN` only if your HTTPS origins differ. The release probe requires V6. Earlier builds can still pass individual route checks.
 
 | Observation | Interpretation and action |
 | --- | --- |
 | `GET /health` returns 200 | Database, Redis and queue calls responded. Check worker execution separately. |
 | `GET /health` returns 404 | Check `HEALTH_ENDPOINT_ENABLED`, target host and deployed commit. |
-| `GET /api/v2/release` returns contract 6 | In V6 compare the API revision with the intended build. The browser at `/status` displays the actual target and web revision. |
+| `GET /api/v2/release` returns contract 7 | In V7 compare the API revision with the intended build. The browser at `/status` displays the actual target and web revision. |
 | 400 on the empty training plan, 401 for anonymous results, mentor, résumé and interview requests | The validators and authentication handlers are reachable. This does not exercise providers. |
 | 401 on a signed-in request | Check the session, matching signing secret and shared database. Try a fresh login. |
 | 403 | Check account restrictions or role. An ordinary candidate does not need admin privileges. |
@@ -115,7 +124,12 @@ Create a dedicated Gemini key in [Google AI Studio](https://aistudio.google.com/
 
 - Direct mode (default) — set `GEMINI_API_KEY` on the API and on any background process that directly calls Gemini.
 - Queued mode — start `npm run worker:ai --workspace apps/api` with the key and shared Redis. Set `AI_QUEUE_ENABLED=true` on API and job producers. They can run without the key. Keep `AI_MODEL` consistent across services.
-- For a planned rotation, `GEMINI_API_KEYS` accepts a comma-separated list in priority order. The single key and legacy `AI_API_KEY` are appended if present. Remove obsolete entries from all three variables. [Google rate limits](https://ai.google.dev/gemini-api/docs/rate-limits) apply per project. Extra keys in a project share that quota.
+- For a planned rotation, `GEMINI_API_KEYS` accepts a comma-separated list in priority order. The single key and legacy `AI_API_KEY` are appended if present. Remove obsolete entries from every configured list. [Google rate limits](https://ai.google.dev/gemini-api/docs/rate-limits) apply per project. Extra keys in a project share that quota.
+- To add backups without editing any existing secret, create `GEMINI_BACKUP_API_KEYS` in Render on the Gemini caller. Separate entries by commas or newlines. They run after `GEMINI_API_KEYS`, `GEMINI_API_KEY` and `AI_API_KEY`. The first occurrence of each credential wins. Leave the backup variable empty to retain the original configuration. V6 and earlier ignore this additional variable.
+- Keep `GEMINI_ROUND_ROBIN=false` for primary-first failover. Set it to `true` on the Gemini caller only if you want to rotate the starting slot across **all** keys, including backups. Each process has its own cursor and cooldowns. Limits shared by a Google project still apply.
+- A résumé review may request one replacement response for malformed JSON or an invalid rubric. Both attempts share the 45 second budget. A provider error or blocked response ends the review immediately.
+- Choose **Save only** when staging the backup list before a compatible release. Deploy the compatible build to activate it. Check access and test a synthetic request. To remove only these backups, clear the backup variable and redeploy. Avoid copying credentials into the web app, a support message, or a screenshot.
+- A quota response pauses the affected model for that credential. An authentication failure pauses that credential across models. HTTP 403, malformed prompts and server errors do not cause retries with every credential. Each request shares one time budget across all keys.
 - If a credential was exposed, follow [Google’s rotation guidance](https://ai.google.dev/gemini-api/docs/api-key), revoke it and review project usage. Never keep it as a fallback.
 
 After building the API, run `npm run check:gemini` from the repository root in the environment of the server holding the credential. It requests only model metadata, prints results by position and exits nonzero if any check fails. It sends no prompts. A pass confirms metadata access and advertised generation support. Test a synthetic prompt separately to verify inference. A 401 or 403 calls for checking credentials and restrictions, a 404 for checking `AI_MODEL`, and a 429 for reviewing project limits. Web route errors such as a missing `/health` require the separate deployment checks above.
