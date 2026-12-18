@@ -8,7 +8,7 @@ import { Router } from 'express';
 import { prisma } from '../prisma/client';
 import { Platform } from '@prisma/client';
 import bcrypt from 'bcryptjs';
-import { resolvedViewerFromRequest } from '../modules/contests/contestRules';
+import { resolvedViewerFromRequest, viewerFromRequest } from '../modules/contests/contestRules';
 import { syncUserRatings } from '../modules/external-sync/profileSyncService';
 import { getSharedRedisConnection } from '../queues/redis';
 import {
@@ -85,6 +85,29 @@ async function ensureTopicMasterySnapshot(userId: string) {
 
 profileRouter.get('/me', async (req, res) => {
   try {
+    // The home heatmap only needs UTC day totals. Keep the full profile opt-in
+    // at its existing URL, including for clients on the previous release.
+    if (req.query.view === 'home') {
+      res.set('Cache-Control', 'private, no-store');
+      const { email } = viewerFromRequest(req);
+      if (!email) return res.status(401).json({ error: 'Sign in to see your activity.' });
+      const summary = await prisma.user.findUnique({
+        where: { email }, select: { id: true, username: true, rating: true, coins: true }
+      });
+      if (!summary) return res.status(404).json({ error: 'Profile unavailable.' });
+      const today = new Date();
+      today.setUTCHours(0, 0, 0, 0);
+      const start = new Date(today.getTime() - 364 * 86400000);
+      const until = new Date(today.getTime() + 86400000);
+      const activity = await prisma.$queryRaw<Array<{ date: string; count: number }>>`
+        SELECT to_char("createdAt"::date, 'YYYY-MM-DD') AS date, COUNT(*)::int AS count
+        FROM "Submission"
+        WHERE "userId" = ${summary.id} AND "createdAt" >= ${start} AND "createdAt" < ${until}
+        GROUP BY "createdAt"::date ORDER BY "createdAt"::date
+      `;
+      return res.json({ username: summary.username, rating: summary.rating, coins: summary.coins, activity });
+    }
+
     let viewer;
     try {
       viewer = await resolvedViewerFromRequest(req, true);

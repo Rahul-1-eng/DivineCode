@@ -59,7 +59,7 @@ test('practice coach and landscape selection',async({page})=>{
   await page.getByRole('button',{name:'Drona',exact:true}).click();
   await expect(page.getByText(/write a brute force solution/)).toBeVisible();
   await page.goto('/');
-  await page.getByText('Appearance',{exact:true}).click();
+  await page.getByLabel('Appearance settings',{exact:true}).click();
   await page.getByLabel('Landscape').selectOption('rain');
   await expect(page.locator('html')).toHaveAttribute('data-atmosphere','rain');
   await page.reload();

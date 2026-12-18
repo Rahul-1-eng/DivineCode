@@ -10,7 +10,7 @@ import { useRouter } from 'next/router';
 import { SessionProvider } from 'next-auth/react';
 import { useEffect, useState } from 'react';
 import { ThemeProvider } from 'next-themes';
-import { motion, MotionConfig } from 'framer-motion';
+import { MotionConfig } from 'framer-motion';
 import CommandPalette from '../components/CommandPalette';
 import PageChrome from '../components/PageChrome';
 import AppearanceSettings from '../components/AppearanceSettings';
@@ -152,7 +152,13 @@ export default function App({ Component, pageProps }: AppProps) {
           button, input, select, textarea { max-width: 100%; font-family:inherit; }
           input, select, textarea { box-sizing:border-box; }
           button:disabled {cursor:not-allowed}
-          .appearance-symbol { display: none; }
+          .appearance-symbol { vertical-align: middle; }
+          .appearance-label { margin-left: 6px; vertical-align: middle; }
+          @media(max-width:1220px){ .appearance-label {display:none} }
+          @media(prefers-reduced-motion:no-preference) {
+            @keyframes dc-enter { from { transform: translateY(5px); } }
+            .dc-route { animation: dc-enter .18s ease-out; }
+          }
           [data-theme='light'] body :where(input,textarea,select) {accent-color:var(--accent-primary)}
           :focus-visible {
             outline: 3px solid var(--accent-primary) !important;
@@ -182,12 +188,7 @@ export default function App({ Component, pageProps }: AppProps) {
         {!['/','/profile'].includes(router.pathname) && <AppearanceSettings/>}
         {/* Every navigation gets a soft rise-in so page changes feel alive */}
         <MotionConfig reducedMotion="user">
-          <motion.div
-            key={router.route}
-            initial={{ opacity: 0, y: 14 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.3, ease: 'easeOut' }}
-          >
+          <div key={router.route} className="dc-route">
             {needsRecoveryBoundary ? (
               <PageErrorBoundary
                 key={router.route}
@@ -197,7 +198,7 @@ export default function App({ Component, pageProps }: AppProps) {
                 <Component {...pageProps} />
               </PageErrorBoundary>
             ) : <Component {...pageProps} />}
-          </motion.div>
+          </div>
         </MotionConfig>
       </ThemeProvider>
     </SessionProvider>

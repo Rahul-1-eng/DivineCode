@@ -1,4 +1,5 @@
-import {useState} from 'react';
+import Icon from './Icon';
+import {useEffect,useState} from 'react';
 import Link from 'next/link';
 import {motion,useReducedMotion} from 'framer-motion';
 import {groups,prioritizedFeatures,searchKey} from '../lib/destinations';
@@ -20,7 +21,49 @@ const icons:Record<string,string>={
   '/community':'M3 6q4-3 9 0 5-3 9 0v14q-4-3-9 0-5-3-9 0ZM12 6v14',
   '/judge':'M7 6l-5 6 5 6M17 6l5 6-5 6M14 3l-4 18'
 };
-export default function Explore(){
+const storageKey='dc:tool-shortcuts';
+
+export function useShortcuts(){
+  const [pins,setPins]=useState<string[]>([]);
+  const [notice,notify]=useState('');
+  useEffect(()=>{
+    function sync(){
+      try {
+        const saved=JSON.parse(localStorage.getItem(storageKey)||'[]');
+        const valid=Array.isArray(saved)?saved.filter((href:unknown)=>prioritizedFeatures.some(f=>f.href===href)):[];
+        setPins(Array.from(new Set<string>(valid)).slice(0,3));
+      } catch {setPins([]);}
+    }
+    sync();
+    const onStorage=(event:StorageEvent)=>{if(!event.key||event.key===storageKey)sync();};
+    window.addEventListener('storage',onStorage);
+    return ()=>window.removeEventListener('storage',onStorage);
+  },[]);
+  function toggle(href:string){
+    const remove=pins.includes(href);
+    if(!remove&&pins.length===3){notify('You have three shortcuts. Unstar a tool to make room.');return;}
+    const next=remove?pins.filter(item=>item!==href):[...pins,href];
+    setPins(next);
+    try{
+      localStorage.setItem(storageKey,JSON.stringify(next));
+      notify(remove?'Shortcut removed.':'Saved to the top of your home page on this device.');
+    }catch{notify('Changes will last until you leave this page.');}
+  }
+  return {pins,notice,toggle};
+}
+
+export function Shortcuts({pins}:{pins:string[]}){
+  if(!pins.length)return null;
+  return <nav aria-label="Your shortcuts" className={css.shortcuts}>
+    <strong><Icon name="star" size={16} filled/> Shortcuts</strong>
+    {pins.map(href=>{
+      const feature=prioritizedFeatures.find(f=>f.href===href);
+      return feature&&<Link key={href} href={href} prefetch={false}>{feature.title}</Link>;
+    })}
+  </nav>;
+}
+
+export default function Explore({pins,notice,toggle}:ReturnType<typeof useShortcuts>){
   const [group,change]=useState('All');
   const [query,type]=useState('');
   const reduced=useReducedMotion();
@@ -37,16 +80,21 @@ export default function Explore(){
       </div>
       <span aria-live="polite">{shown.length} {shown.length===1?'tool':'tools'}</span>
     </div>
+    <p role="status" className={css.tip}>{notice||'Star up to three tools for quick access on this device.'}</p>
     <div className={css.grid}>
-      {shown.map((f,i)=><motion.div key={f.href} layout={reduced?false:'position'}
+      {shown.map((f,i)=><motion.div key={f.href} className={css.tile} data-group={Object.keys(groups).find(g=>groups[g].includes(f.href))} layout={reduced?false:'position'}
         initial={reduced?false:{y:10}} animate={{y:0}} transition={{duration:.22,delay:Math.min(i,4)*.03}}>
         <Link href={f.href} className={css.card} prefetch={false}>
           <div className={css.mark} aria-hidden="true">
             <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round"><path d={icons[f.href]}/></svg>
-            <span>↗</span>
+
           </div>
           <h3>{f.title}</h3><p>{f.text}</p>
         </Link>
+        <button className={css.pin} aria-pressed={pins.includes(f.href)} aria-label={'Favorite '+f.title}
+          title={pins.includes(f.href)?'Remove shortcut':'Add shortcut'} onClick={()=>toggle(f.href)}>
+          <Icon name="star" size={20} filled={pins.includes(f.href)}/>
+        </button>
       </motion.div>)}
     </div>
     {!shown.length&&<p>No tools match. <button onClick={()=>{type('');change('All')}}>Clear filters</button></p>}

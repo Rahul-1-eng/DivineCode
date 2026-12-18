@@ -42,7 +42,7 @@ test('daily practice, reviews and the contest builder stay connected',async ({pa
   await expect(page.getByText('1 of 3 done')).toBeVisible();
   await expect(page.getByText(/Testing Round/)).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('data-atmosphere','morning');
-  await page.getByText('Appearance',{exact:true}).click();
+  await page.getByLabel('Appearance settings',{exact:true}).click();
   await page.getByLabel('Animate scenery').uncheck();
   await expect(page.locator('html')).toHaveAttribute('data-scenery','off');
   await page.clock.setFixedTime(new Date(2026,11,18,22));
@@ -69,7 +69,7 @@ test('home respects reduced motion, theme and viewport',async ({page})=>{
   await page.emulateMedia({reducedMotion:'reduce'});
   await page.goto('/');
   await expect(page.locator('html')).toHaveAttribute('data-scenery','off');
-  await page.getByText('Appearance',{exact:true}).click();
+  await page.getByLabel('Appearance settings',{exact:true}).click();
   await page.getByLabel('Color mode').selectOption('light');
   await expect(page.locator('html')).toHaveAttribute('data-theme','light');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);

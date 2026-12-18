@@ -1,3 +1,4 @@
+import Icon from "./Icon";
 import {destinations,searchKey} from '../lib/destinations';
 import {getApiBaseUrlForClient} from '../lib/api';
 /**
@@ -45,7 +46,12 @@ export default function CommandPalette() {
   // Auto-focus input when opened
   useEffect(() => {
     if (isOpen) {
-      setTimeout(() => inputRef.current?.focus(), 100);
+      const previous = document.activeElement;
+      const frame = requestAnimationFrame(() => inputRef.current?.focus());
+      return () => {
+        cancelAnimationFrame(frame);
+        if (previous instanceof HTMLElement && previous.isConnected) previous.focus({preventScroll:true});
+      };
     } else {
       setQuery('');
       setResults({ users: [], contests: [], problems: [] });
@@ -71,7 +77,7 @@ export default function CommandPalette() {
           const data = await res.json();
           if(![data.users,data.contests,data.problems].every(Array.isArray))throw Error();
           if(!ctrl.signal.aborted)setResults(data);
-        }else{
+        }else if(!ctrl.signal.aborted){
           setOffline(true);
         }
       } catch (err) {
@@ -106,7 +112,7 @@ export default function CommandPalette() {
           >
             {/* Input Area */}
             <div style={{ display: 'flex', alignItems: 'center', padding: '16px 20px', borderBottom: '1px solid var(--border-color)' }}>
-              <span style={{ fontSize: 20, marginRight: 12 }}>🔍</span>
+              <span style={{ fontSize: 20, marginRight: 12 }}><Icon name="search" size={20}/></span>
               <input
                 ref={inputRef}
                 value={query}

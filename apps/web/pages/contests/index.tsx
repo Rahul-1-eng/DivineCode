@@ -105,7 +105,7 @@ export default function ContestsList() {
     <main style={pageStyle}>
       <nav style={navStyle}>
         <a href="/" style={{ display: 'flex', alignItems: 'center', gap: 10, color: 'var(--text-main)', textDecoration: 'none', fontWeight: 900, fontSize: 'clamp(18px, 4vw, 24px)' }}>
-          <img src="/logo.png" alt="DivineCode Logo" style={{ width: 32, height: 32, objectFit: 'contain' }} />
+          <img src="/divinecode.svg" alt="" style={{ width: 32, height: 32, objectFit: 'contain' }} />
           DivineCode Arena
         </a>
         <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
@@ -183,7 +183,7 @@ export default function ContestsList() {
         <div style={{ maxWidth: 1180, margin: '0 auto', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 'clamp(24px, 4vw, 40px)' }}>
           <div>
             <h3 style={{ color: 'var(--text-main)', fontSize: 'clamp(14px, 2.5vw, 18px)', marginBottom: 12, display: 'flex', alignItems: 'center', gap: 10 }}>
-              <img src="/logo.png" alt="DivineCode Logo" style={{ width: 28, height: 28, objectFit: 'contain' }} /> 
+              <img src="/divinecode.svg" alt="" style={{ width: 28, height: 28, objectFit: 'contain' }} /> 
               DivineCode
             </h3>
             <p style={{ color: 'var(--text-muted)', fontSize: 'clamp(12px, 2vw, 13px)', lineHeight: 1.6 }}>The ultimate OS for competitive programmers.</p>

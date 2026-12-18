@@ -20,7 +20,7 @@ const prompt = { contents: [{ parts: [{ text: 'private prompt' }] }] };
 
 beforeEach(() => {
   jest.clearAllMocks();
-  process.env = { ...env, GEMINI_API_KEY: '', GEMINI_API_KEYS: '', GEMINI_BACKUP_API_KEYS: '', AI_API_KEY: '', AI_MODEL: model, AI_QUEUE_ENABLED: 'false' };
+  process.env = { ...env, GEMINI_ROUND_ROBIN: 'false', GEMINI_API_KEY: '', GEMINI_API_KEYS: '', GEMINI_BACKUP_API_KEYS: '', AI_API_KEY: '', AI_MODEL: model, AI_QUEUE_ENABLED: 'false' };
   jest.spyOn(console, 'warn').mockImplementation(() => {});
 });
 
@@ -151,4 +151,16 @@ it('keeps a newer quota pause if an earlier concurrent request succeeds late', a
   expect(await earlier).toBe('finished');
   await expect(generateDirect(model, prompt, 3000)).rejects.toMatchObject({ response: { status: 429 } });
   expect(post).toHaveBeenCalledTimes(2);
+});
+
+it('rotates the starting key only on opt-in and skips keys still cooling down', async () => {
+  Object.assign(process.env, { GEMINI_API_KEYS: 'roll-a,roll-b', GEMINI_BACKUP_API_KEYS: 'roll-c' });
+  post.mockResolvedValue({ data: {} });
+  for (let i = 0; i < 2; i++) await generateDirect(model, prompt, 5000);
+  process.env.GEMINI_ROUND_ROBIN = 'true';
+  post.mockRejectedValueOnce({ response: { status: 429 } });
+  for (let i = 0; i < 4; i++) await generateDirect(model, prompt, 5000);
+  expect(post.mock.calls.map(call => call[2]?.headers?.['x-goog-api-key'])).toEqual([
+    'roll-a', 'roll-a', 'roll-a', 'roll-b', 'roll-b', 'roll-c', 'roll-b'
+  ]);
 });

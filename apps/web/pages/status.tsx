@@ -5,7 +5,7 @@ import Link from 'next/link';
 import Head from 'next/head';
 
 type Check={label:string;value:string;ok?:boolean};
-const required=['training','project','resume','results','interview','incident'];
+const required=['training','project','resume','results','interview','incident','practice-grading','home-summary'];
 export default function Connection(){
   const {status}=useSession();
   const [checks,set]=useState<Check[]>([]);
@@ -36,8 +36,8 @@ export default function Connection(){
       };
       const tests=await Promise.all([
         check('/api/v2/release','API release',data=>{
-          const ok=data.app==='DivineCode'&&data.contract>=6&&required.every(k=>data.features?.includes(k));
-          return {label:'API release',ok,value:ok?'Compatible · '+(data.revision||'revision unavailable'):'The API did not confirm support for all six features.'};
+          const ok=data.app==='DivineCode'&&data.contract>=7&&required.every(k=>data.features?.includes(k));
+          return {label:'API release',ok,value:ok?'Compatible · '+(data.revision||'revision unavailable'):'This site needs release 7 with practice grading and home activity. Check the API deployment.'};
         }),
         check('/health','Service health',data=>({label:'Service health',ok:data.status==='ok',value:data.status==='ok'?'Database, Redis and queue responded.':'Check API dependencies.'})),
         status==='authenticated'?check('/api/v2/recruiter/entitlement','Interview access',data=>({

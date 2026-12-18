@@ -822,7 +822,7 @@ export default function ContestProblemWorkspace() {
         <div style={{ display: 'flex', alignItems: 'center', gap: 15, flex: '1 0 auto' }}>
           <button onClick={() => router.push(`/contests/${id}`)} style={btnDark}>← Standings</button>
           <strong style={{ color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: 12 }}>
-            <img src="/logo.png" alt="DivineCode Logo" style={{ width: 24, height: 24, objectFit: 'contain' }} />
+            <img src="/divinecode.svg" alt="" style={{ width: 24, height: 24, objectFit: 'contain' }} />
             {problem.titleSnapshot}
           </strong>
         </div>

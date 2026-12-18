@@ -13,7 +13,7 @@ export default function Document() {
         {/* The icon is versioned so the browser reloads the latest asset. */}
         <link rel="icon" href="/favicon.ico?v=2" />
         <link rel="apple-touch-icon" href="/favicon.ico?v=2" />
-        <link rel="shortcut icon" href="/favicon.ico?v=2" />
+        <link rel="icon" type="image/svg+xml" href="/divinecode.svg" />
         <link rel="manifest" href="/manifest.json" />
         <meta name="google-site-verification" content="SIAV4zdzeV3LJURPDtOZNFORokqRy29lARhhZHulEhg" />
         <meta name="theme-color" content="#020617" />

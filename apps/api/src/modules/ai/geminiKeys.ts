@@ -65,6 +65,7 @@ export async function checkGeminiAccess() {
 const cooldowns = new Map<string, number>();
 const quotaScope = (key: string, model: string) => key + '\0' + model;
 const alerts = new Map<string, number>();
+let cursor = 0;
 
 function pauseCredential(key: string, model: string, slot: number, status: number, retryAfter: unknown) {
   const now = Date.now();
@@ -97,7 +98,12 @@ export async function generateDirect(model: string, body: unknown, timeoutMs: nu
   const keys = geminiKeyPool();
   if (!keys.length) throw new Error('Gemini is unavailable.');
   let lastStatus: number | undefined;
-  for (const [index, key] of keys.entries()) {
+  const rotate = process.env.GEMINI_ROUND_ROBIN === 'true';
+  const start = rotate ? cursor % keys.length : 0;
+  if (rotate) cursor = (start + 1) % keys.length;
+  for (let offset = 0; offset < keys.length; offset++) {
+    const index = (start + offset) % keys.length;
+    const key = keys[index];
     const scope = quotaScope(key, model);
     if ((cooldowns.get(key) || 0) > Date.now()) {
       lastStatus ??= 401;

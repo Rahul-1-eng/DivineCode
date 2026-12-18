@@ -25,8 +25,7 @@ export default function ActivityHeatmap({ data = [], loading = false }: Activity
     const dataMap = new Map(data.map(d => [d.date, d]));
     
     for (let i = 364; i >= 0; i--) {
-      const d = new Date();
-      d.setDate(today.getDate() - i);
+      const d = new Date(today.getTime() - i * 86400000);
       const dateStr = d.toISOString().split('T')[0];
       
       if (dataMap.has(dateStr)) {
@@ -37,6 +36,8 @@ export default function ActivityHeatmap({ data = [], loading = false }: Activity
     }
     return days;
   }, [data]);
+
+  const format = useMemo(() => new Intl.DateTimeFormat(undefined, { timeZone:'UTC' }), []);
 
   if (loading) {
     return (
@@ -56,12 +57,12 @@ export default function ActivityHeatmap({ data = [], loading = false }: Activity
   };
 
   return (
-    <div style={{ width: '100%', background: 'var(--bg-panel)', backdropFilter: 'blur(12px)', padding: 'clamp(12px, 3vw, 20px)', borderRadius: 12, border: '1px solid var(--border-color)' }}>
+    <div style={{ width: '100%', boxSizing: 'border-box', background: 'var(--bg-panel)', backdropFilter: 'blur(12px)', padding: 'clamp(12px, 3vw, 20px)', borderRadius: 12, border: '1px solid var(--border-color)' }}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 16 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap' }}>
           <div>
             <h3 style={{ fontSize: 'clamp(14px, 2.5vw, 16px)', fontWeight: 600, color: 'var(--text-main)', margin: '0 0 4px 0' }}>Submission History</h3>
-            <p style={{ fontSize: 'clamp(11px, 2vw, 12px)', color: 'var(--text-muted)', margin: 0 }}>Your real-time daily coding consistency</p>
+            <p style={{ fontSize: 'clamp(11px, 2vw, 12px)', color: 'var(--text-muted)', margin: 0 }}>Daily submissions over the last year · UTC</p>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--text-muted)', marginTop: 4 }}>
             <span>Less</span>
@@ -80,7 +81,7 @@ export default function ActivityHeatmap({ data = [], loading = false }: Activity
           {heatmapDays.map((day) => (
             <div
               key={day.date}
-              title={`${day.count} submissions on ${new Date(day.date).toLocaleDateString()}`}
+              title={`${day.count} submissions on ${format.format(new Date(day.date))}`}
               style={{
                 width: 12,
                 height: 12,

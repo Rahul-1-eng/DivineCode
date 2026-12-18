@@ -1,0 +1,120 @@
+import {expect,test} from '@playwright/test';
+
+const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization,content-type','Access-Control-Allow-Methods':'GET, POST, PUT, OPTIONS'};
+test.beforeEach(async({page})=>{
+  await page.addInitScript(()=>Reflect.deleteProperty(Navigator.prototype,'serviceWorker'));
+  await page.route('**/api/auth/session',r=>r.fulfill({json:{}}));
+  await page.route('**/api/auth/api-token',r=>r.fulfill({status:401,json:{}}));
+  await page.route('http://localhost:4000/**',r=>r.fulfill({headers,json:{success:true,contests:[]}}));
+});
+
+test('home is visible with scripts disabled',async({browser,baseURL})=>{
+  const page=await browser.newPage({javaScriptEnabled:false,baseURL});
+  try{
+    await page.goto('/');
+    await expect(page.locator('h1')).toContainText('Train today');
+    expect(await page.locator('h1').evaluate(heading=>{
+      for(let el:Element|null=heading;el;el=el.parentElement)if(getComputedStyle(el).opacity==='0')return false;
+      return true;
+    })).toBe(true);
+  }finally{await page.close();}
+});
+
+test('shortcuts persist, cap at three and reject unknown stored links',async({page})=>{
+  await page.goto('/');
+  await page.evaluate(()=>localStorage.setItem('dc:tool-shortcuts',JSON.stringify(['/unknown','/training','/training'])));
+  await page.reload();
+  const nav=page.getByRole('navigation',{name:'Your shortcuts'});
+  await expect(nav.getByRole('link')).toHaveCount(1);
+  const favorite=(title:string)=>page.getByRole('button',{name:'Favorite '+title,exact:true});
+  await favorite('Incident room').click();
+  await favorite('Project Mentor').click();
+  await favorite('Résumé review').click();
+  await expect(page.getByText(/You have three shortcuts/)).toBeVisible();
+  await expect(nav.getByRole('link')).toHaveCount(3);
+  await favorite('Project Mentor').click();
+  await page.reload();
+  await expect(nav.getByRole('link')).toHaveCount(2);
+  await expect(nav.getByRole('link',{name:'Incident room'})).toHaveAttribute('href','/incident-room');
+});
+
+test('search returns focus and appearance closes outside',async({page})=>{
+  await page.goto('/');
+  const search=page.getByRole('button',{name:'Find a page'});
+  const appearance=page.locator('summary[aria-label="Appearance settings"]');
+  await appearance.click();
+  await expect(page.getByLabel('Color mode')).toBeVisible();
+  await page.locator('h1').click();
+  await expect(page.getByLabel('Color mode')).toBeHidden();
+  await search.click();
+  await expect(page.getByLabel('Search DivineCode')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(search).toBeFocused();
+});
+
+test('sign-in recovery and a single Google redirect with an allowed return page',async({page})=>{
+  let started=0;
+  let destination='';
+  await page.route('**/api/auth/providers',r=>r.fulfill({json:{google:{type:'oauth'},credentials:{type:'credentials'}}}));
+  await page.route('**/api/auth/csrf',r=>r.fulfill({json:{csrfToken:'test'}}));
+  await page.route('**/api/auth/callback/credentials',r=>r.abort());
+  await page.route('**/api/auth/signin/google',async r=>{
+    started++;
+    destination=new URLSearchParams(r.request().postData()||'').get('callbackUrl')||'';
+    await r.fulfill({json:{url:'/status'}});
+  });
+  await page.goto('/signin?next=recruiter&error=AccessDenied');
+  await expect(page.getByRole('main').getByRole('alert')).toContainText('Google');
+  await page.locator('#auth-handle').fill('member');
+  await page.locator('#auth-password').fill('example');
+  await page.getByRole('button',{name:'Show password'}).click();
+  await expect(page.locator('#auth-password')).toHaveAttribute('type','text');
+  await page.locator('button[type=submit]').click();
+  await expect(page.getByRole('main').getByRole('alert')).toContainText('retry');
+  await expect(page.locator('button[type=submit]')).toBeEnabled();
+  await page.getByRole('button',{name:'Continue with Google'}).click();
+  await expect(page).toHaveURL(/\/status$/);
+  expect(started).toBe(1);
+  expect(destination).toBe('/recruiter');
+});
+
+test('support chat retries once on request without duplicating the message',async({page})=>{
+  let count=0;
+  await page.route('**/api/v2/ai/chat',r=>{
+    if(r.request().method()==='OPTIONS')return r.fulfill({headers});
+    count++;
+    return r.fulfill({headers,status:count===1?429:200,json:count===1?{}:{reply:'Pick a topic in Daily practice.'}});
+  });
+  await page.goto('/');
+  await page.getByLabel('Open support chat').click();
+  await page.getByRole('textbox',{name:'Message'}).fill('Where can I start?');
+  await page.getByLabel('Send support message').click();
+  await page.getByRole('button',{name:'Retry message'}).click();
+  await expect(page.getByText('Pick a topic in Daily practice.')).toBeVisible();
+  await expect(page.getByText('Where can I start?')).toHaveCount(1);
+  expect(count).toBe(2);
+  await page.keyboard.press('Escape');
+  await expect(page.getByLabel('Open support chat')).toBeFocused();
+});
+
+test('interview and daily games show feedback only after server grading',async({page})=>{
+  const options=['First selection','Second selection'];
+  await page.route('**/api/v2/interview/questions',r=>r.fulfill({headers,json:[
+    {id:'item',prompt:'Which option?',title:'Example',options,trackId:'sample'}
+  ]}));
+  await page.route('**/api/v2/interview/questions/item/check',r=>r.fulfill({headers,json:{
+    correct:false,correctIndices:[1],explanation:'Explanation from the server'
+  }}));
+  await page.goto('/interview');
+  await expect(page.getByText('Explanation from the server',{exact:false})).toHaveCount(0);
+  await page.getByRole('button',{name:/First selection/}).click();
+  await expect(page.getByText('Explanation from the server',{exact:false})).toBeVisible();
+  await page.route('**/api/v2/ai-dataset',r=>r.fulfill({headers,json:{problems:[]}}));
+  await page.route('**/api/v2/mcqs',r=>r.fulfill({headers,json:[{id:9,type:'logical',question:'Pick one',options}]}));
+  await page.route('**/api/v2/mcqs/check',r=>r.fulfill({headers,json:{score:1,answers:{9:1}}}));
+  await page.goto('/practice');
+  await page.getByRole('button',{name:/Logical & Reasoning/}).click();
+  await page.getByRole('button',{name:/Second selection/}).click();
+  await page.getByRole('button',{name:/Submit Answers/}).click();
+  await expect(page.getByText('Session Complete!')).toBeVisible();
+});

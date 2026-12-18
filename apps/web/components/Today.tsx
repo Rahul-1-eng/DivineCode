@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { localDay, notebookKey, readNotebook } from '../lib/training';
 import { fetchApi } from '../lib/api';
+import Link from 'next/link';
 import Skyline from './Skyline';
 import styles from './Today.module.css';
 
@@ -40,16 +41,23 @@ export default function Today() {
   },[key,status]);
   useEffect(() => {
     const controller = new AbortController();
+    let nextRefresh = 0;
+    let pending = false;
     const refresh = async () => {
-      if (document.hidden) return;
+      if (document.hidden || pending || Date.now() < nextRefresh) return;
+      pending = true;
       try {
         const data = await fetchApi('/api/v2/proxy/live-contests',{requireAuth:false,signal:controller.signal});
         if (!data.success) throw new Error();
         if (!controller.signal.aborted) {
+          nextRefresh = Date.now() + 60000;
           setEvents(data.contests);
           setState(data.stale ? 'Cached schedule' : 'Schedule');
         }
-      } catch { if (!controller.signal.aborted) setState('Schedule unavailable'); }
+      } catch {
+        nextRefresh = Date.now() + 10000;
+        if (!controller.signal.aborted) setState('Schedule unavailable');
+      } finally { pending = false; }
     };
     refresh();
     const interval = setInterval(refresh,300000);
@@ -72,9 +80,9 @@ export default function Today() {
       <div className={styles.line}><strong>{now ? greeting+(name?', '+name:'') : 'Today'}</strong>
         <time>{now?.toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'})}</time></div>
       <div className={styles.line}>
-        <a href="/training">{total ? done===total ? 'Set complete' : 'Resume practice' : 'Start daily practice'} →</a>
+        <Link prefetch={false} href="/training">{total ? done===total ? 'Set complete' : 'Resume practice' : 'Start daily practice'} →</Link>
         {total>0 && <span>{done} of {total} done</span>}
-        {due>0 && <a href="/training?view=review">{due} due for review</a>}
+        {due>0 && <Link prefetch={false} href="/training?view=review">{due} due for review</Link>}
       </div>
       {total>0 && <progress aria-label="Daily set" value={done} max={total}/>}
       <div className={styles.event}>
@@ -83,7 +91,7 @@ export default function Today() {
           <a href={'https://codeforces.com/contest/'+next.id} target="_blank" rel="noreferrer">{next.name} ↗</a>
           <time>{new Date(next.startTimeSeconds*1000).toLocaleString(undefined,{weekday:'short',hour:'numeric',minute:'2-digit',timeZoneName:'short'})}</time>
           {events.length>1 && <details><summary>More contests</summary>{events.filter(e=>e.startTimeSeconds>next.startTimeSeconds).map(e=><a key={e.id} href={'https://codeforces.com/contest/'+e.id} target="_blank" rel="noreferrer">{e.name} · {new Date(e.startTimeSeconds*1000).toLocaleString()}</a>)}</details>}
-        </> : <div className={styles.line}><small>{state==='Schedule'?'No upcoming Codeforces rounds':state}</small><a href="/contests">DivineCode contests →</a></div>}
+        </> : <div className={styles.line}><small>{state==='Schedule'?'No upcoming Codeforces rounds':state}</small><Link prefetch={false} href="/contests">DivineCode contests →</Link></div>}
       </div>
     </div>
   </aside>;

@@ -114,6 +114,29 @@ export default function InterviewPage() {
   }, [selectedTrack, filterStatus]);
 
   const currentQ = filtered[currentIndex];
+  const [checking,setChecking]=useState(false);
+  const [feedback,setFeedback]=useState<{id:string;correct:boolean;correctIndices:number[];explanation?:string}>();
+  const reviewed=selectedOption!==null && !!feedback && feedback.id===currentQ?.id;
+  useEffect(()=>{
+    setSelectedOption(null);
+    setFeedback(undefined);
+    if(currentIndex>=filtered.length)setCurrentIndex(Math.max(0,filtered.length-1));
+  },[currentQ?.id,filtered.length,currentIndex]);
+  async function checkChoice(choice:number){
+    if(checking || !currentQ || reviewed)return;
+    setChecking(true);
+    setSelectedOption(choice);
+    try{
+      const data=await fetchApi('/api/v2/interview/questions/'+encodeURIComponent(currentQ.id)+'/check',{
+        method:'POST',requireAuth:false,body:JSON.stringify({choice}),signal:AbortSignal.timeout(12000)
+      });
+      if(typeof data?.correct!=='boolean'||!Array.isArray(data.correctIndices))throw Error();
+      setFeedback({...data,id:currentQ.id});
+    }catch{
+      setSelectedOption(null);
+      toast.error('Could not check that answer. Try again.');
+    }finally{setChecking(false);}
+  }
 
   const updateProgress = async (qId: string, progressStatus: string) => {
     setProgress(prev => ({ ...prev, [qId]: progressStatus }));
@@ -196,7 +219,7 @@ export default function InterviewPage() {
       <section style={{ maxWidth: 1000, margin: '0 auto' }}>
        <nav style={nav}>
           <a href="/" style={brand}>
-            <img src="/logo.png" alt="DivineCode Logo" style={{ width: 32, height: 32, objectFit: 'contain' }} />
+            <img src="/divinecode.svg" alt="" style={{ width: 32, height: 32, objectFit: 'contain' }} />
             Interview Arena
           </a>
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
@@ -266,7 +289,7 @@ export default function InterviewPage() {
             <div style={{ display: 'grid', gap: 16 }}>
               {loading ? (
                 <div style={{...card, minHeight: 300, display: 'flex', alignItems: 'center', justifyContent: 'center'}}><ContextLoader context="interview" label="Loading the curriculum…" /></div>
-              ) : filtered.length === 0 ? (
+              ) : !currentQ ? (
                 <div style={{...card, textAlign: 'center', color: 'var(--text-muted)', padding: 60}}>No questions match your current filters.</div>
               ) : (
                 <section style={card}>
@@ -306,8 +329,8 @@ export default function InterviewPage() {
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                         {(currentQ.options || []).map((opt: string, i: number) => {
                           const isSelected = selectedOption === i;
-                          const isCorrect = currentQ.correctIndex === i;
-                          const reveal = selectedOption !== null;
+                          const isCorrect = reviewed && feedback?.correctIndices.includes(i);
+                          const reveal = reviewed;
 
                           let styleToUse = option;
                           if (reveal && isCorrect) styleToUse = {...option, border: '1px solid #4ade80', background: 'rgba(34,197,94,.1)'};
@@ -315,7 +338,7 @@ export default function InterviewPage() {
                           else if (isSelected) styleToUse = selected;
 
                           return (
-                            <button key={i} disabled={reveal} onClick={() => setSelectedOption(i)} style={{...styleToUse, opacity: reveal && !isCorrect && !isSelected ? 0.6 : 1}}>
+                            <button key={i} disabled={reveal||checking} onClick={() => checkChoice(i)} style={{...styleToUse, opacity: reveal && !isCorrect && !isSelected ? 0.6 : 1}}>
                               <span style={{ fontWeight: 'bold', marginRight: 15, color: reveal && isCorrect ? 'var(--tone-positive, #4ade80)' : 'var(--accent-primary)', fontSize: 16 }}>{String.fromCharCode(65 + i)}.</span>
                               <span style={{ fontSize: 16 }}>{opt}</span>
                             </button>
@@ -323,13 +346,14 @@ export default function InterviewPage() {
                         })}
                       </div>
                       
-                      {selectedOption !== null && (
-                        <div style={{ marginTop: 24, padding: 20, borderRadius: 16, background: selectedOption === currentQ.correctIndex ? 'rgba(34,197,94,.1)' : 'rgba(248,113,113,.1)', border: `1px solid ${selectedOption === currentQ.correctIndex ? 'rgba(34,197,94,.3)' : 'rgba(248,113,113,.3)'}` }}>
-                          <strong style={{ color: selectedOption === currentQ.correctIndex ? 'var(--tone-positive, #4ade80)' : 'var(--tone-danger, #f87171)', fontSize: 18 }}>
-                            {selectedOption === currentQ.correctIndex ? '✅ Correct! Marking as Mastered.' : `❌ Incorrect. The correct answer was ${String.fromCharCode(65 + currentQ.correctIndex)}.`}
+                      {checking&&<p role="status">Checking answer…</p>}
+                      {reviewed && (
+                        <div style={{ marginTop: 24, padding: 20, borderRadius: 16, background: feedback?.correct ? 'rgba(34,197,94,.1)' : 'rgba(248,113,113,.1)', border: `1px solid ${feedback?.correct ? 'rgba(34,197,94,.3)' : 'rgba(248,113,113,.3)'}` }}>
+                          <strong style={{ color: feedback?.correct ? 'var(--tone-positive, #4ade80)' : 'var(--tone-danger, #f87171)', fontSize: 18 }}>
+                            {feedback?.correct ? 'Correct!' : 'Review your answer. Accepted choices include '+feedback?.correctIndices.map(index=>String.fromCharCode(65+index)).join(', ')+'.'}
                           </strong>
-                          {currentQ.expectedAnswer && (
-                            <p style={{ marginTop: 12, color: 'var(--text-main)', fontSize: 15, lineHeight: 1.6 }}><b>Explanation:</b> {currentQ.expectedAnswer}</p>
+                          {feedback?.explanation && (
+                            <p style={{ marginTop: 12, color: 'var(--text-main)', fontSize: 15, lineHeight: 1.6 }}><b>Explanation:</b> {feedback?.explanation}</p>
                           )}
                         </div>
                       )}
@@ -340,15 +364,15 @@ export default function InterviewPage() {
 
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 35, borderTop: '1px solid var(--border-color)', paddingTop: 25, flexWrap: 'wrap', gap: 15 }}>
                     <button 
-                      disabled={currentIndex === 0} 
+                      disabled={checking||currentIndex === 0} 
                       onClick={() => { if(currentIndex > 0) { setCurrentIndex(c => c - 1); setSelectedOption(null); } }} 
                       style={{...ghostBtn, padding: '12px 24px', fontSize: 16, opacity: currentIndex === 0 ? 0.3 : 1}}
                     >← Previous</button>
                     
                     <button 
-                      disabled={currentIndex === filtered.length - 1} 
+                      disabled={checking||currentIndex === filtered.length - 1} 
                       onClick={() => { 
-                         if (!isMockMode && selectedOption === currentQ.correctIndex && progress[currentQ.id] !== 'REVIEWING') {
+                         if (!isMockMode && reviewed && feedback?.correct && progress[currentQ.id] !== 'REVIEWING') {
                             updateProgress(currentQ.id, 'MASTERED');
                          }
                          setCurrentIndex(c => c + 1); 

@@ -30,7 +30,7 @@ test('a route 404 links to diagnostics and does not assert a specific server ver
   await page.route('**/api/v2/release',r=>r.fulfill({headers,status:404,json:{}}));
   await page.goto('/status');
   await expect(page.getByText(/Route missing/)).toBeVisible();
-  await page.route('**/api/v2/release',r=>r.fulfill({headers,json:{contract:6,app:'DivineCode',revision:'abcd1234',features:['training','project','resume','results','interview','incident']}}));
+  await page.route('**/api/v2/release',r=>r.fulfill({headers,json:{contract:7,app:'DivineCode',revision:'abcd1234',features:['training','project','resume','results','interview','incident','practice-grading','home-summary']}}));
   await page.getByRole('button',{name:'Check again'}).click();
   await expect(page.getByText(/Compatible · abcd1234/)).toBeVisible();
 });

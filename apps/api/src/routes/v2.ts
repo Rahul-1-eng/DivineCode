@@ -195,73 +195,29 @@ export function mountV2Routes(app: Express, io: Server) {
     return res.json(await upcomingContests());
   }));
 
-  io.on('connection', (socket) => {
-    socket.on('joinContest', (contestId) => socket.join(`contest:${contestId}`));
-    socket.on('joinTeam', (teamId) => socket.join(`team:${teamId}`));
-    
-    socket.on('sendLobbyMessage', (data) => {
-      io.to(`contest:${data.contestId}`).emit('lobbyMessage', data);
-    });
+  // Chat, code and voice are registered once by setupContestSockets in index.ts.
+  const publicGames = mcqQuestions.map(({id,question,options,type,concept}) =>
+    ({id,question,options,type,concept}));
+  router.get('/mcqs', (_req,res) => res.json(publicGames));
 
-    socket.on('sendTeamMessage', async (data) => {
-      try {
-        const message = await prisma.teamMessage.create({
-          data: { contestId: data.contestId, teamId: data.teamId, senderId: data.senderId, content: data.content },
-          include: { 
-            sender: { 
-              select: { 
-                id: true, 
-                username: true, 
-                email: true,
-                name: true,
-                avatarUrl: true 
-              } 
-            } 
-          }
-        });
-        const formattedMessage = {
-          ...message,
-          sender: message.sender ? {
-            id: message.sender.id,
-            username: message.sender.username,
-            email: message.sender.email,
-            name: message.sender.name,
-            avatarUrl: message.sender.avatarUrl
-          } : null
-        };
-        io.to(`team:${data.teamId}`).emit('teamMessage', formattedMessage);
-      } catch (err) { console.error('[TeamMessage Error]', err); }
-    });
-
-    socket.on('join-voice', (teamId) => {
-      socket.join(`voice:${teamId}`);
-      socket.to(`voice:${teamId}`).emit('user-joined-voice', socket.id);
-    });
-
-    socket.on('voice-offer', ({ to, offer }) => {
-      io.to(to).emit('voice-offer', { from: socket.id, offer });
-    });
-
-    socket.on('voice-answer', ({ to, answer }) => {
-      io.to(to).emit('voice-answer', { from: socket.id, answer });
-    });
-
-    socket.on('voice-ice-candidate', ({ to, candidate }) => {
-      io.to(to).emit('voice-ice-candidate', { from: socket.id, candidate });
-    });
-
-    socket.on('leave-voice', (teamId) => {
-      socket.leave(`voice:${teamId}`);
-      socket.to(`voice:${teamId}`).emit('user-left-voice', socket.id);
-    });
-  });
-
-  router.get('/mcqs', (req, res) => {
-    try {
-      res.json(mcqQuestions);
-    } catch (error) {
-      res.status(500).json({ error: "Failed to load logical games dataset." });
+  // Unrated practice only. Competitive grading stays separate.
+  const logicalAnswers = z.array(z.object({
+    id:z.number().int(), choice:z.number().int().nonnegative()
+  }).strict()).min(1).max(5);
+  router.post('/mcqs/check', (req,res) => {
+    res.set('Cache-Control','private, no-store');
+    const input = logicalAnswers.safeParse(req.body);
+    if(!input.success) return res.status(400).json({error:'Choose an option for each puzzle.'});
+    const answers:Record<number,number> = {};
+    let score = 0;
+    for(const {id,choice} of input.data){
+      const puzzle = mcqQuestions.find(q=>q.id===id && q.type==='logical');
+      if(!puzzle || choice>=puzzle.options.length || id in answers)
+        return res.status(400).json({error:'Check the puzzle selection and try again.'});
+      answers[id]=puzzle.correctIndex;
+      if(choice===puzzle.correctIndex) score++;
     }
+    return res.json({score,answers});
   });
 
   router.post('/contests/:id/register', asyncRoute(async (req, res) => {
