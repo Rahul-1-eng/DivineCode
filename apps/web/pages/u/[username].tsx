@@ -190,7 +190,7 @@ export default function PublicProfile() {
                           <td style={{ padding: '16px 8px', color: 'var(--text-main)' }}>#{match.rank}</td>
                           <td style={{ padding: '16px 8px', color: 'var(--text-main)' }}>{match.solved}</td>
                           <td style={{ padding: '16px 8px', fontWeight: 'bold', color: match.ratingDelta > 0 ? 'var(--tone-positive, #4ade80)' : match.ratingDelta < 0 ? 'var(--tone-danger, #f87171)' : 'var(--text-muted)' }}>
-                            {!match.isRated ? 'Unrated' : match.ratingDelta == null ? '—' : (match.ratingDelta>0 ? '+' : '')+match.ratingDelta}
+                            {!match.isRated ? 'Unrated' : match.ratingDelta == null ? '—' : (match.communityRated?'Community ':'') + (match.ratingDelta>0 ? '+' : '')+match.ratingDelta}
                           </td>
                           <td style={{ padding: '16px 8px', fontWeight: 'bold', color: 'var(--tone-gold, #fbbf24)' }}>
                             {match.coinsEarned == null ? '—' : (match.coinsEarned>0 ? '+' : '')+match.coinsEarned}

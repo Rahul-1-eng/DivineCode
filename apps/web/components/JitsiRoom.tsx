@@ -23,6 +23,7 @@ interface JitsiRoomProps {
   onLeave?: () => void;
 }
 
+const videoHost=process.env.NEXT_PUBLIC_JITSI_HOST || 'meet.jit.si';
 let scriptPromise: Promise<void> | null = null;
 function loadJitsiScript(): Promise<void> {
   if (typeof window === 'undefined') return Promise.resolve();
@@ -30,10 +31,11 @@ function loadJitsiScript(): Promise<void> {
   if (!scriptPromise) {
     scriptPromise = new Promise((resolve, reject) => {
       const script = document.createElement('script');
-      script.src = 'https://meet.jit.si/external_api.js';
+      script.src = 'https://'+videoHost+'/external_api.js';
+      const timeout=setTimeout(()=>{script.remove();scriptPromise=null;reject(new Error('Video service did not respond.'));},15000);
       script.async = true;
-      script.onload = () => resolve();
-      script.onerror = () => { scriptPromise = null; reject(new Error('Could not load the video engine.')); };
+      script.onload = () => {clearTimeout(timeout);if(window.JitsiMeetExternalAPI)resolve();else{scriptPromise=null;reject(new Error('Video service unavailable.'));}};
+      script.onerror = () => { clearTimeout(timeout);scriptPromise = null; reject(new Error('Could not load the video engine.')); };
       document.body.appendChild(script);
     });
   }
@@ -45,6 +47,22 @@ export default function JitsiRoom({ roomName, displayName, subject, onLeave }: J
   const apiRef = useRef<any>(null);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [online,setOnline]=useState(true);
+  const [devices,setDevices]=useState('');
+  useEffect(()=>{
+    const update=()=>setOnline(navigator.onLine);
+    update();window.addEventListener('online',update);window.addEventListener('offline',update);
+    return ()=>{window.removeEventListener('online',update);window.removeEventListener('offline',update);};
+  },[]);
+  async function checkDevices(){
+    setDevices('Checking devices…');
+    try{
+      const stream=await navigator.mediaDevices.getUserMedia({audio:true,video:true});
+      const ok=stream.getAudioTracks().length && stream.getVideoTracks().length;
+      stream.getTracks().forEach(track=>track.stop());
+      setDevices(ok?'Camera and microphone ready. Test stopped.':'Check your camera and microphone.');
+    }catch{setDevices('Check device access in browser settings. You can still join muted.');}
+  }
   const [connected, setConnected] = useState(false);
   const leaveRef = useRef(onLeave);
   leaveRef.current = onLeave;
@@ -58,7 +76,7 @@ export default function JitsiRoom({ roomName, displayName, subject, onLeave }: J
     loadJitsiScript().then(() => {
       if (disposed || !containerRef.current || !window.JitsiMeetExternalAPI) return;
 
-      apiRef.current = new window.JitsiMeetExternalAPI('meet.jit.si', {
+      apiRef.current = new window.JitsiMeetExternalAPI(videoHost, {
         roomName,
         parentNode: containerRef.current,
         width: '100%',
@@ -84,6 +102,8 @@ export default function JitsiRoom({ roomName, displayName, subject, onLeave }: J
 
       if (subject) apiRef.current.executeCommand('subject', subject);
       apiRef.current.on('videoConferenceJoined', () => { if (!disposed) setConnected(true); });
+      apiRef.current.on('cameraError',()=>{if(!disposed)setDevices('Camera unavailable. Check permissions.');});
+      apiRef.current.on('micError',()=>{if(!disposed)setDevices('Microphone unavailable. Check permissions.');});
       apiRef.current.on('readyToClose', leave);
       apiRef.current.on('videoConferenceLeft', leave);
     }).catch((err: Error) => { if (!disposed) setError(err.message); });
@@ -101,10 +121,18 @@ export default function JitsiRoom({ roomName, displayName, subject, onLeave }: J
   if (error) {
     return (
       <div style={{ width: '100%', height: '100%', display: 'grid', placeItems: 'center', background: '#0f172a', color: '#f87171', padding: 30, textAlign: 'center' }}>
-        <div role="alert">{error}<p>Check your connection, then retry the video engine.</p><button onClick={()=>setAttempt(a=>a+1)}>Retry connection</button></div>
+        <div role="alert">{error}<p>Check your connection, then retry the video engine.</p><button onClick={()=>{setError(null);setAttempt(a=>a+1);}}>Retry connection</button></div>
       </div>
     );
   }
 
-  return <div style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column', background: 'var(--bg-panel-solid)' }}><div role="status" style={{padding: '8px 12px', fontSize: 13, color:'var(--text-muted)'}}>{connected ? 'Connected · Meeting controls available' : 'Preparing video room · Choose camera and microphone before joining'}</div><div ref={containerRef} style={{ flex: 1, minHeight: 0, background: '#0f172a' }} /></div>;
+  return <div style={{height:'100%',display:'flex',flexDirection:'column',background:'var(--bg-panel-solid)'}}>
+    <div role="status" style={{display:'flex',flexWrap:'wrap',gap:10,padding:10,fontSize:13,color:'var(--text-muted)',alignItems:'center'}}>
+      {!online?'Offline · waiting for your network':connected?'Connected':'Choose your camera and microphone before joining.'}
+      {!connected && <button onClick={checkDevices}>Check camera &amp; mic</button>}
+      <button disabled={!online} onClick={()=>{setDevices('');setAttempt(a=>a+1);}}>Reconnect</button>
+      {devices}
+    </div>
+    <div ref={containerRef} style={{flex:1,minHeight:0,background:'#0f172a'}}/>
+  </div>;
 }

@@ -12,7 +12,7 @@ const requestSchema = z.object({
   mode: z.enum(['krishna', 'drona', 'arjun']),
   days: z.number().int().min(1).max(90),
 });
-const planSchema = z.object({
+export const projectPlanSchema = z.object({
   title: z.string().max(180),
   explanation: z.string().max(2500),
   analogy: z.string().max(1200),
@@ -49,7 +49,7 @@ projectMentorRouter.post('/plan', async (req, res) => {
         generationConfig: { responseMimeType: 'application/json', maxOutputTokens: 6500 }
       }, 18000);
       const content = response.candidates?.[0]?.content?.parts?.map((p: any) => p.text || '').join('') || '';
-      const plan = planSchema.safeParse(JSON.parse(content.replace(/^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$/g, '')));
+      const plan = projectPlanSchema.safeParse(JSON.parse(content.replace(/^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$/g, '')));
       if (plan.success) return res.json({ success: true, plan: plan.data });
     } catch { /* try a configured fallback without disclosing provider credentials */ }
   }

@@ -1,3 +1,4 @@
+import AppearanceSettings from '../../../components/AppearanceSettings';
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/router';
 import { useSession } from 'next-auth/react';
@@ -6,13 +7,32 @@ import FeedbackModal from '../../../components/FeedbackModal';
 import css from '../../../components/Training.module.css';
 
 type Result = {
-  contestName:string; date:string; team:boolean; rank:number|null; solved:number; individualSolved:number;
+  communityRated:boolean; contestName:string; date:string; team:boolean; rank:number|null; solved:number; individualSolved:number;
   score:number; penalty:number; coins:number|null; ratingBefore:number|null; ratingAfter:number|null;
   ratingStatus:'rated'|'organizer'|'unofficial'|'unrated'|'missing';
   missed:string[];
+  earlierAttempts?:boolean;
+  replay?:{minute:number;label:string;verdict:string}[];
 };
 
 function signed(n:number) { return n>0 ? '+'+n : String(n); }
+
+function Replay({attempts,earlier}:{attempts:NonNullable<Result['replay']>;earlier?:boolean}){
+  const [index,select]=useState(attempts.length-1);
+  const current=attempts[index]||attempts[attempts.length-1];
+  return <section className={css.panel} style={{marginTop:20}}>
+    <h2>Your submission timeline</h2>
+    <p>{earlier?'Last 120 attempts. ':''}Move the slider to review your verdicts in order. Only your own attempts appear here.</p>
+    <div aria-hidden="true" style={{display:'flex',alignItems:'end',gap:2,height:38}}>
+      {attempts.map((a,i)=><span key={i} style={{flex:1,height:a.verdict==='ACCEPTED'?34:16,borderRadius:3,
+        background:a.verdict==='ACCEPTED'?'var(--tone-positive,#36a981)':'var(--text-muted)',
+        opacity:i===index?1:.42,outline:i===index?'2px solid var(--text-main)':'none'}}/>)}
+    </div>
+    <input aria-label="Submission number" style={{width:'100%',margin:'16px 0'}} type="range"
+      min={1} max={attempts.length} value={index+1} disabled={attempts.length===1} onChange={e=>select(+e.target.value-1)}/>
+    <div aria-live="polite">Attempt {index+1} of {attempts.length} · Minute {current.minute} · <strong>{current.label} · {current.verdict.replace(/_/g,' ').toLowerCase()}</strong></div>
+  </section>;
+}
 
 export default function ContestResults() {
   const router = useRouter();
@@ -35,7 +55,7 @@ export default function ContestResults() {
   },[id,status,session?.user?.email,reload,router]);
   const before=result?.ratingBefore, after=result?.ratingAfter;
   return <main className={css.wrap} style={{maxWidth:910}}>
-    <nav><a href="/">DivineCode</a><a href={link}>Back to contest</a><a href="/profile">My profile</a></nav>
+    <nav><a href="/">DivineCode</a><a href={link}>Back to contest</a><a href="/profile">My profile</a><AppearanceSettings inline/></nav>
     {error ? <section className={css.panel}><h1>Results unavailable</h1><p role="alert">{error}</p>
       <button onClick={()=>setReload(n=>n+1)}>Retry</button></section> : !result ? <p role="status">Loading contest results…</p> :
     <>
@@ -44,7 +64,7 @@ export default function ContestResults() {
         <small>Final standings · {new Date(result.date).toLocaleDateString()}</small>
         <h1>{result.contestName}</h1>
         {before!=null && after!=null ? <>
-          <p>Global rating</p>
+          <p>{result.communityRated?'Community':'Official'} rating</p>
           <strong style={{fontSize:'clamp(26px,5vw,46px)'}}>{before} → {after} ({signed(after-before)})</strong>
           {before===after && <p>Your Elo stayed the same. A contest with no eligible opponents or a result close to your expected score can give a zero change.</p>}
         </> : <p>{result.ratingStatus==='unrated' ? 'This contest was unrated. Your global rating stays the same.'
@@ -65,6 +85,7 @@ export default function ContestResults() {
           <a href="/profile">View rating history</a>
         </div>
       </section>
+      {!!result.replay?.length && <Replay key={id} attempts={result.replay} earlier={result.earlierAttempts}/>}
       <section className={css.panel} style={{marginTop:20}}>
         <h2>After the contest</h2>
         {result.missed.length>0 && <p>{result.missed.length} unsolved Codeforces {result.missed.length===1?'problem':'problems'} · {result.missed.join(', ')}</p>}

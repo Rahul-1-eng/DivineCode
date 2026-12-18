@@ -1,3 +1,4 @@
+import {setupDistributedDuels} from './distributedDuel';
 /**
  * @file duelSocketService.ts
  * @author Rahul Kumar Sahoo
@@ -87,6 +88,12 @@ export function setupDuelSockets(io: Server) {
     };
   }
 
+  if(process.env.DUEL_DISTRIBUTED_ENABLED==='true'){
+    return setupDistributedDuels(io,resolvePlayer,room=>saveDuelResults({
+      roomId:room.roomId,startedAt:new Date(room.started),players:room.players
+    }));
+  }
+
   setInterval(async () => {
     matchmakingQueue = matchmakingQueue.filter((player) => player.socket.connected);
     if (matchmakingInProgress || matchmakingQueue.length < 2) return;
@@ -164,7 +171,7 @@ export function setupDuelSockets(io: Server) {
       state.finished = true;
       try {
         await saveDuelResults(state);
-        if (process.env.DUEL_PERSISTED_RESULTS_ENABLED !== 'true') {
+        if (process.env.DUEL_PERSISTED_RESULTS_ENABLED === 'false' && process.env.DUEL_DISTRIBUTED_ENABLED !== 'true') {
           const cleanup = setTimeout(() => {
             if (activeRooms.get(state.roomId) === state) activeRooms.delete(state.roomId);
           }, 5 * 60 * 1000);
@@ -237,11 +244,13 @@ export function setupDuelSockets(io: Server) {
     }
   }
 
-  async function saveDuelResults(state: DuelState) {
+  async function saveDuelResults(state: Pick<DuelState,'roomId'|'startedAt'|'resultSavePromise'> & {
+    players: Pick<Player,'id'|'userId'|'name'|'rating'|'score'|'attempts'>[]
+  }) {
     if (state.resultSavePromise) return state.resultSavePromise;
 
     const save = async () => {
-      if (process.env.DUEL_PERSISTED_RESULTS_ENABLED !== 'true') {
+      if (process.env.DUEL_PERSISTED_RESULTS_ENABLED === 'false' && process.env.DUEL_DISTRIBUTED_ENABLED !== 'true') {
         const sortedPlayers = [...state.players].sort((a, b) => b.score - a.score);
         const isDraw = sortedPlayers[0].score === sortedPlayers[1].score;
         for (let index = 0; index < sortedPlayers.length; index += 1) {
@@ -255,7 +264,7 @@ export function setupDuelSockets(io: Server) {
           await prisma.$transaction([
             prisma.user.update({
               where: { id: player.userId },
-              data: { rating: { increment: ratingChange }, coins: { increment: coinReward } }
+              data: { duelRating: { increment: ratingChange }, coins: { increment: coinReward } }
             }),
             prisma.activityLog.create({
               data: {
@@ -627,18 +636,22 @@ export function setupDuelSockets(io: Server) {
     });
 
     socket.on('webrtc:offer', ({ roomId, offer }) => {
+      if(!activeRooms.get(roomId)?.players.some(p=>p.id===socket.id))return;
       socket.to(roomId).emit('webrtc:offer', { senderId: socket.id, offer });
     });
 
     socket.on('webrtc:answer', ({ roomId, answer }) => {
+      if(!activeRooms.get(roomId)?.players.some(p=>p.id===socket.id))return;
       socket.to(roomId).emit('webrtc:answer', { senderId: socket.id, answer });
     });
 
     socket.on('webrtc:ice-candidate', ({ roomId, candidate }) => {
+      if(!activeRooms.get(roomId)?.players.some(p=>p.id===socket.id))return;
       socket.to(roomId).emit('webrtc:ice-candidate', { senderId: socket.id, candidate });
     });
 
     socket.on('webrtc:leave', ({ roomId }) => {
+      if(!activeRooms.get(roomId)?.players.some(p=>p.id===socket.id))return;
       socket.to(roomId).emit('webrtc:leave', { senderId: socket.id });
     });
 

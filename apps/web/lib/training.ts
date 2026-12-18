@@ -5,7 +5,7 @@ export type SetData = {
   problems:CatalogProblem[]; fetchedAt:number; stale:boolean; retry?:CatalogProblem[];
   personalized?:boolean; tried?:number; solved?:number; focus?:{topic:string;tried:number;solved:number}[];
 };
-export type Entry = { problem:CatalogProblem; saved?:boolean; done?:string; due?:string; stage?:number };
+export type Entry = { problem:CatalogProblem; saved?:boolean; done?:string; due?:string; stage?:number; note?:string };
 export type Notebook = {
   choices:Choices; entries:Record<string,Entry>;
   daily?:{day:string; data:SetData};

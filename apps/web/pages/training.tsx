@@ -1,3 +1,7 @@
+import AppearanceSettings from '../components/AppearanceSettings';
+import AccountCopy from '../components/AccountCopy';
+import Coach from '../components/Coach';
+import learning from '../components/Learning.module.css';
 import { useEffect, useRef, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/router';
@@ -38,7 +42,7 @@ function Workspace({storage, signedIn, ids, review}:{storage:string; signedIn:bo
   const due = values.filter(e => e.due && e.due<=today).length;
   const reviewList = values.filter(e=>e.due).sort((a,b)=>a.due!.localeCompare(b.due!));
   const problems = tab==='Today' ? data?.problems || [] : tab==='Retry' ? data?.retry || []
-    : tab==='Saved' ? values.filter(e=>e.saved).map(e=>e.problem) : reviewList.map(e=>e.problem);
+    : tab==='Saved' ? values.filter(e=>e.saved || e.note).map(e=>e.problem) : reviewList.map(e=>e.problem);
 
   const selection = problems.slice(0,26).map(p=>p.id).join(',');
   const total = data?.problems.length || 0;
@@ -94,7 +98,7 @@ function Workspace({storage, signedIn, ids, review}:{storage:string; signedIn:bo
   function mark(problem:CatalogProblem,action:Parameters<typeof record>[1]) {
     const entries = {...latest.current.entries};
     const changed = record(entries[problem.id] || {problem},action);
-    if (!changed.saved && !changed.done && !changed.due) delete entries[problem.id];
+    if (!changed.saved && !changed.done && !changed.due && !changed.note) delete entries[problem.id];
     else entries[problem.id]=changed;
     persist({...latest.current,entries});
     setCopy('');
@@ -110,7 +114,7 @@ function Workspace({storage, signedIn, ids, review}:{storage:string; signedIn:bo
     load({...choices,round:0});
   }
   return <main className={css.wrap}>
-    <nav><a href="/">DivineCode</a><a href="/practice">Practice hub</a><a href="/contests">Contests</a></nav>
+    <nav><a href="/">DivineCode</a><a href="/practice">Practice hub</a><a href="/contests">Contests</a><a href="/clubs">Clubs</a><AppearanceSettings inline/></nav>
     <header className={css.banner}>
       <div>
         <small>{now.toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'})}</small>
@@ -120,6 +124,10 @@ function Workspace({storage, signedIn, ids, review}:{storage:string; signedIn:bo
       </div>
       <Skyline hour={now.getHours()+now.getMinutes()/60} progress={total ? done/total : 0}/>
     </header>
+    {!ids && <Coach book={book} data={data} start={(topic,target,size)=>build({...options,topic,target,size})}/>}
+    {signedIn && !ids && <AccountCopy kind="notebook" value={{choices:book.choices,entries:book.entries}} restore={copy=>{
+      active.current?.abort();persist(copy);setOptions(copy.choices);setTab('Today');void load(copy.choices);
+    }}/>}
     {ids ? <a href="/training">← Back to my daily practice</a> :
       <form className={css.filters} onSubmit={e=>{e.preventDefault();build(options)}}>
         <label>Topic<select value={options.topic} onChange={e=>setOptions({...options,topic:e.target.value})}>
@@ -143,6 +151,7 @@ function Workspace({storage, signedIn, ids, review}:{storage:string; signedIn:bo
         {copy && <label>Copy practice link<input value={copy} readOnly onFocus={e=>e.target.select()}/></label>}
         {tab==='Today' && !ids && data && <p>{LABELS[book.choices.topic]||book.choices.topic} · {Math.max(800,book.choices.target-200)}–{Math.min(3500,book.choices.target+200)} rating{total>0 && total<book.choices.size?' · Only '+total+' available':''}</p>}
         {problems.length>0 && <div className={css.actions}>
+          <a href={'/clubs?set='+selection}>Club challenge</a>
           <button onClick={share}>Copy set link</button>
           <a href={'/contests/create?set='+selection}>Use in contest →</a>
           {!ids && tab==='Today' && <button disabled={busy} onClick={()=>load({...book.choices,round:(book.choices.round+1)%10000},true)}>Different problems</button>}
@@ -168,6 +177,16 @@ function Workspace({storage, signedIn, ids, review}:{storage:string; signedIn:bo
               </>}
               <details><summary>Show tags</summary><p>{p.tags.join(' · ') || 'No tags'}</p></details>
             </div>
+            <details className={learning.note}>
+              <summary>{e.note?'Review your mistake':'Add a mistake note'}</summary>
+              <textarea aria-label={'Note for '+p.id} maxLength={1000} placeholder="What went wrong? Which case will you try first next time?" value={e.note||''} onChange={event=>{
+                const note=event.target.value;
+                const entries={...latest.current.entries,[p.id]:{...e,note}};
+                if(!note && !e.done && !e.saved && !e.due && tab!=='Saved')delete entries[p.id];
+                persist({...latest.current,entries});
+              }}/>
+              <small>Find notes in Saved. Set links never include notes.</small>
+            </details>
           </article>;
         })}
         {data && <p><small>Codeforces catalog · {new Date(data.fetchedAt).toLocaleString()}{data.stale || Date.now()-data.fetchedAt>=900000?' · Cached':''}</small></p>}
@@ -180,7 +199,7 @@ function Workspace({storage, signedIn, ids, review}:{storage:string; signedIn:bo
             const n = values.filter(e=>e.done===date).length;
             return <div key={date} title={date}><strong data-active={!!n}>{n}</strong><small>{new Date(date+'T12:00:00').toLocaleDateString(undefined,{weekday:'short'})}</small></div>;
           })}</div>
-          <p>Checkmarks and reminders stay in this browser. They never change your rating.</p>
+          <p>Checkmarks and reminders are saved locally. They never change your rating.</p>
         </section>
         {!ids && <section className={css.panel}>
           <h2>Contest practice</h2>

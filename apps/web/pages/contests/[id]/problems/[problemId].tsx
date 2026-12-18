@@ -56,7 +56,17 @@ export default function ContestProblemWorkspace() {
   const { resolvedTheme } = useTheme();
   
   const [contest, setContest] = useState<any>(null);
-  const [code, setCode] = useState('// Write your solution here...');
+  const [code, setCode] = useState('');
+  const [draftLabel,setDraftLabel]=useState('');
+  const [online,setOnline]=useState(true);
+  const [backup,setBackup]=useState('');
+  const instance=useRef<any>(null);
+  useEffect(()=>{
+    const update=()=>setOnline(navigator.onLine);
+    update();
+    window.addEventListener('online',update); window.addEventListener('offline',update);
+    return ()=>{window.removeEventListener('online',update);window.removeEventListener('offline',update);};
+  },[]);
   const [language, setLanguage] = useState('cpp');
   
   const [activeTab, setActiveTab] = useState<'cph' | 'terminal'>('cph');
@@ -102,27 +112,24 @@ export default function ContestProblemWorkspace() {
 
   useEffect(() => {
     if (!id || !session?.user?.email) return;
-    fetchApi(`/api/v2/contests/${id}?viewerEmail=${session.user.email}`)
+    const controller=new AbortController();
+    setIsLoading(true);
+    fetchApi(`/api/v2/contests/${id}`,{signal:controller.signal})
       .then(data => {
         const cData = data.data || data;
-        if (!cData.viewerMember && session?.user && (cData.participants || cData.members)) {
-          const arr = cData.participants || cData.members || [];
-          cData.viewerMember = arr.find((p: any) => 
-            (session.user?.email && p.user?.email === session.user?.email) || 
-            (session.user?.name && p.displayName === session.user?.name)
-          );
-        }
         setContest(cData);
         setIsLoading(false);
         setMessages([]);
         setSelectedOptions([]);
       })
-      .catch((err) => {
-        setIsLoading(false);
+      .catch(() => {
+        if(!controller.signal.aborted){ setContest(null); setIsLoading(false); }
       });
-  }, [id, session]);
+    return ()=>controller.abort();
+  }, [id, session?.user?.email]);
 
   const problemIdStr = Array.isArray(problemId) ? problemId[0] : problemId;
+  const draftKey=JSON.stringify(['dc-draft-v1',session?.user?.email,id,problemIdStr,contest?.viewerMember?.teamId||'solo',language]);
   const problem = useMemo(() => contest?.problems?.find((p: any) => p.id === problemIdStr), [contest, problemIdStr]);
   const timer = useContestTimer(new Date(contest?.startTime || 0), new Date(contest?.endTime || 0));
   
@@ -823,8 +830,8 @@ export default function ContestProblemWorkspace() {
         <div style={{ display: 'flex', gap: 10, flex: '1 0 auto', justifyContent: 'flex-end' }}>
           {!isMCQ && (
             <>
-              <button onClick={handleAiDebug} disabled={aiDebuggerLoading} style={{...ghostBtn, borderColor: '#a855f7', color: 'var(--tone-violet, #a855f7)'}}>
-                {aiDebuggerLoading ? '🤖 Analyzing...' : '🤖 AI Debug'}
+              <button onClick={handleAiDebug} disabled={aiDebuggerLoading || (contest?.isRated && contest?.status!=='ENDED')} style={{...ghostBtn, borderColor: '#a855f7', color: 'var(--tone-violet, #a855f7)'}}>
+                {contest?.isRated && contest?.status!=='ENDED'?'AI off for rated play':aiDebuggerLoading?'Analyzing…':'AI Debug'}
               </button>
               <select value={language} onChange={(e) => setLanguage(e.target.value)} style={selectBox}>
                 <option value="cpp">C++ 17</option>
@@ -834,7 +841,7 @@ export default function ContestProblemWorkspace() {
               <button onClick={sendToCPH} style={{...ghostBtn, borderColor: '#10b981', color: 'var(--tone-positive, #10b981)'}}>⚡ Send to CPH</button>
               <button onClick={runAllTestcases} style={ghostBtn}>Run Test Cases</button>
               <button onClick={runCustomCode} style={runBtn}>Terminal ▶</button>
-              <button onClick={handleSubmitCode} disabled={submitting} style={submitBtn}>{submitting ? 'Judging...' : 'Submit 🚀'}</button>
+              <button onClick={handleSubmitCode} disabled={submitting || !online || !code.trim()} style={submitBtn}>{submitting ? 'Judging...' : 'Submit 🚀'}</button>
             </>
           )}
         </div>
@@ -917,46 +924,61 @@ export default function ContestProblemWorkspace() {
           </section>
           
           <section className="workspace-right" style={{ background: 'var(--bg-main)' }}>
-            <div style={{ height: '65%' }}>
-              <Editor 
+            <div style={{height:30,display:'flex',alignItems:'center',gap:12,paddingInline:12,fontSize:12,background:'var(--bg-panel-solid)',color:'var(--text-muted)'}}>
+              <span role="status">{online?draftLabel:'Offline · Submissions paused'}</span>
+              {backup && <button onClick={()=>{if(instance.current && !instance.current.getValue().trim()){instance.current.setValue(backup);setBackup('');}else toast.error('The team editor already contains code.');}}>Restore previous draft</button>}
+            </div>
+            <div style={{ height: 'calc(65% - 30px)' }}>
+              <Editor key={draftKey} 
                 height="100%" 
                 theme={editorTheme} 
                 language={monacoLanguage} 
                 options={{ fontSize: 15, minimap: { enabled: false }, padding: { top: 16 } }} 
-                onMount={async (editor, monaco) => {
-                  const Y = await import('yjs');
-                  const { WebrtcProvider } = await import('y-webrtc');
-                  const { MonacoBinding } = await import('y-monaco');
-
-                  const ydoc = new Y.Doc();
-                  const roomName = `divinecode-${contest?.viewerMember?.teamId || id}-${problemIdStr}`;
-                  
-                  const provider = new WebrtcProvider(roomName, ydoc, { 
-                    signaling: ['wss://signaling.yjs.dev'] 
+                onMount={async editor=>{
+                  instance.current=editor;
+                  setBackup('');
+                  let previous='';
+                  try { previous=localStorage.getItem(draftKey)||''; } catch {}
+                  const shared=!!contest?.viewerMember?.teamId && !!contest?.viewerMember?.isOfficial && ['RUNNING','FROZEN'].includes(contest.status);
+                  if(!shared && previous) editor.setValue(previous);
+                  if(shared && previous) setBackup(previous);
+                  setCode(editor.getValue());
+                  setDraftLabel(!shared&&previous?'Draft restored':'Local autosave');
+                  let disposed=false, timer:ReturnType<typeof setTimeout>|undefined;
+                  let close=()=>{};
+                  let current=editor.getValue();
+                  const save=()=>{
+                    if(timer)clearTimeout(timer);
+                    timer=undefined;
+                    try{localStorage.setItem(draftKey,current);if(!disposed)setDraftLabel('Saved on this device');}
+                    catch{if(!disposed)setDraftLabel('Autosave unavailable');}
+                  };
+                  const flush=()=>{if(timer)save();};
+                  window.addEventListener('pagehide',flush);
+                  editor.onDidDispose(()=>{
+                    disposed=true;flush();window.removeEventListener('pagehide',flush);close();
+                    if(instance.current===editor)instance.current=null;
                   });
-                  
-                  const ytext = ydoc.getText('monaco');
-                  const awareness = provider.awareness;
-                  
-                  const cursorColors = ['#f87171', '#38bdf8', '#4ade80', '#fbbf24', '#a855f7'];
-                  const myColor = cursorColors[Math.floor(Math.random() * cursorColors.length)];
-                  
-                  awareness.setLocalStateField('user', {
-                    name: session?.user?.name || session?.user?.email?.split('@')[0] || 'Teammate',
-                    color: myColor
+                  editor.onDidChangeModelContent(()=>{
+                    current=editor.getValue();
+                    setCode(current);
+                    if(timer)clearTimeout(timer);
+                    timer=setTimeout(save,350);
                   });
-
-                  const binding = new MonacoBinding(ytext, editor.getModel()!, new Set([editor]), awareness);
-                  
-                  if (ytext.toString().length === 0) {
-                    ytext.insert(0, code);
-                  }
-
-                  editor.onDidChangeModelContent(() => {
-                    setCode(editor.getValue());
-                  });
-
-                  return () => { binding.destroy(); provider.disconnect(); ydoc.destroy(); };
+                  if(!shared)return;
+                  try{
+                    const [{key},Y,{WebrtcProvider},{MonacoBinding}]=await Promise.all([
+                      fetchApi('/api/v2/competition/'+id+'/editor/'+problemIdStr),import('yjs'),import('y-webrtc'),import('y-monaco')
+                    ]);
+                    if(disposed || !editor.getModel())return;
+                    const doc=new Y.Doc();
+                    const provider=new WebrtcProvider('dc-'+key.slice(0,32)+'-'+language,doc,{password:key.slice(32),signaling:['wss://signaling.yjs.dev']});
+                    const text=doc.getText('monaco');
+                    if(current)text.insert(0,current);
+                    provider.awareness.setLocalStateField('user',{name:session?.user?.name||'Teammate',color:'#38bdf8'});
+                    const binding=new MonacoBinding(text,editor.getModel()!,new Set([editor]),provider.awareness);
+                    close=()=>{binding.destroy();provider.destroy();doc.destroy();};
+                  }catch{if(!disposed)toast.error('Team sync unavailable. Keep working locally.');}
                 }}
               />
             </div>

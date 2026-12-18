@@ -9,7 +9,7 @@ import { prisma } from '../../prisma/client';
 import { getSharedRedisConnection } from '../../queues/redis';
 import { isSubmissionAfterFreeze, isCompetitor, rankEntries } from './standingRules';
 import { resolveScoreboardFreezeTime } from './scoreboardFreeze';
-import { contestStandingsSortedSetKey, writeContestStandingsSortedSet } from './contestStandingsSortedSet';
+import { updateRankIndex } from './contestStandingsSortedSet';
 
 const redis = getSharedRedisConnection();
 const PENALTY_PER_WRONG_ATTEMPT = 50;
@@ -34,16 +34,13 @@ function isWrongAttempt(submission: any) {
 
 export async function recomputeContestStandings(
   contestId: string,
-  options: { forceRefresh?: boolean } = { forceRefresh: true }
+  options: { forceRefresh?: boolean; participantId?:string|null } = { forceRefresh: true }
 ) {
  const cacheKey = `contest:standings:${contestId}`;
 
 if (options.forceRefresh) {
   try {
     await redis.del(cacheKey);
-    if (process.env.CONTEST_STANDINGS_SORTED_SET_ENABLED === 'true') {
-      await redis.del(contestStandingsSortedSetKey(contestId));
-    }
   } catch (err) {
     console.error('[STANDINGS] Redis invalidation failed:', err);
   }
@@ -55,13 +52,6 @@ if (!options.forceRefresh) {
     if (cached) {
       console.log(`[STANDINGS] Cache hit for contest ${contestId}`);
       const cachedRows = JSON.parse(cached);
-      if (process.env.CONTEST_STANDINGS_SORTED_SET_ENABLED === 'true') {
-        try {
-          await writeContestStandingsSortedSet(redis, contestId, cachedRows);
-        } catch (err) {
-          console.error('[STANDINGS] Redis sorted-set refresh failed:', err);
-        }
-      }
       return cachedRows;
     }
   } catch (err) {
@@ -69,7 +59,9 @@ if (!options.forceRefresh) {
   }
 }
 
-const resultRows = await prisma.$transaction(async (tx) => {
+const snapshot = await prisma.$transaction(async (tx) => {
+    // Serialize concurrent verdicts for this contest, keeping unrelated contests independent.
+    await tx.$queryRaw`SELECT "id" FROM "Contest" WHERE "id" = ${contestId} FOR UPDATE`;
     const contest = await tx.contest.findUnique({
       where: { id: contestId },
       include: {
@@ -78,7 +70,7 @@ const resultRows = await prisma.$transaction(async (tx) => {
           include: { standing: true } 
         },
         problems: { select: { id: true, points: true } },
-        submissions: { orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { id: true, teamId: true, participantId: true, contestProblemId: true, createdAt: true, verdict: true, status: true, manualPoints: true } }
+
       }
     });
 
@@ -108,10 +100,22 @@ const resultRows = await prisma.$transaction(async (tx) => {
       if (p.teamId) hintCosts.set(p.teamId, (hintCosts.get(p.teamId) ?? 0) + (p.standing?.testcasePenalty ?? 0));
     }
 
-    for (const sub of contest.submissions) {
+    const previous = new Map(competitors.map(p=>[p.id,p.standing]));
+    const changed = options.participantId && competitors.find(p=>p.id===options.participantId);
+    const partial = process.env.CONTEST_INCREMENTAL_ENABLED==='true' && contest.status==='RUNNING' &&
+      !effectiveFreezeTime && changed && competitors.every(p=>p.standing?.rank);
+    const affected = new Set(competitors.filter(p=>!partial || p.id===changed.id ||
+      (!!changed.teamId && changed.teamId===p.teamId)).map(p=>p.id));
+    const participants=[...affected];
+    const submissions=await tx.submission.findMany({
+      where:{contestId,...(partial ? {OR:[{participantId:{in:participants}},...(changed.teamId?[{teamId:changed.teamId}]:[])]}:{})},
+      orderBy:[{createdAt:'asc'},{id:'asc'}],
+      select:{id:true,teamId:true,participantId:true,contestProblemId:true,createdAt:true,verdict:true,status:true,manualPoints:true}
+    });
+    for (const sub of submissions) {
       if (sub.participantId && !teams.has(sub.participantId)) continue;
       if ((!sub.teamId && !sub.participantId) || !sub.contestProblemId) continue;
-      const teamKey = sub.teamId || "solo:" + sub.participantId;
+      const teamKey = sub.teamId || (sub.participantId && teams.get(sub.participantId)) || "solo:" + sub.participantId;
       if (!isCountableSubmission(contest, sub)) continue;
 
       const pId = String(sub.contestProblemId);
@@ -150,6 +154,11 @@ const resultRows = await prisma.$transaction(async (tx) => {
     }
 
     const standingRows = competitors.map((participant) => {
+      const old=participant.standing;
+      if(old && !affected.has(participant.id)){
+        const {id,updatedAt,...fields}=old;
+        return {...fields,rank:old.rank!,individualPenalty:old.individualPenalty??0};
+      }
       const tMap = teamState.get(participant.teamId || "solo:" + participant.id) || new Map();
       const solvedEntries = [...tMap.entries()].filter(([, state]) => state.acceptedAt && !state.isFrozen);
       
@@ -183,7 +192,7 @@ const resultRows = await prisma.$transaction(async (tx) => {
     rankEntries(standingRows, teams);
 
   await Promise.all(
-  standingRows.map(row =>
+  standingRows.filter(row=>affected.has(row.participantId) || previous.get(row.participantId)?.rank!==row.rank).map(row =>
     tx.contestStanding.upsert({
       where: { participantId: row.participantId },
       create: row,
@@ -203,12 +212,13 @@ const resultRows = await prisma.$transaction(async (tx) => {
   )
 );
 
- return standingRows;
+ return {rows:standingRows,previous:new Map(competitors.map(p=>[p.id,p.standing?.rank??null])),partial:!!partial};
   }, {
     maxWait: 10000, // 10 seconds max wait to acquire a connection
     timeout: 30000  // 30 seconds max duration for the heavy calculation
   });
 
+  const resultRows=snapshot.rows;
   // Execute caching outside the DB lock to prevent unnecessary timeouts
   try {
     const cacheKey = `contest:standings:${contestId}`;
@@ -218,7 +228,7 @@ const resultRows = await prisma.$transaction(async (tx) => {
   }
   if (process.env.CONTEST_STANDINGS_SORTED_SET_ENABLED === 'true') {
     try {
-      await writeContestStandingsSortedSet(redis, contestId, resultRows);
+      await updateRankIndex(redis,contestId,resultRows,snapshot.partial?snapshot.previous:new Map());
     } catch (redisErr) {
       console.error('[STANDINGS] Redis sorted-set write failed:', redisErr);
     }

@@ -161,7 +161,7 @@ export async function judgeQueuedSubmission(submissionId: string, options: Judge
     const verdict = isCorrect ? Verdict.ACCEPTED : Verdict.WRONG_ANSWER;
     const judged = await prisma.submission.update({ where: { id: submission.id }, data: { status: 'FINISHED', verdict, judgeMessage: isCorrect ? 'Correct Answer' : 'Incorrect Answer', judgedAt: new Date() } });
     
-    const standings = submission.contestId ? await recomputeContestStandings(submission.contestId) : null;
+    const standings = submission.contestId ? await recomputeContestStandings(submission.contestId,{forceRefresh:true,participantId:submission.participantId}) : null;
     return { submission: judged, standings };
   }
 
@@ -249,7 +249,7 @@ export async function judgeQueuedSubmission(submissionId: string, options: Judge
     data: { status: 'FINISHED', verdict: finalVerdict as any, judgeMessage: detailedMessage || `Passed all ${testcases.length} system tests!`, judgedAt: new Date() }
   });
 
-  const standings = submission.contestId ? await recomputeContestStandings(submission.contestId) : null;
+  const standings = submission.contestId ? await recomputeContestStandings(submission.contestId,{forceRefresh:true,participantId:submission.participantId}) : null;
   
   if (finalVerdict === Verdict.ACCEPTED) {
     const descriptionForAi = submission.contestProblem?.customDescription || submission.problem?.description || submission.contestProblem?.titleSnapshot || 'No description available.';

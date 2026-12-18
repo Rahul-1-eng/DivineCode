@@ -54,7 +54,7 @@ trainingRouter.get('/results/:id', async (req,res) => {
       select:{
         ratingBefore:true, ratingAfter:true, score:true, teamId:true, isOfficial:true, role:true,
         standing:{select:{rank:true,solved:true,score:true,penalty:true,solvedProblemIds:true,individualSolved:true}},
-        contest:{select:{title:true,endTime:true,status:true,isRated:true,rewardsProcessedAt:true,
+        contest:{select:{title:true,startTime:true,endTime:true,status:true,isRated:true,communityRated:true,rewardsProcessedAt:true,
           problems:{where:{platform:'CODEFORCES'},orderBy:{index:'asc'},select:{id:true,externalId:true,externalUrl:true}}}}
       }
     });
@@ -68,11 +68,22 @@ trainingRouter.get('/results/:id', async (req,res) => {
       : !p.isOfficial || p.role === 'OBSERVER' ? 'unofficial'
       : 'missing';
     if (!isCompetitor(p) || !p.standing) {
-      return res.json({contestName:p.contest.title, date:p.contest.endTime, team:!!p.teamId,
+      return res.json({contestName:p.contest.title, communityRated:p.contest.communityRated, date:p.contest.endTime, team:!!p.teamId,
         ratingStatus, ratingBefore:null, ratingAfter:null, coins:null, rank:null, missed:[]});
     }
+    // A private, bounded replay. Omit source, test output and other team members' submissions.
+    const attempts=await prisma.submission.findMany({
+      where:{contestId:req.params.id,userId,contestProblemId:{not:null},
+        createdAt:{gte:p.contest.startTime,lte:p.contest.endTime}},
+      orderBy:[{createdAt:'desc'},{id:'desc'}],take:121,
+      select:{createdAt:true,verdict:true,contestProblem:{select:{label:true}}}
+    });
+    const replay=attempts.slice(0,120).reverse().map(a=>({
+      minute:Math.floor((a.createdAt.getTime()-p.contest.startTime.getTime())/60000),
+      label:a.contestProblem?.label,verdict:a.verdict
+    }));
     const {solvedProblemIds, ...standing} = p.standing;
-    return res.json({ ...standing, contestName:p.contest.title, date:p.contest.endTime, team:!!p.teamId,
+    return res.json({ ...standing, replay, earlierAttempts:attempts.length>120, contestName:p.contest.title, communityRated:p.contest.communityRated, date:p.contest.endTime, team:!!p.teamId,
       ratingStatus,
       ratingBefore:ratingStatus === 'rated' ? p.ratingBefore : null,
       ratingAfter:ratingStatus === 'rated' ? p.ratingAfter : null,

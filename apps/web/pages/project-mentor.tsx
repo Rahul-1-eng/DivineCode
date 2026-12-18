@@ -1,10 +1,12 @@
+import ProjectWalkthrough from "../components/ProjectWalkthrough";
+import AccountCopy from '../components/AccountCopy';
 import { useEffect, useRef, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import Link from 'next/link';
 import { fetchApi } from '../lib/api';
 
 type Milestone = { title: string; explanation: string; steps: string[]; check: string; videoSearch: string; exercise: string };
-type Plan = { title: string; explanation: string; analogy: string; outcome: string; prerequisites: string[]; architecture: { name: string; responsibility: string }[]; milestones: Milestone[]; pitfalls: string[] };
+export type Plan = { title: string; explanation: string; analogy: string; outcome: string; prerequisites: string[]; architecture: { name: string; responsibility: string }[]; milestones: Milestone[]; pitfalls: string[] };
 type Mode = 'krishna' | 'drona' | 'arjun';
 const modes: { id: Mode; title: string; description: string; symbol: string }[] = [
   { id: 'krishna', title: 'Krishna', description: 'Patient guidance, analogies and strategy', symbol: '✦' },
@@ -31,11 +33,11 @@ export default function ProjectMentor() {
   useEffect(() => {
     setReady(true);
     setPlan(null); setDone([]); setActive(0); setTopic('');
-    try { const saved = JSON.parse(storageKey ? localStorage.getItem(storageKey) || 'null' : 'null'); if (saved?.plan?.milestones?.length) { setPlan(saved.plan); setDone(saved.done || []); setTopic(saved.topic || ''); } } catch {}
+    try { const saved = JSON.parse(storageKey ? localStorage.getItem(storageKey) || 'null' : 'null'); if (saved?.plan?.milestones?.length) { setPlan(saved.plan);setMode(saved.mode||'krishna');setDays(saved.days||14);setLevel(saved.level||'beginner'); setDone(saved.done || []); setTopic(saved.topic || ''); } } catch {}
     return () => { abort.current?.abort(); window.speechSynthesis?.cancel(); };
   }, [storageKey]);
   function save(next: Plan, completed: number[]) {
-    try { if (storageKey) localStorage.setItem(storageKey, JSON.stringify({ plan: next, done: completed, topic })); } catch {}
+    try { if (storageKey) localStorage.setItem(storageKey, JSON.stringify({ plan: next, done: completed, topic,level,mode,days })); } catch {}
   }
   function stopSpeech() { window.speechSynthesis?.cancel(); setSpeaking(false); }
   async function generate() {
@@ -67,6 +69,11 @@ export default function ProjectMentor() {
   return <main className="mentor">
     <header className="bar"><Link href="/">DivineCode</Link><span>Project Mentor</span><Link href="/practice">Practice Hub ↗</Link></header>
     <section className="hero"><div className="eyebrow">YOUR GUIDED LEARNING WORKSPACE</div><h1>From curiosity<br/><em>to creation.</em></h1><p>Understand any technical topic, plan a real project, learn each step, and verify what you build.</p></section>
+    {storageKey && <AccountCopy key={storageKey} kind="project" value={plan && !busy ? {topic,mode,level,days,plan,done}:null} restore={copy=>{
+      abort.current?.abort();stopSpeech();setTopic(copy.topic);setMode(copy.mode);setDays(copy.days);setLevel(copy.level);
+      setActive(0);setPlan(copy.plan);setDone(copy.done);setError('');
+      try{localStorage.setItem(storageKey,JSON.stringify(copy));}catch{}
+    }}/>}
     <section className="panel form">
       <label htmlFor="topic">What do you want to build or understand?</label>
       <textarea id="topic" value={topic} onChange={e=>setTopic(e.target.value)} placeholder="e.g. A scalable real-time coding platform using WebSockets" maxLength={250} rows={3}/>
@@ -78,6 +85,7 @@ export default function ProjectMentor() {
       {error&&<p role="alert" className="error">{error}</p>}
     </section>
     {plan&&<section className="result">
+      <div className="panel"><ProjectWalkthrough plan={plan}/></div>
       <div className="panel"><div className="eyebrow">YOUR PROJECT BLUEPRINT</div><h2>{plan.title}</h2><p>{plan.explanation}</p><blockquote>{plan.analogy}</blockquote><h3>What you will achieve</h3><p>{plan.outcome}</p><h3>Prerequisites</h3><ul>{plan.prerequisites.map((p,i)=><li key={i}>{p}</li>)}</ul>
       <h3>System map</h3><div className="architecture">{plan.architecture.map((node,i)=><div className="node" key={i}><strong>{node.name}</strong><span>{node.responsibility}</span></div>)}</div></div>
       <div className="lesson-grid"><aside className="panel"><h3>Milestones</h3><progress value={done.length} max={plan.milestones.length}/><p>{done.length} of {plan.milestones.length} complete</p>{plan.milestones.map((m,i)=><button className={active===i?'selected':''} key={i} onClick={()=>{stopSpeech();setActive(i)}} aria-current={active===i?'step':undefined}>{done.includes(i)?'✓':String(i+1).padStart(2,'0')} · {m.title}</button>)}</aside>

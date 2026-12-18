@@ -294,15 +294,20 @@ export default function ProfilePage() {
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 400px), 1fr))', gap: 18, marginTop: 18 }}>
           
           <section style={{ ...card }}>
-            <h2 style={{ margin: '0 0 16px 0', fontSize: 20 }}>Contest rating history</h2>
-            <EloGraph history={(userData?.ratingHistory || []).filter((event:any)=>event.eventType==='CONTEST')} />
+            <h2 style={{ margin: '0 0 16px 0', fontSize: 20 }}>Official rating history</h2>
+            <EloGraph history={(userData?.ratingHistory || []).filter((event:any)=>event.eventType==='CONTEST' && !event.contest?.communityRated)} />
+            <details style={{marginTop:18}}>
+              <summary style={{cursor:'pointer',fontWeight:700}}>Community rating · {userData?.communityRating ?? 1200}</summary>
+              <p style={{color:'var(--text-muted)'}}>Member-hosted rounds have a separate rating.</p>
+              <EloGraph history={(userData?.ratingHistory || []).filter((event:any)=>event.eventType==='CONTEST' && event.contest?.communityRated)} />
+            </details>
             {!!userData?.matchHistory?.length && <div style={{marginTop:16}}>
               <h3 style={{fontSize:15}}>Recent contest results</h3>
               {userData.matchHistory.slice(0,5).map((m:any) => (
                 <a key={m.contestId} href={'/contests/'+encodeURIComponent(m.contestId)+'/final'}
                   style={{display:'flex',gap:10,alignItems:'center',justifyContent:'space-between',padding:'12px 0',borderTop:'1px solid var(--border-color)',textDecoration:'none',color:'var(--text-main)',fontSize:14}}>
                   <span style={{overflowWrap:'anywhere'}}>{m.contestName}<br/>
-                    <small style={{color:'var(--text-muted)'}}>Rank {m.rank} · {m.score} points</small>
+                    <small style={{color:'var(--text-muted)'}}>{m.communityRated?'Community · ':''}Rank {m.rank} · {m.score} points</small>
                   </span>
                   <strong style={{flexShrink:0,color:!m.isRated || !m.ratingDelta ? 'var(--text-muted)' : m.ratingDelta>0 ? 'var(--tone-positive,#4ade80)' : 'var(--tone-danger,#f87171)'}}>
                     {!m.isRated ? 'Unrated' : m.ratingDelta==null ? 'See details' : m.ratingAfter+' ('+(m.ratingDelta>0?'+':'')+m.ratingDelta+')'}

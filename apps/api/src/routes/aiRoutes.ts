@@ -245,6 +245,16 @@ aiRouter.post('/contests/:id/recommend-problems', asyncRoute(async (req, res) =>
 }));
 
 aiRouter.post('/contests/:id/problems/:problemId/ai-debug', asyncRoute(async (req, res) => {
+  const viewer=await resolvedViewerFromRequest(req);
+  if(!viewer.userId) return res.status(401).json({error:'Sign in required.'});
+  const entry=await prisma.contestParticipant.findUnique({
+    where:{contestId_userId:{contestId:req.params.id,userId:viewer.userId}},
+    select:{isOfficial:true,contest:{select:{isRated:true,status:true,problems:{where:{id:req.params.problemId},select:{id:true}}}}}
+  });
+  if(!entry?.isOfficial || !entry.contest.problems.length || !['RUNNING','FROZEN','ENDED'].includes(entry.contest.status))
+    return res.status(403).json({error:'Join this contest before requesting assistance.'});
+  if(entry.contest.isRated && entry.contest.status!=='ENDED')
+    return res.status(403).json({error:'AI debugging opens after this rated round ends.'});
   const { userCode, problemDescription } = req.body;
   const aiDebugData = await debugCodeWithAI(userCode, problemDescription);
   if (!aiDebugData || !aiDebugData.hint) {

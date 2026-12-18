@@ -1,3 +1,4 @@
+import Sketchpad from '../../../components/Sketchpad';
 import { useTheme } from 'next-themes';
 /**
  * @file [id].tsx
@@ -583,6 +584,7 @@ export default function LiveInterviewSandbox() {
             </p>
           </div>
 
+          <Sketchpad key={session.id}/>
           {/* Integrated Monaco Instance */}
           <div className="iv-editor" style={STYLES.editorWrapper}>
              <Editor

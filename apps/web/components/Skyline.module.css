@@ -27,3 +27,15 @@
 @keyframes shine {to{transform:translateX(10px);opacity:.29}}
 @keyframes fall {0%{opacity:0}30%,70%{opacity:1}100%{transform:translate(10px,76px);opacity:0}}
 @keyframes wave {to{transform:skewY(-8deg) scaleX(.89)}}
+.rain,.lamps,.color{display:none}
+:global([data-atmosphere=rain]) .scene{--sky:#445d72;--haze:#a3bfcb;--far:#6a869b;--mid:#43667a;--near:#234a5e;--sun:#c4d9de}
+:global([data-atmosphere=lamps]) .scene{--sky:#25204a;--haze:#ffab63;--far:#b46978;--mid:#6a485e;--near:#323653;--ink:#151a36}
+:global([data-atmosphere=color]) .scene{--sky:#4289b7;--haze:#ffd6ab;--far:#d090a8;--mid:#865c9f;--near:#296479}
+:global([data-atmosphere=lamps]) .lamps,:global([data-atmosphere=lamps]) .stars,:global([data-atmosphere=rain]) .rain,:global([data-atmosphere=color]) .color{display:block}
+@media (prefers-reduced-motion:no-preference) {
+  :global(html[data-scenery=on]) .rain {animation:rainfall 1.8s linear infinite}
+  :global(html[data-scenery=on]) .color {animation:glide 12s ease-in-out infinite alternate}
+  :global(html[data-scenery=on]) .lamps {animation:flicker 2.4s ease-in-out infinite alternate}
+}
+@keyframes rainfall{0%{transform:translate(0,-20px);opacity:.02}20%,80%{opacity:.45}100%{transform:translate(-32px,76px);opacity:.02}}
+@keyframes flicker{0%,64%{opacity:.9}40%,80%{opacity:.7}100%{opacity:1}}

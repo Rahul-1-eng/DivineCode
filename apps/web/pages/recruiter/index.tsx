@@ -1,3 +1,4 @@
+import InterviewHistory from '../../components/InterviewHistory';
 /**
  * @file index.tsx
  * @author Rahul Kumar Sahoo
@@ -35,7 +36,7 @@ export default function AiRecruiterGateway() {
   
   // Candidate Configuration Profile
   const [field, setField] = useState('Software Engineering');
-  const [goal, setGoal] = useState('2026 FAANG Software Engineer Internship');
+  const [goal, setGoal] = useState('Software Engineering Internship');
   const [techStack, setTechStack] = useState('');
 
   // Resume ingestion pipeline (PDF → pdf-parse → LLM-structured profile)
@@ -191,7 +192,7 @@ export default function AiRecruiterGateway() {
 
     try {
       // 1. Commit profile vectors
-      await fetchApi('/api/v2/recruiter/profile', {
+      const savedProfile=await fetchApi('/api/v2/recruiter/profile', {
         method: 'POST',
         body: JSON.stringify({
           field,
@@ -205,6 +206,7 @@ export default function AiRecruiterGateway() {
       const sessionRes = await fetchApi('/api/v2/recruiter/sessions', {
         method: 'POST',
         body: JSON.stringify({
+          profileId:savedProfile.profile.id,
           ...(entitlement?.needsPhone && !entitlement?.otpRequired ? { phone } : {}),
           ...(coupon ? { couponCode: coupon.code } : {})
         })
@@ -258,6 +260,7 @@ export default function AiRecruiterGateway() {
               <div style={{ textAlign: 'center', marginBottom: 35 }}>
                 <div style={{ fontSize: 54, marginBottom: 15, filter: 'drop-shadow(0 0 20px rgba(165, 180, 252, 0.4))' }}>🎯</div>
                 <h1 style={STYLES.title}>Mock interview</h1>
+                <InterviewHistory/>
                 <p style={STYLES.subtitle}>Practice three interview rounds, then review your answers and feedback.</p>
               </div>
 
