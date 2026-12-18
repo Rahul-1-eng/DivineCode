@@ -93,6 +93,14 @@ app.use((req: Request, res: Response, next: NextFunction) => {
 });
 
 app.disable('x-powered-by');
+// Public compatibility check. Never include secrets or dependency diagnostics.
+app.get('/api/v2/release',(_req,res)=>{
+  const sha=process.env.RENDER_GIT_COMMIT||process.env.GIT_COMMIT;
+  res.set('Cache-Control','no-store').json({
+    app:'DivineCode', contract:6, revision:/^[0-9a-f]{7,40}$/i.test(sha||'')?sha.slice(0,8):null,
+    features:['training','project','resume','results','interview','incident']
+  });
+});
 app.use('/api/v2/resume', express.json({limit:'96kb'}));
 app.use(express.json({ limit: '10mb' }));
 

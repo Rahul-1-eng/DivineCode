@@ -7,6 +7,7 @@ export interface PageMetadata {
 }
 
 const PAGE_METADATA: Record<string, { title: string; description: string; indexable?: boolean }> = {
+  '/status':{title:'Connection check',description:'Check API compatibility and your interview access.',indexable:false},
   '/incident-room':{title:'Incident room',description:'Learn to respond to six fictional security incidents. Every choice affects safety, service and trust.'},
   '/resume':{title:'Résumé review',description:'Check résumé readability, compare job keywords and practise with an internship rubric.'},
   '/clubs':{title:'Coding clubs',description:'Organise private practice challenges for a group.',indexable:false},
@@ -181,7 +182,7 @@ const DYNAMIC_PAGE_METADATA: Array<{
 
 export function getPageMetadata(
   asPath: string,
-  siteUrl = 'https://divinecode-web.vercel.app'
+  siteUrl = 'https://divine-code-web.vercel.app'
 ): PageMetadata {
   const pathname = `/${asPath.split(/[?#]/, 1)[0].split('/').filter(Boolean).join('/')}`;
   const normalizedPath = pathname === '/' ? pathname : pathname.replace(/\/+$/, '');

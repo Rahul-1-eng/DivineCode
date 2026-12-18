@@ -1,3 +1,4 @@
+import {useSession} from 'next-auth/react';
 import InterviewHistory from '../../components/InterviewHistory';
 /**
  * @file index.tsx
@@ -45,39 +46,46 @@ export default function AiRecruiterGateway() {
   const [isParsingResume, setIsParsingResume] = useState(false);
   const resumeInputRef = useRef<HTMLInputElement>(null);
 
-  // Entitlement: free-trial quota (anchored to a unique mobile number) vs coins
+  // The server quotes the price and remaining starter eligibility.
   const [entitlement, setEntitlement] = useState<any>(null);
   const [phone, setPhone] = useState('');
 
-  // Phone OTP verification (free trials are OTP-anchored when a channel exists)
+  // Only verified SMS can unlock an award.
   const [otpSent, setOtpSent] = useState(false);
   const [otpCode, setOtpCode] = useState('');
   const [otpBusy, setOtpBusy] = useState(false);
-  const [otpChannel, setOtpChannel] = useState<string | null>(null);
+  const {status,data}=useSession();
+  const [issue,report]=useState('');
+  const saved=useRef<{input:string,id:string}>();
+  const seq=useRef(0);
 
   // Coupon for coin-paid sessions
   const [couponInput, setCouponInput] = useState('');
   const [coupon, setCoupon] = useState<any>(null);
 
-  const loadEntitlement = () =>
-    fetchApi('/api/v2/recruiter/entitlement')
-      .then(setEntitlement)
-      .catch(() => setEntitlement(null));
+  async function loadEntitlement(){
+    const version=++seq.current;
+    report('');
+    try{
+      const info=await fetchApi('/api/v2/recruiter/entitlement',{cache:'no-store'});
+      if(seq.current===version)setEntitlement(info);
+    }catch(e:any){if(seq.current===version)report(e.message);}
+  }
+  useEffect(()=>{
+    setEntitlement(null);
+    saved.current=undefined;
+    if(status==='authenticated')void loadEntitlement();
+    return ()=>{seq.current++};
+  },[status,data?.user?.email]);
 
-  useEffect(() => { loadEntitlement(); }, []);
-
-  const usingFreeTrial = !!entitlement && !entitlement.isAdmin && entitlement.freeTrialsLeft > 0;
   const baseCost = entitlement?.sessionCost ?? 100;
   const luckyCost = entitlement?.sessionCostToday ?? baseCost;
   const couponCost = coupon ? Math.max(0, Math.round(baseCost * (100 - coupon.percentOff) / 100)) : baseCost;
   const todayCost = Math.min(luckyCost, couponCost); // best-of, mirroring the server
-  const priceLabel = entitlement?.isAdmin
-    ? 'ADMIN · FREE'
-    : usingFreeTrial
-      ? `FREE · ${entitlement.freeTrialsLeft}/${entitlement.totalFreeTrials} trials left`
-      : todayCost === 0 ? 'FREE TODAY 🍀' : todayCost < baseCost ? `${todayCost} 🪙 (was ${baseCost})` : `${baseCost} 🪙`;
-
-  const needsOtpFlow = usingFreeTrial && entitlement?.needsPhone && entitlement?.otpRequired;
+  const priceLabel = entitlement?.isAdmin ? 'Admin' : todayCost===0 ? 'Free offer' : todayCost+' coins';
+  const needsOtpFlow = entitlement && !entitlement.isAdmin && !entitlement.phoneVerified && todayCost===0;
+  const member=status==='authenticated'&&entitlement&&!entitlement.guest;
+  const needsFunds=member&&!entitlement.isAdmin&&entitlement.coins<todayCost;
 
   const requestOtp = async () => {
     if (!/^[6-9]\d{9}$/.test(phone.replace(/\D/g, '').slice(-10))) {
@@ -89,14 +97,8 @@ export default function AiRecruiterGateway() {
         method: 'POST',
         body: JSON.stringify({ phone })
       });
-      if (res.otpRequired === false) {
-        toast.success('Mobile number saved.', { icon: '📱' });
-        loadEntitlement();
-      } else {
-        setOtpSent(true);
-        setOtpChannel(res.channel || null);
-        toast.success(res.message || 'OTP sent.', { icon: res.channel === 'EMAIL' ? '📧' : '📱', duration: 6000 });
-      }
+      setOtpSent(true);
+      toast.success('If this number is eligible, a code will arrive by SMS. It expires in 5 minutes.');
     } catch (err: any) {
       toast.error(err?.message || 'Could not send the OTP.');
     } finally {
@@ -108,11 +110,11 @@ export default function AiRecruiterGateway() {
     if (!/^\d{6}$/.test(otpCode.trim())) return toast.error('Enter the 6-digit OTP.');
     setOtpBusy(true);
     try {
-      await fetchApi('/api/v2/recruiter/phone/verify-otp', {
+      const result=await fetchApi('/api/v2/recruiter/phone/verify-otp', {
         method: 'POST',
         body: JSON.stringify({ code: otpCode.trim() })
       });
-      toast.success('Mobile number verified — your free interviews are unlocked! 🎉');
+      toast.success(result.credited ? 'Verified. '+result.credited+' starter coins added.' : 'Mobile verified. No additional starter award.');
       setOtpSent(false);
       setOtpCode('');
       loadEntitlement();
@@ -180,39 +182,26 @@ export default function AiRecruiterGateway() {
     if (techStack.trim().length < 5) {
       return toast.error("Please provide a valid tech stack so the interviewer can tailor your rounds.");
     }
-    if (needsOtpFlow) {
-      return toast.error("Verify your mobile number by OTP above to claim your free interviews.");
-    }
-    if (usingFreeTrial && entitlement?.needsPhone && !entitlement?.otpRequired && !/^[6-9]\d{9}$/.test(phone.replace(/\D/g, '').slice(-10))) {
-      return toast.error("Enter a valid 10-digit mobile number to claim your free interviews.");
-    }
-
+    if(!member||isProcessing)return;
+    if(needsOtpFlow)return toast.error('Verify your mobile before using a free offer.');
+    if(needsFunds)return toast.error('Check your balance or apply a coupon before starting.');
     setIsProcessing(true);
-    const loadingToast = toast.loading(usingFreeTrial ? "Claiming your free interview slot..." : "Allocating neural resources and deducting coins...");
-
+    const loadingToast = toast.loading('Preparing your first question…');
     try {
-      // 1. Commit profile vectors
-      const savedProfile=await fetchApi('/api/v2/recruiter/profile', {
-        method: 'POST',
-        body: JSON.stringify({
-          field,
-          goal,
-          techStack: techStack.split(',').map(t => t.trim()),
-          resumeParsed // Structured extraction from the /resume ingestion endpoint (null if skipped)
-        })
-      });
-
-      // 2. Consume a free trial (OTP-verified phone) or execute the coin deduction
+      const input=JSON.stringify({field,goal,techStack:techStack.split(',').map(t=>t.trim()),resumeParsed});
+      if(saved.current?.input!==input){
+        const response=await fetchApi('/api/v2/recruiter/profile',{method:'POST',body:input});
+        saved.current={input,id:response.profile.id};
+      }
       const sessionRes = await fetchApi('/api/v2/recruiter/sessions', {
         method: 'POST',
         body: JSON.stringify({
-          profileId:savedProfile.profile.id,
-          ...(entitlement?.needsPhone && !entitlement?.otpRequired ? { phone } : {}),
+          profileId:saved.current.id,expectedCost:todayCost,
           ...(coupon ? { couponCode: coupon.code } : {})
         })
       });
       if (sessionRes.success) {
-        toast.success("Transaction Cleared. Launching Live Environment.", { id: loadingToast, icon: '⚡' });
+        toast.success("Your interview is ready.", { id: loadingToast, icon: '⚡' });
         router.push(`/recruiter/session/${sessionRes.session.id}`);
       }
     } catch (err: any) {
@@ -228,9 +217,9 @@ export default function AiRecruiterGateway() {
         toast.error(`You need ${err?.data?.required ?? todayCost} coins for a session. Taking you to the coin store — 50 coins for just ₹10!`, { id: loadingToast, duration: 6000 });
         setTimeout(() => router.push('/coins'), 1800);
       } else {
-        toast.error(`System Fault: ${err.message || 'Initialization aborted.'}`, { id: loadingToast });
+        toast.error(`${err.message || 'Could not start the interview.'}`, { id: loadingToast });
       }
-      setStep(0); // Reset state machine on fault
+      void loadEntitlement();
     } finally {
       setIsProcessing(false);
     }
@@ -252,6 +241,15 @@ export default function AiRecruiterGateway() {
       `}</style>
 
       <div className="wizard-card" style={STYLES.card}>
+        <div aria-label="Interview setup" style={{display:'flex',gap:10,marginBottom:22}}>
+          {['Overview','Role','Skills'].map((label,i)=><div key={label} aria-current={step===i?'step':undefined}
+            style={{flex:1,color:i===step?'var(--text-main)':'var(--text-muted)',fontSize:13,fontWeight:650}}>
+            {i+1} · {label}
+            <div style={{background:'var(--border-color)',height:3,borderRadius:5,marginTop:8}}>
+              <motion.div animate={{scaleX:i<=step?1:0}} style={{transformOrigin:'left',height:3,background:'var(--accent-primary)',borderRadius:5}}/>
+            </div>
+          </div>)}
+        </div>
         <AnimatePresence mode="wait">
           
           {/* Node 0: The Paywall */}
@@ -275,26 +273,24 @@ export default function AiRecruiterGateway() {
                 </ul>
               </div>
 
-              {entitlement?.luckyDeal?.label && (
+              {!entitlement?.dailyClaimed && entitlement?.luckyDeal?.label && (
                 <div style={{ marginBottom: 18, padding: '12px 18px', borderRadius: 12, background: 'rgba(74,222,128,0.09)', border: '1px solid rgba(74,222,128,0.4)', color: 'var(--tone-positive, #4ade80)', fontWeight: 700, fontSize: 13.5, textAlign: 'center' }}>
                   {entitlement.luckyDeal.label}
                 </div>
               )}
 
-              <button onClick={() => setStep(1)} style={STYLES.primaryBtn}>
-                Start interview <span style={{ background: 'rgba(0,0,0,0.15)', padding: '4px 12px', borderRadius: 999, fontSize: 13, marginLeft: 5 }}>{priceLabel}</span>
-              </button>
-
-              {usingFreeTrial && (
-                <p style={{ textAlign: 'center', marginTop: 14, marginBottom: 0, fontSize: 13, color: 'var(--tone-positive, #4ade80)' }}>
-                  🎁 Your first {entitlement.totalFreeTrials} full interviews are free — no coins needed.
-                </p>
-              )}
-
-              {!!entitlement && !entitlement.isAdmin && !usingFreeTrial && (
+              {status==='unauthenticated'||entitlement?.guest ? <>
+                <p>Use a regular account to save your rounds and feedback. Guest sessions can explore the interview tracks.</p>
+                <a style={{...STYLES.primaryBtn,display:'block',boxSizing:'border-box',textDecoration:'none'}} href="/signin?next=recruiter">Sign in for an interview</a>
+                <p><a href="/interview">Browse interview tracks</a></p>
+              </> : issue ? <p role="alert">{issue} <button onClick={loadEntitlement}>Retry</button> <a href="/status">Check connection</a></p>
+              : !member ? <p role="status">Checking interview access…</p> :
+                <button onClick={()=>setStep(1)} style={STYLES.primaryBtn}>Set up interview · {priceLabel}</button>}
+              {member && entitlement.starterCoins>0 && <p>Verify your mobile during setup to claim {entitlement.starterCoins} starter coins once. {entitlement.otpChannel!=='SMS'&&'SMS is currently unavailable.'}</p>}
+              {member && !entitlement.isAdmin && (
                 <p style={{ textAlign: 'center', marginTop: 14, marginBottom: 0, fontSize: 13, color: 'var(--text-muted)' }}>
                   Balance: <strong style={{ color: 'var(--tone-gold, #fbbf24)' }}>{entitlement.coins} 🪙</strong>
-                  {' '}· <a onClick={() => router.push('/coins')} style={{ color: 'var(--tone-link, #22d3ee)', cursor: 'pointer', textDecoration: 'underline dotted' }}>
+                  {' '}· <a href="/coins" style={{ color: 'var(--tone-link, #22d3ee)', cursor: 'pointer', textDecoration: 'underline dotted' }}>
                     Buy coins — 50 for ₹10 →
                   </a>
                 </p>
@@ -312,42 +308,42 @@ export default function AiRecruiterGateway() {
           {/* Node 1: Target Definition */}
           {step === 1 && (
             <motion.div key="step1" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20, transition: { duration: 0.2 } }}>
-              <h2 style={{ ...STYLES.title, fontSize: 28, marginTop: 0 }}>Configure Target Vector</h2>
-              <p style={STYLES.subtitle}>The inference engine will adapt its questioning logic strictly to this target.</p>
+              <h2 style={{ ...STYLES.title, fontSize: 28, marginTop: 0 }}>Which role are you preparing for?</h2>
+              <p style={STYLES.subtitle}>Choose a field and a target role. These shape your interview questions.</p>
               
               <div style={{ display: 'flex', flexDirection: 'column', gap: 25, marginTop: 10 }}>
                 <div>
-                  <label style={STYLES.label}>Target Domain</label>
-                  <select value={field} onChange={(e) => setField(e.target.value)} style={STYLES.input}>
+                  <label style={STYLES.label} htmlFor="field">Field</label>
+                  <select id="field" value={field} onChange={(e) => setField(e.target.value)} style={STYLES.input}>
                     <option value="Software Engineering">Software Engineering (Full-Stack/Backend)</option>
                     <option value="Data Science">Data Science / Machine Learning</option>
                     <option value="Frontend Engineering">Frontend Engineering</option>
                   </select>
                 </div>
                 <div>
-                  <label style={STYLES.label}>Specific Objective</label>
-                  <input type="text" value={goal} onChange={(e) => setGoal(e.target.value)} placeholder="e.g., Google 2026 Associate SWE" style={STYLES.input} />
+                  <label style={STYLES.label} htmlFor="goal">Target role</label>
+                  <input type="text" id="goal" maxLength={200} value={goal} onChange={(e) => setGoal(e.target.value)} placeholder="e.g., Google 2026 Associate SWE" style={STYLES.input} />
                 </div>
               </div>
 
               <div className="wizard-actions" style={{ display: 'flex', gap: 15, marginTop: 40 }}>
-                <button onClick={() => setStep(0)} style={{ ...STYLES.secondaryBtn, flex: 1 }}>Abort</button>
-                <button onClick={() => setStep(2)} style={{ ...STYLES.primaryBtn, flex: 2 }}>Proceed to Stack</button>
+                <button onClick={() => setStep(0)} style={{ ...STYLES.secondaryBtn, flex: 1 }}>Back</button>
+                <button disabled={!goal.trim()} onClick={() => setStep(2)} style={{ ...STYLES.primaryBtn, flex: 2 }}>Skills and résumé</button>
               </div>
             </motion.div>
           )}
 
-          {/* Node 2: Competency Matrix */}
+          {/* Node 2: What have you worked with? */}
           {step === 2 && (
             <motion.div key="step2" initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20, transition: { duration: 0.2 } }}>
-              <h2 style={{ ...STYLES.title, fontSize: 28, marginTop: 0 }}>Competency Matrix</h2>
-              <p style={STYLES.subtitle}>Inject your core technologies. The AI will actively stress-test your knowledge of these specific frameworks during Round 2.</p>
+              <h2 style={{ ...STYLES.title, fontSize: 28, marginTop: 0 }}>What have you worked with?</h2>
+              <p style={STYLES.subtitle}>List your tools and languages. An optional résumé helps tailor the second round. Upload only details you want to share with the interview provider.</p>
 
               {/* Resume Ingestion: optional but powers a personalized Round 2 */}
               <div style={{ marginBottom: 25 }}>
-                <label style={STYLES.label}>Resume (PDF, Optional)</label>
+                <label style={STYLES.label} htmlFor="pdf">Résumé (PDF, optional)</label>
                 <input
-                  ref={resumeInputRef}
+                  id="pdf" ref={resumeInputRef}
                   type="file"
                   accept=".pdf,application/pdf"
                   style={{ display: 'none' }}
@@ -378,32 +374,34 @@ export default function AiRecruiterGateway() {
                     onClick={() => resumeInputRef.current?.click()}
                     style={{ width: '100%', padding: '18px', borderRadius: 12, border: '2px dashed var(--border-color)', background: 'var(--bg-main)', color: 'var(--text-muted)', cursor: isParsingResume ? 'wait' : 'pointer', fontSize: 14, fontWeight: 600 }}
                   >
-                    {isParsingResume ? '🧠 Parsing your resume…' : '📎 Upload resume — the AI will interrogate your real projects in Round 2'}
+                    {isParsingResume ? 'Reading your résumé…' : 'Choose a PDF for round 2'}
                   </button>
                 )}
               </div>
 
               <div style={{ marginTop: 10 }}>
-                <label style={STYLES.label}>Tech Stack (Comma Separated)</label>
+                <label style={STYLES.label} htmlFor="stack">Skills, separated by commas</label>
                 <textarea 
-                  value={techStack} 
+                  id="stack" maxLength={800} value={techStack} 
                   onChange={(e) => setTechStack(e.target.value)} 
                   placeholder="e.g. React, Next.js, Node.js, Prisma, PostgreSQL..." 
                   style={{ ...STYLES.input, minHeight: 140, resize: 'vertical', fontFamily: 'monospace' }} 
                 />
               </div>
 
-              {/* Free trials are anchored to one OTP-verified mobile number per person */}
-              {usingFreeTrial && entitlement?.needsPhone && (
-                <div style={{ marginTop: 25 }}>
-                  <label style={STYLES.label}>Mobile Number (Claims Your {entitlement.totalFreeTrials} Free Interviews)</label>
+              {member && !entitlement.isAdmin && (!entitlement.phoneVerified && (entitlement.starterCoins>0||needsOtpFlow||entitlement.otpChannel==="SMS")) && (
+                <div style={{marginTop:24}}>
+                  <h3>{entitlement.starterCoins ? 'Claim '+entitlement.starterCoins+' starter coins' : 'Verify your free offer'}</h3>
+                  <p>One starter award per Indian mobile number. The number stays linked to this account. We keep a protected record of the claim to prevent repeats.</p>
+                  {entitlement.otpChannel!=='SMS' ? <p role="status">SMS is unavailable. You can still use existing coins for paid interviews. <a href="/status">Service status</a></p> : <>
+                  <label htmlFor="interview-phone" style={STYLES.label}>Mobile number (+91)</label>
                   <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
                     <input
-                      type="tel"
+                      id="interview-phone" type="tel" autoComplete="tel"
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
                       placeholder="10-digit mobile number"
-                      maxLength={13}
+                      maxLength={20}
                       disabled={otpSent}
                       style={{ ...STYLES.input, flex: '1 1 200px', width: 'auto', opacity: otpSent ? 0.6 : 1 }}
                     />
@@ -422,7 +420,7 @@ export default function AiRecruiterGateway() {
                     <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 12 }}>
                       <input
                         type="text"
-                        inputMode="numeric"
+                        aria-label="SMS code" autoComplete="one-time-code" inputMode="numeric"
                         value={otpCode}
                         onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                         placeholder="6-digit OTP"
@@ -435,28 +433,22 @@ export default function AiRecruiterGateway() {
                       >
                         {otpBusy ? 'Verifying…' : '✓ Verify'}
                       </button>
-                      {otpChannel === 'EMAIL' && (
-                        <span style={{ flexBasis: '100%', fontSize: 12, color: 'var(--tone-link, #22d3ee)' }}>
-                          📧 SMS gateway not configured — the OTP landed in your email inbox.
-                        </span>
-                      )}
+                      <button onClick={()=>{setOtpSent(false);setOtpCode('')}} disabled={otpBusy}>Change number</button>
                     </div>
                   )}
-
-                  <p style={{ margin: '8px 0 0 0', fontSize: 12, color: 'var(--text-muted)' }}>
-                    One free-trial quota per number — it can't be reused on another account.
-                  </p>
+                  </>}
                 </div>
               )}
+              {needsFunds && <p role="status">You have {entitlement.coins} coins. This interview costs {todayCost}. <a href="/coins">Open wallet</a></p>}
 
               {/* Coin payers can drop an admin coupon for a discounted session */}
-              {!entitlement?.isAdmin && !usingFreeTrial && (
+              {!entitlement?.isAdmin && (
                 <div style={{ marginTop: 25 }}>
-                  <label style={STYLES.label}>Coupon Code (Optional)</label>
+                  <label style={STYLES.label} htmlFor="coupon">Coupon code (optional)</label>
                   <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
                     <input
                       type="text"
-                      value={couponInput}
+                      id="coupon" value={couponInput}
                       onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
                       placeholder="e.g. DIVINE50"
                       style={{ ...STYLES.input, flex: '1 1 160px', width: 'auto', fontFamily: 'monospace', letterSpacing: 2 }}
@@ -473,8 +465,8 @@ export default function AiRecruiterGateway() {
 
               <div className="wizard-actions" style={{ display: 'flex', gap: 15, marginTop: 40 }}>
                 <button disabled={isProcessing} onClick={() => setStep(1)} style={{ ...STYLES.secondaryBtn, flex: 1, opacity: isProcessing ? 0.5 : 1 }}>Back</button>
-                <button disabled={isProcessing} onClick={executePipelineInitialization} style={{ ...STYLES.primaryBtn, flex: 2, opacity: isProcessing ? 0.7 : 1 }}>
-                  {isProcessing ? 'Executing...' : entitlement?.isAdmin ? 'Launch (Admin · Free)' : usingFreeTrial ? `Start Free Interview (${entitlement.freeTrialsLeft} left)` : todayCost === 0 ? 'Start Interview (FREE Today 🍀)' : `Commit Transaction (${todayCost} 🪙)`}
+                <button disabled={isProcessing||isParsingResume||!member||!!needsOtpFlow||!!needsFunds||otpBusy} onClick={executePipelineInitialization} style={{ ...STYLES.primaryBtn, flex: 2, opacity: isProcessing ? 0.7 : 1 }}>
+                  {isProcessing ? 'Preparing…' : 'Start interview · '+priceLabel}
                 </button>
               </div>
             </motion.div>

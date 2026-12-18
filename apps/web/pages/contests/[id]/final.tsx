@@ -88,7 +88,7 @@ export default function ContestResults() {
   const before=result?.ratingBefore, after=result?.ratingAfter;
   return <main className={css.wrap} style={{maxWidth:910}}>
     <nav><a href="/">DivineCode</a><a href={link}>Back to contest</a><a href="/profile">My profile</a></nav>
-    {error ? <section className={css.panel}><h1>{error.startsWith('The judge')?'Processing results':'Results unavailable'}</h1><p role="alert">{error}</p>
+    {error ? <section className={css.panel}><h1>{error.startsWith('The judge')?'Processing results':'Results unavailable'}</h1><p role="alert">{error} <a href="/status" target="_blank" rel="noreferrer">Check connection ↗</a></p>
       <button onClick={()=>setReload(n=>n+1)}>Retry</button></section> : !result ? <p role="status">Loading contest results…</p> :
     <>
       <FeedbackModal kind="CONTEST" refId={id} open={true}/>

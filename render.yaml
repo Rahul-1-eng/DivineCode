@@ -24,9 +24,11 @@ services:
   - type: web
     name: divinecode-api
     runtime: node
+    branch: main
     plan: starter
-    buildCommand: npm ci && npm run build --workspace apps/api
-    preDeployCommand: npx prisma migrate deploy
+    buildCommand: npm ci --include=dev && npm run build --workspace apps/api
+    preDeployCommand: npm run prisma:deploy
+    healthCheckPath: /health
     startCommand: npm run start --workspace apps/api
     envVars:
       - fromGroup: divinecode-shared-secrets
@@ -48,8 +50,9 @@ services:
   - type: worker
     name: divinecode-worker
     runtime: node
+    branch: main
     plan: starter
-    buildCommand: npm ci && npm run build --workspace apps/api
+    buildCommand: npm ci --include=dev && npm run build --workspace apps/api
     startCommand: npm run worker:start --workspace apps/api
     envVars:
       - fromGroup: divinecode-shared-secrets

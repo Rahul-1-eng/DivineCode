@@ -1,3 +1,4 @@
+import {destinations,searchKey} from '../lib/destinations';
 import {getApiBaseUrlForClient} from '../lib/api';
 /**
  * @file CommandPalette.tsx
@@ -9,12 +10,14 @@ import { useEffect, useState, useRef } from 'react';
 import { useRouter } from 'next/router';
 import { motion, AnimatePresence } from 'framer-motion';
 
-const API_BASE_URL = getApiBaseUrlForClient();
+
 
 export default function CommandPalette() {
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState({ users: [], contests: [], problems: [] });
+  const links=destinations.filter(x=>searchKey(x.title+' '+x.href).includes(searchKey(query)));
+  const [offline,setOffline]=useState(false);
   const [loading, setLoading] = useState(false);
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -31,7 +34,12 @@ export default function CommandPalette() {
       }
     };
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    const open=()=>setIsOpen(true);
+    window.addEventListener('divinecode:search',open);
+    return () => {
+      window.removeEventListener('keydown',handleKeyDown);
+      window.removeEventListener('divinecode:search',open);
+    };
   }, []);
 
   // Auto-focus input when opened
@@ -46,27 +54,34 @@ export default function CommandPalette() {
 
   // Debounced Search API Call
   useEffect(() => {
+    setOffline(false);
+    setResults({users:[],contests:[],problems:[]});
+    setLoading(false);
     if (query.trim().length < 2) {
       setResults({ users: [], contests: [], problems: [] });
       return;
     }
 
+    const ctrl=new AbortController();
     const delayDebounce = setTimeout(async () => {
       setLoading(true);
       try {
-        const res = await fetch(`${API_BASE_URL}/api/v2/search?q=${encodeURIComponent(query)}`);
+        const res = await fetch(`${getApiBaseUrlForClient()}/api/v2/search?q=${encodeURIComponent(query)}`,{signal:ctrl.signal});
         if (res.ok) {
           const data = await res.json();
-          setResults(data);
+          if(![data.users,data.contests,data.problems].every(Array.isArray))throw Error();
+          if(!ctrl.signal.aborted)setResults(data);
+        }else{
+          setOffline(true);
         }
       } catch (err) {
-        console.error("Search failed", err);
+        if(!ctrl.signal.aborted)setOffline(true);
       } finally {
-        setLoading(false);
+        if(!ctrl.signal.aborted)setLoading(false);
       }
     }, 300);
 
-    return () => clearTimeout(delayDebounce);
+    return () => {clearTimeout(delayDebounce);ctrl.abort()};
   }, [query]);
 
   const navigateTo = (path: string) => {
@@ -85,6 +100,7 @@ export default function CommandPalette() {
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: -20 }}
             transition={{ duration: 0.15 }}
+            role="dialog" aria-label="Find a page"
             onClick={(e) => e.stopPropagation()}
             style={{ width: '90%', maxWidth: 600, background: 'var(--bg-panel-solid)', borderRadius: 16, border: '1px solid var(--border-color)', boxShadow: 'var(--light-shadow, 0 25px 50px -12px rgba(0,0,0,0.5))', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}
           >
@@ -95,17 +111,21 @@ export default function CommandPalette() {
                 ref={inputRef}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search users, problems, or contests..."
-                style={{ flex: 1, background: 'transparent', border: 'none', color: 'var(--text-main)', fontSize: 18, outline: 'none' }}
+                placeholder="Search pages, coders or problems"
+                aria-label="Search DivineCode" onKeyDown={e=>{if(e.key==='Enter'&&query.trim()&&links[0])navigateTo(links[0].href)}}
+                style={{ minWidth:0, flex: 1, background: 'transparent', border: 'none', color: 'var(--text-main)', fontSize: 18, outline: 'none' }}
               />
-              <span style={{ background: 'var(--bg-card)', color: 'var(--text-muted)', padding: '4px 8px', borderRadius: 6, fontSize: 12, fontWeight: 600, border: '1px solid var(--border-color)' }}>ESC</span>
+              <button aria-label="Close search" style={{cursor:"pointer",padding:8,border:0,background:"var(--bg-card)",color:"var(--text-main)"}} onClick={()=>setIsOpen(false)}>Close</button>
             </div>
 
             {/* Results Area */}
             <div style={{ maxHeight: '60vh', overflowY: 'auto', padding: 12 }}>
+              {links.slice(0,6).map(link=><button key={link.href} onClick={()=>navigateTo(link.href)}
+                style={{cursor:'pointer',display:'block',fontSize:15,fontWeight:600,textAlign:'left',borderRadius:8,width:'100%',padding:12,border:'none',background:'var(--bg-card)',marginBottom:5,color:'var(--text-main)'}}>{link.title} →</button>)}
+              {offline&&<p role="status">Online search is unavailable. You can still open a page.</p>}
               {loading && <div style={{ padding: 20, textAlign: 'center', color: 'var(--text-muted)' }}>Searching the arena...</div>}
               
-              {!loading && query.length >= 2 && !hasResults && (
+              {!loading && query.length >= 2 && !offline && !links.length && !hasResults && (
                 <div style={{ padding: 20, textAlign: 'center', color: 'var(--text-muted)' }}>No results found for "{query}"</div>
               )}
 

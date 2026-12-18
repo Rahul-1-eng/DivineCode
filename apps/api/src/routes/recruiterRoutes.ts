@@ -23,26 +23,22 @@ import {
   mailRecruiterApplied, mailRecruiterDecision, mailInterviewConcluded, mailInterviewStarted,
   mailBookingPaidAwaitingRecruiter, mailRecruiterAvailabilityRequest
 } from '../modules/email/emailService';
-import { todayLuckyDeal, validateCoupon, redeemCoupon, applyPercentOff, CouponError } from '../modules/payments/promoService';
-import { smsEnabled, otpChannel, generateOtp, hashOtp, verifyOtpHash, deliverOtp } from '../modules/sms/otpService';
+import { istDateKey, todayLuckyDeal, validateCoupon, redeemCoupon, applyPercentOff, CouponError } from '../modules/payments/promoService';
+import { smsEnabled, normalizePhone, phoneKey, generateOtp, hashOtp, verifyOtpHash, deliverOtp } from '../modules/sms/otpService';
 import { sendNotification } from './notificationRoutes';
 
 export const recruiterRouter = Router();
+recruiterRouter.use('/sessions',(_req,res,next)=>{res.set('Cache-Control','private, no-store');next();});
 const interviewScorecardEnabled = process.env.AI_INTERVIEW_SCORECARD_ENABLED === 'true';
-const interviewInputBoundsEnabled = process.env.AI_INTERVIEW_COST_GUARD_ENABLED === 'true';
-const interviewTurnIdempotencyEnabled = process.env.AI_INTERVIEW_TURN_IDEMPOTENCY_ENABLED === 'true';
-const interviewTurnRateLimitEnabled = process.env.AI_INTERVIEW_RATE_LIMIT_ENABLED === 'true';
+const interviewInputBoundsEnabled = process.env.AI_INTERVIEW_COST_GUARD_ENABLED !== 'false';
+const interviewTurnIdempotencyEnabled = process.env.AI_INTERVIEW_TURN_IDEMPOTENCY_ENABLED !== 'false';
+const interviewTurnRateLimitEnabled = process.env.AI_INTERVIEW_RATE_LIMIT_ENABLED !== 'false';
 const interviewTurnRateLimitPerMinute = Number(process.env.AI_INTERVIEW_TURNS_PER_MINUTE || 10);
 
 const SESSION_COST = 100;
-const FREE_TRIALS = 0;
-
-// Phone OTP is ON by default: anyone could type any mobile number, so the
-// number must clear a code before it anchors free trials. Delivery is SMS when
-// Fast2SMS is configured, otherwise the code goes to the account's REGISTERED
-// email (never asked from the user — it's the one linked to the platform).
-// Set REQUIRE_PHONE_OTP=false to fall back to the legacy unverified path.
-const phoneOtpRequired = () => process.env.REQUIRE_PHONE_OTP !== 'false' && otpChannel() !== 'NONE';
+const STARTER_COINS = 300;
+const starterScope = 'starter:v1';
+const isGuest = (email:string) => email.endsWith('@guest.invalid');
 
 // Platform's UPI collection handle (maps to the admin's mobile). All booking
 // money lands here; recruiter payouts are settled manually by the admin.
@@ -54,15 +50,6 @@ const PLATFORM_FEE_MIN_INR = 49;
 // unguessable — the id alone would let anyone construct the meeting URL.
 function mintMeetingRoom(bookingId: string): string {
   return `DivineCode-Interview-${bookingId.slice(-6)}-${crypto.randomBytes(5).toString('hex')}`;
-}
-
-/** Normalizes an Indian mobile number to bare 10 digits; returns null if invalid. */
-function normalizePhone(raw: any): string | null {
-  if (typeof raw !== 'string') return null;
-  let digits = raw.replace(/\D/g, '');
-  if (digits.length === 12 && digits.startsWith('91')) digits = digits.slice(2);
-  if (digits.length === 11 && digits.startsWith('0')) digits = digits.slice(1);
-  return /^[6-9]\d{9}$/.test(digits) ? digits : null;
 }
 
 // Resume PDFs are parsed in-memory and never written to disk — only the
@@ -125,10 +112,12 @@ recruiterRouter.post('/profile', async (req, res) => {
     const user = await prisma.user.findUnique({ where: { email: viewer.email } });
     if (!user) return res.status(404).json({ error: 'User not found' });
 
-    const { field, goal, techStack, resumeParsed } = req.body;
-
-    if (!field || !goal) {
-      return res.status(400).json({ error: 'Field and Goal are required.' });
+    const { field, goal, techStack, resumeParsed } = req.body||{};
+    if (typeof field!=='string'||!field.trim()||field.length>150||
+        typeof goal!=='string'||!goal.trim()||goal.length>200||
+        (techStack!=null && (!Array.isArray(techStack)||techStack.length>60||techStack.some((v:any)=>typeof v!=='string'||v.length>200)))||
+        JSON.stringify(resumeParsed||null).length>32000) {
+      return res.status(400).json({ error: 'Check the role, skills and résumé length.' });
     }
 
     // Every session keeps its own immutable goals, stack and resume.
@@ -141,10 +130,7 @@ recruiterRouter.post('/profile', async (req, res) => {
 });
 
 // -----------------------------------------------------------------------------
-// 1b. Entitlement Probe — tells the wizard how this user's next session is paid:
-// free trial (and whether a phone number must be registered first) or coins,
-// plus today's lucky-day deal so the UI can show the banner and real price.
-// -----------------------------------------------------------------------------
+// 1b. Show the same price and verification requirements as the launch route.
 recruiterRouter.get('/entitlement', async (req, res) => {
   try {
     const viewer = await resolvedViewerFromRequest(req, true);
@@ -154,24 +140,24 @@ recruiterRouter.get('/entitlement', async (req, res) => {
     if (!user) return res.status(404).json({ error: 'User not found' });
 
     const isAdmin = user.role === 'ADMIN';
-    const freeTrialsLeft = Math.max(0, FREE_TRIALS - user.freeInterviewsUsed);
-    const otpAvailable = phoneOtpRequired();
-    const phoneOk = !!user.phone && (user.phoneVerified || !otpAvailable);
+    const guest = isGuest(user.email);
+    const verified = !!(user.phone && user.phoneVerified && user.smsVerifiedAt);
     const lucky = todayLuckyDeal();
-
+    const claimed = verified && lucky.level==='FREE' && await prisma.benefitClaim.findUnique({
+      where:{scope_phoneKey:{scope:'daily:'+istDateKey(),phoneKey:phoneKey(user.phone)}}
+    });
+    res.set('Cache-Control','private, no-store');
     res.json({
-      success: true,
-      isAdmin,
-      freeTrialsLeft,
-      totalFreeTrials: FREE_TRIALS,
-      needsPhone: freeTrialsLeft > 0 && !phoneOk,
-      phoneRegistered: !!user.phone,
-      phoneVerified: user.phoneVerified,
-      otpRequired: otpAvailable,
-      otpChannel: otpChannel(),
+      success: true, isAdmin, guest,
+      freeTrialsLeft:0, totalFreeTrials:0,
+      starterCoins:!guest && !isAdmin && user.starterPending ? STARTER_COINS : 0,
+      phoneVerified:verified,
+      phoneRegistered:!!user.phone,
+      otpRequired:true, otpChannel:smsEnabled()?'SMS':'NONE',
+      dailyClaimed:!!claimed,
       coins: user.coins,
       sessionCost: SESSION_COST,
-      sessionCostToday: applyPercentOff(SESSION_COST, lucky.aiSessionPercentOff),
+      sessionCostToday: claimed ? SESSION_COST : applyPercentOff(SESSION_COST, lucky.aiSessionPercentOff),
       luckyDeal: { level: lucky.level, label: lucky.label, aiSessionPercentOff: lucky.aiSessionPercentOff }
     });
   } catch (err: any) {
@@ -181,29 +167,41 @@ recruiterRouter.get('/entitlement', async (req, res) => {
 });
 
 // -----------------------------------------------------------------------------
-// 1c. Phone OTP — free trials are anchored to a verified mobile number. The
-// code goes out by SMS (Fast2SMS) when configured, else to the account email;
-// if neither channel exists, verification is skipped (legacy direct-set path).
-// -----------------------------------------------------------------------------
-
-
+// 1c. Only successful SMS delivery can create a phone challenge.
 recruiterRouter.post('/phone/request-otp', async (req, res) => {
   try {
     const viewer = await resolvedViewerFromRequest(req);
     if (!viewer.userId || !viewer.email) return res.status(401).json({ error: 'Sign in to verify your phone.' });
+    if (isGuest(viewer.email)) return res.status(403).json({error:'Create a member account to verify a mobile.'});
     const phone = normalizePhone(req.body?.phone);
-    if (!phone) return res.status(400).json({ error: 'Enter a valid Indian mobile number.' });
-    if (!smsEnabled()) return res.status(503).json({ error: 'SMS verification is unavailable. Please try later.' });
+    if (!phone) return res.status(400).json({error:'Enter a valid Indian mobile number.'});
+    if (!smsEnabled()) return res.status(503).json({error:'SMS verification is unavailable. Your existing balance is still available.'});
+    const member=await prisma.user.findUnique({where:{id:viewer.userId},select:{phone:true,smsVerifiedAt:true}});
+    if (!member || member.smsVerifiedAt || (member.phone && member.phone!==phone))
+      return res.status(409).json({error:'A mobile number is already linked to this account.'});
     const redis = getSharedRedisConnection();
     const cooldown = await redis.set('otp:send:' + viewer.userId, '1', 'EX', 60, 'NX');
     if (!cooldown) return res.status(429).json({ error: 'Wait one minute before requesting another code.' });
-    const existing = await prisma.user.findUnique({ where: { phone } });
-    if (existing && existing.id !== viewer.userId) return res.status(409).json({ error: 'Mobile number already linked.' });
-    const code = generateOtp();
-    const channel = await deliverOtp(phone, viewer.email, code);
-    if (channel !== 'SMS') return res.status(503).json({ error: 'SMS delivery failed; email cannot verify a phone.' });
-    await prisma.user.update({ where: { id: viewer.userId }, data: { pendingPhone: phone, phoneOtpHash: hashOtp(code), phoneOtpExpiresAt: new Date(Date.now() + 300000) } });
-    res.json({ success: true, channel });
+    const key=phoneKey(phone);
+    const limit=await redis.set('otp:mobile:'+key,'1','EX',60,'NX');
+    if(!limit)return res.status(429).json({error:'Wait one minute before requesting another code.'});
+    try {
+      await consumeInterviewTurnQuota(redis,'sms:'+key,5,86400);
+      await consumeInterviewTurnQuota(redis,'sender:'+viewer.userId,6,86400);
+      await consumeInterviewTurnQuota(redis,'network:'+req.ip,25,3600);
+    } catch(e) {
+      if(e instanceof InterviewTurnRateLimitError)return res.status(429).json({error:'SMS limit reached. Try again later.'});
+      throw e;
+    }
+    const existing=await prisma.user.findUnique({where:{phone},select:{id:true}});
+    // Do not disclose whether a phone belongs to someone else.
+    if(!existing || existing.id===viewer.userId){
+      const code=generateOtp();
+      await deliverOtp(phone,code);
+      await prisma.user.updateMany({where:{id:viewer.userId,smsVerifiedAt:null},
+        data:{pendingPhone:phone,phoneOtpHash:hashOtp(code,viewer.userId,phone),phoneOtpExpiresAt:new Date(Date.now()+300000)}});
+    }
+    res.json({success:true,channel:'SMS'});
   } catch { res.status(503).json({ error: 'Unable to send verification code.' }); }
 });
 
@@ -215,6 +213,7 @@ recruiterRouter.post('/phone/verify-otp' , async (req, res) => {
     const user = await prisma.user.findUnique({ where: { email: viewer.email } });
     if (!user) return res.status(404).json({ error: 'User not found' });
 
+    if(isGuest(user.email))return res.status(403).json({error:"Member account required."});
     const code = String(req.body?.code || '').trim();
     if (!user.pendingPhone || !user.phoneOtpHash) {
       return res.status(409).json({ error: 'No verification in progress — request an OTP first.' });
@@ -223,41 +222,42 @@ recruiterRouter.post('/phone/verify-otp' , async (req, res) => {
       return res.status(410).json({ error: 'This OTP has expired — request a fresh one.' });
     }
     try { await consumeInterviewTurnQuota(getSharedRedisConnection(), "otp:" + user.id, 5, 300); } catch { return res.status(429).json({ error: "Too many verification attempts. Try later." }); }
-    if (!verifyOtpHash(code, user.phoneOtpHash)) {
+    if (!verifyOtpHash(code, user.phoneOtpHash,user.id,user.pendingPhone)) {
       return res.status(400).json({ error: 'Incorrect OTP. Check the code and try again.' });
     }
 
     try {
-      const consumed = await prisma.user.updateMany({
-        where: { id: user.id, phoneOtpHash: user.phoneOtpHash, pendingPhone: user.pendingPhone, phoneOtpExpiresAt: { gt: new Date() } },
-        data: {
-          phone: user.pendingPhone,
-          phoneVerified: true,
-          pendingPhone: null,
-          phoneOtpHash: null,
-          phoneOtpExpiresAt: null
-        }
+      const credited=await prisma.$transaction(async tx=>{
+        const used=await tx.user.updateMany({
+          where:{id:user.id,smsVerifiedAt:null,phoneOtpHash:user.phoneOtpHash,pendingPhone:user.pendingPhone,
+            phoneOtpExpiresAt:{gt:new Date()},starterPending:user.starterPending},
+          data:{phone:user.pendingPhone,phoneVerified:true,smsVerifiedAt:new Date(),pendingPhone:null,
+            phoneOtpHash:null,phoneOtpExpiresAt:null,starterPending:false}
+        });
+        if(!used.count)throw Error('OTP_CONSUMED');
+        if(!user.starterPending)return 0;
+        const claim=await tx.benefitClaim.createMany({data:[{
+          scope:starterScope,phoneKey:phoneKey(user.pendingPhone),accountId:user.id
+        }],skipDuplicates:true});
+        if(!claim.count)return 0;
+        await tx.user.update({where:{id:user.id},data:{coins:{increment:STARTER_COINS}}});
+        await tx.activityLog.create({data:{userId:user.id,eventDescription:'Verified starter coins',coinDelta:STARTER_COINS}});
+        return STARTER_COINS;
       });
-      if (!consumed.count) return res.status(409).json({ error: "Verification code already used or expired." });
-    } catch (e: any) {
-      if (e?.code === 'P2002') {
-        return res.status(409).json({ error: 'This mobile number was just linked to another account.', code: 'PHONE_TAKEN' });
-      }
+      return res.json({success:true,phoneVerified:true,credited});
+    } catch(e:any){
+      if(e.code==='P2002'||e.message==='OTP_CONSUMED')return res.status(409).json({error:'Code expired, already used, or number already linked.'});
       throw e;
     }
-
-    res.json({ success: true, phoneVerified: true });
   } catch (err: any) {
-    console.error('[OTP Verify Error]', err);
+    console.error('[OTP Verify Error]', err?.code);
     res.status(500).json({ error: 'Failed to verify the OTP.' });
   }
 });
 
 // -----------------------------------------------------------------------------
 // 2. The Gate & Session Initialization
-// Pricing ladder: ADMIN → free · free trial (needs a unique verified mobile
-// number so trials can't be farmed via throwaway emails) → coins.
-// -----------------------------------------------------------------------------
+// Starter coins are credited at verification. No session accepts a raw phone.
 recruiterRouter.post('/sessions', async (req, res) => {
   try {
     const viewer = await resolvedViewerFromRequest(req, true);
@@ -275,9 +275,13 @@ recruiterRouter.post('/sessions', async (req, res) => {
     }
 
     const isAdmin = user.role === 'ADMIN';
-    const freeTrialsLeft = Math.max(0, FREE_TRIALS - user.freeInterviewsUsed);
-    const otpAvailable = phoneOtpRequired();
-    let paymentMode: 'ADMIN' | 'FREE_TRIAL' | 'COINS' = 'COINS';
+    if(isGuest(user.email)) return res.status(403).json({error:'Sign in with a member account to start a full interview.'});
+    const launchKey=profile.id;
+    const existing=await prisma.interviewSession.findUnique({where:{launchKey},select:{id:true}});
+    if(existing)return res.json({success:true,session:existing,replayed:true,coinsCharged:0});
+    const paymentMode = isAdmin ? 'ADMIN' : 'COINS';
+    let freeScope:string|undefined;
+    const day=istDateKey();
 
     // Coin price for this session: lucky day and coupon both discount it, the
     // better of the two wins (they never stack).
@@ -286,33 +290,12 @@ recruiterRouter.post('/sessions', async (req, res) => {
     let appliedCoupon: { id: string; code: string } | null = null;
     let discountLabel: string | null = null;
 
-    if (isAdmin) {
-      paymentMode = 'ADMIN';
-    } else if (freeTrialsLeft > 0) {
-      // A trial is anchored to a mobile number — one quota per human, not per
-      // email. With an OTP channel live, the number must actually be verified.
-      if (otpAvailable) {
-        if (!user.phone || !user.phoneVerified) {
-          return res.status(400).json({ error: 'Verify your mobile number by OTP to claim your free interviews.', code: 'PHONE_OTP_REQUIRED', freeTrialsLeft });
-        }
-      } else if (!user.phone) {
-        // Legacy path: no OTP channel configured anywhere — accept a raw number.
-        const phone = normalizePhone(req.body?.phone);
-        if (!phone) {
-          return res.status(400).json({ error: 'Register your mobile number to claim your free interviews.', code: 'PHONE_REQUIRED', freeTrialsLeft });
-        }
-        try {
-          await prisma.user.update({ where: { id: user.id }, data: { phone } });
-        } catch (e: any) {
-          if (e?.code === 'P2002') {
-            return res.status(409).json({ error: 'This mobile number is already linked to another account — free trials are one set per person. You can still start a session with coins.', code: 'PHONE_TAKEN' });
-          }
-          throw e;
-        }
-      }
-      paymentMode = 'FREE_TRIAL';
-    } else {
+    if (!isAdmin) {
       let percentOff = lucky.aiSessionPercentOff;
+      if(percentOff===100 && user.smsVerifiedAt && user.phone){
+        const used=await prisma.benefitClaim.findUnique({where:{scope_phoneKey:{scope:'daily:'+day,phoneKey:phoneKey(user.phone)}}});
+        if(used) percentOff=0;
+      }
       if (percentOff > 0) discountLabel = `lucky day ${percentOff}% off`;
 
       if (req.body?.couponCode) {
@@ -331,6 +314,16 @@ recruiterRouter.post('/sessions', async (req, res) => {
 
       sessionCost = applyPercentOff(SESSION_COST, percentOff);
 
+      if(sessionCost===0) {
+        if(!user.phone || !user.phoneVerified || !user.smsVerifiedAt)
+          return res.status(403).json({error:'Verify a mobile number by SMS to use a free offer.',code:'PHONE_OTP_REQUIRED'});
+        freeScope=appliedCoupon?'coupon:'+appliedCoupon.id:'daily:'+day;
+      }
+      if(req.body?.expectedCost!==undefined && req.body.expectedCost!==sessionCost)
+        return res.status(409).json({error:'The offer changed. Review the price before starting.',code:'PRICE_CHANGED'});
+      if(lucky.level==='FREE' && sessionCost>0 && req.body?.expectedCost===undefined)
+        return res.status(409).json({error:'Today’s free offer was used. Refresh to review the price.',code:'PRICE_CHANGED'});
+
       // Pre-flight coin check so we never burn an LLM call for a user who can't afford the session.
       if (user.coins < sessionCost) {
         return res.status(402).json({ error: 'Insufficient coins.', required: sessionCost });
@@ -340,11 +333,13 @@ recruiterRouter.post('/sessions', async (req, res) => {
     // Generate the Round 1 opening BEFORE charging anything. If the AI engine is
     // unreachable we abort cleanly — the candidate never loses a trial or coins
     // on a dead session.
+    await consumeInterviewTurnQuota(getSharedRedisConnection(),'launch:'+user.id,6,60);
     const opening = await generateRoundOpening(profile, 'OA_DSA', 1);
 
     // Execute the transaction
     const session = await prisma.$transaction(async (tx) => {
       if (paymentMode === 'COINS') {
+        if(freeScope)await tx.benefitClaim.create({data:{scope:freeScope,accountId:user.id,phoneKey:phoneKey(user.phone)}});
         if (sessionCost > 0) {
           const updatedUser = await tx.user.update({
             where: { id: user.id },
@@ -369,25 +364,12 @@ recruiterRouter.post('/sessions', async (req, res) => {
             coinDelta: -sessionCost
           }
         });
-      } else if (paymentMode === 'FREE_TRIAL') {
-        const updatedUser = await tx.user.update({
-          where: { id: user.id },
-          data: { freeInterviewsUsed: { increment: 1 } }
-        });
-        
-        // Concurrent double-spend guard: the increment must stay within quota.
-        if (updatedUser.freeInterviewsUsed > FREE_TRIALS) {
-          throw new Error("TRIALS_EXHAUSTED");
-        }
-        await tx.activityLog.create({
-          data: { userId: user.id, eventDescription: `Used AI Recruiter free trial (${updatedUser.freeInterviewsUsed}/${FREE_TRIALS})`, coinDelta: 0 }
-        });
       }
 
       const created = await tx.interviewSession.create({
         data: {
           userId: user.id,
-          profileId: profile.id,
+          profileId: profile.id, launchKey,
           mode: 'FULL_PIPELINE',
           coinsSpent: paymentMode === 'COINS' ? sessionCost : 0,
           status: 'IN_PROGRESS',
@@ -418,15 +400,15 @@ recruiterRouter.post('/sessions', async (req, res) => {
 
     res.status(201).json({ success: true, session, paymentMode, coinsCharged: paymentMode === 'COINS' ? sessionCost : 0, discountApplied: discountLabel });
   } catch (err: any) {
+    if(err instanceof InterviewTurnRateLimitError)return res.status(429).json({error:'Please wait one minute before starting another session.'});
+    if(err instanceof CouponError)return res.status(409).json({error:err.message,code:'COUPON_INVALID'});
     if (err.message === 'INSUFFICIENT_COINS') {
       return res.status(402).json({ error: 'Insufficient coins.', required: SESSION_COST });
     }
     if (err?.code === 'P2002' && String(err?.meta?.target || '').includes('couponId')) {
       return res.status(409).json({ error: 'This coupon was already used — remove it and retry.', code: 'COUPON_USED' });
     }
-    if (err.message === 'TRIALS_EXHAUSTED') {
-      return res.status(402).json({ error: 'Your interview trial is no longer available. Start a session with coins.', required: SESSION_COST });
-    }
+    if(err.code==='P2002')return res.status(409).json({error:'This launch or free offer was already used. Check your interviews before trying again.'});
     if (err instanceof RecruiterAiUnavailableError) {
       return res.status(503).json({ error: 'The interview engine is temporarily unavailable. You were not charged — please try again.', retryable: true });
     }
@@ -1137,22 +1119,42 @@ recruiterRouter.post('/bookings/:id/cancel', async (req, res) => {
 });
 
 // -----------------------------------------------------------------------------
-// Recruiter permit — a user whose account is linked to an APPROVED marketplace
-// recruiter listing holds the same session powers an admin does: open any
-// interview session, force-advance (skip) rounds, and read the debrief.
-// Walking candidates through the pipeline is literally their job.
-// -----------------------------------------------------------------------------
-async function isApprovedRecruiter(userId: string): Promise<boolean> {
-  try {
-    const listing = await prisma.humanRecruiter.findUnique({
-      where: { userId },
-      select: { status: true }
-    });
-    return listing?.status === 'APPROVED';
-  } catch {
-    return false;
-  }
+// Only the owner can share a single interview with one active recruiter.
+// A revoked or expired grant also prevents new reads of the debrief.
+const coachKey=(id:string)=>'interview-coach:v1:'+id;
+async function canCoach(userId:string,id:string){
+  try{
+    const listing=await prisma.humanRecruiter.findUnique({where:{userId},select:{status:true,active:true}});
+    return listing?.active && listing.status==='APPROVED' &&
+      await getSharedRedisConnection().get(coachKey(id))===userId;
+  }catch{return false;}
 }
+
+recruiterRouter.post('/sessions/:id/coach',async(req,res)=>{
+  try{
+    const viewer=await resolvedViewerFromRequest(req);
+    if(!viewer.userId)return res.status(401).json({error:'Sign in first.'});
+    const session=await prisma.interviewSession.findFirst({
+      where:{id:req.params.id,userId:viewer.userId},select:{id:true}
+    });
+    if(!session)return res.status(404).json({error:'Interview not found.'});
+    const redis=getSharedRedisConnection();
+    if(req.body?.revoke===true){
+      await redis.del(coachKey(session.id));
+      return res.json({revoked:true});
+    }
+    const username=String(req.body?.username||'').trim();
+    if(!username||username.length>80||req.body?.consent!==true)
+      return res.status(400).json({error:'Confirm access for a specific recruiter.'});
+    const listing=await prisma.humanRecruiter.findFirst({
+      where:{user:{username},status:'APPROVED',active:true},select:{userId:true}
+    });
+    if(!listing?.userId||listing.userId===viewer.userId)
+      return res.status(400).json({error:'Enter the handle of an active, approved recruiter.'});
+    await redis.set(coachKey(session.id),listing.userId,'EX',3600);
+    return res.json({username,minutes:60});
+  }catch{return res.status(503).json({error:'Could not change access. Try again.'});}
+});
 
 // -----------------------------------------------------------------------------
 // 3. Fetch Session State (For resuming page reloads)
@@ -1178,10 +1180,10 @@ recruiterRouter.get('/sessions/:id', async (req, res) => {
 
     // Admins hold an inspection permit: they may open ANY session (their own
     // test runs or a user's live one) to verify every stage of the pipeline.
-    // Approved marketplace recruiters hold the same permit.
+    // A recruiter also needs an invitation for this specific session.
     const viewerIsAdmin = user.role === 'ADMIN';
-    const viewerIsRecruiter = !viewerIsAdmin && await isApprovedRecruiter(user.id);
     const viewerIsOwner = !!session && session.userId === user.id;
+    const viewerIsRecruiter = !viewerIsAdmin && !viewerIsOwner && await canCoach(user.id,req.params.id);
     if (!session || (!viewerIsOwner && !viewerIsAdmin && !viewerIsRecruiter)) {
       return res.status(404).json({ error: 'Session not found or unauthorized.' });
     }
@@ -1231,7 +1233,7 @@ recruiterRouter.post('/sessions/:id/advance', async (req, res) => {
 
     const user = await prisma.user.findUnique({ where: { email: viewer.email } });
     if (!user) return res.status(404).json({ error: 'User not found' });
-    if (user.role !== 'ADMIN' && !(await isApprovedRecruiter(user.id))) {
+    if (user.role !== 'ADMIN' && !(await canCoach(user.id,req.params.id))) {
       return res.status(403).json({ error: 'Admin or recruiter permit required.' });
     }
 
@@ -1394,7 +1396,7 @@ recruiterRouter.get('/sessions/:id/report', async (req, res) => {
       }
     });
 
-    const viewerIsModerator = user.role === 'ADMIN' || await isApprovedRecruiter(user.id);
+    const viewerIsModerator = user.role === 'ADMIN' || session?.userId===user.id || await canCoach(user.id,req.params.id);
     if (!session || (session.userId !== user.id && !viewerIsModerator)) {
       return res.status(404).json({ error: 'Session not found or unauthorized.' });
     }

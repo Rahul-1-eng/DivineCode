@@ -1,7 +1,13 @@
 // Check a local checkout without logging in, creating accounts, or calling a provider.
-const api='http://127.0.0.1:4000';
-const web='http://localhost:3000';
+const production=process.argv.includes('--production');
+const api=production?(process.env.CHECK_API_ORIGIN||'https://divinecode-xbfb.onrender.com'):'http://127.0.0.1:4000';
+const web=production?(process.env.CHECK_WEB_ORIGIN||'https://divine-code-web.vercel.app'):'http://localhost:3000';
+if(production && [web,api].some(v=>new URL(v).origin!==v||!v.startsWith('https://')))throw Error('Use HTTPS origins without paths.');
+console.log('Checking '+web+' → '+api);
 const checks=[
+  ['API release',api+'/api/v2/release',200,'GET'],
+  ['Interview access',api+'/api/v2/recruiter/entitlement',401,'GET'],
+  ['PDF extraction',api+'/api/v2/resume/extract',401,'POST'],
   ['Web sign-in providers',web+'/api/auth/providers',200,'GET'],
   ['Database, Redis and queue',api+'/health',200,'GET'],
   ['Daily practice route',api+'/api/v2/training/plan',400,'POST'],
@@ -14,12 +20,16 @@ const checks=[
 (async()=>{
   for(const [label,url,expected,method] of checks){
     try{
-      const response=await fetch(url,{method,redirect:'error',signal:AbortSignal.timeout(15000),
+      const response=await fetch(url,{method,redirect:'error',signal:AbortSignal.timeout(production?60000:15000),
         headers:{Origin:web,'Content-Type':'application/json'},body:method==='POST'?'{}':undefined});
       if(response.status!==expected)throw Error('HTTP '+response.status+(response.status===404?' — check the API branch and restart it':''));
       if(url.startsWith(api) && response.headers.get('access-control-allow-origin')!==web)throw Error('Check the configured browser origin');
       if(method!=='OPTIONS'){
         const data=await response.json();
+        if(url.endsWith('/release')){
+          if(data.app!=='DivineCode'||!(data.contract>=6))throw Error('Incompatible API release');
+          console.log('API build '+(data.revision||'local'));
+        }
         if(url.endsWith('/health') && data.status!=='ok')throw Error('Check database and Redis');
         if(url.endsWith('/providers')&&!data.credentials)throw Error('Credentials provider unavailable');
       }

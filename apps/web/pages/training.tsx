@@ -147,7 +147,7 @@ function Workspace({storage, signedIn, ids, review}:{storage:string; signedIn:bo
       <section className={css.panel} aria-label="Practice problems">
         <div className={css.tabs}>{tabs.filter(t=>!ids || t!=='Retry').map(t=><button key={t} aria-pressed={tab===t} onClick={()=>{setTab(t);setCopy('');setNotice('');}}>{ids&&t==='Today'?'Shared':t}{t==='Review'&&due>0?' ('+due+')':''}</button>)}</div>
         {busy && <p role="status">Looking up rated Codeforces problems…</p>}
-        {error && <p role="alert">{error} <button disabled={busy} onClick={()=>load(options)}>Try again</button></p>}
+        {error && <p role="alert">{error} <a href="/status" target="_blank" rel="noreferrer">Check connection ↗</a> <button disabled={busy} onClick={()=>load(options)}>Try again</button></p>}
         {error && !busy && !problems.length && tab==='Today' && !ids && <PracticeBreak key={options.topic} topic={options.topic}/>}
         {localError && <p role="alert">Storage is unavailable. Progress will only last until you leave this page.</p>}
         {notice && <p role="status">{notice}</p>}

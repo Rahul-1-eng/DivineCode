@@ -31,7 +31,32 @@ export default function InterviewHistory(){
         <h3 style={{margin:'5px 0'}}>{s.profile.goal}</h3>
         <p>{s.rounds.map(r=>r.type.replace(/_/g,' ')+' '+(r.finalScore==null?'—':r.finalScore+'/100')).join(' · ')}</p>
         {s.status!=='ABANDONED' && <a style={{color:'var(--accent-primary)'}} href={'/recruiter/'+(s.status==='IN_PROGRESS'?'session':'report')+'/'+s.id}>{s.status==='IN_PROGRESS'?'Resume interview':'View feedback'} →</a>}
+       <CoachAccess id={s.id}/>
        </article>)}
     </details>
   </section>;
+}
+
+function CoachAccess({id}:{id:string}){
+  const [handle,edit]=useState('');
+  const [busy,wait]=useState(false);
+  const [notice,report]=useState('');
+  async function change(revoke:boolean){
+    wait(true);
+    try{
+      const granted=await fetchApi('/api/v2/recruiter/sessions/'+encodeURIComponent(id)+'/coach',{
+        method:'POST',body:JSON.stringify(revoke?{revoke}:{username:handle.trim(),consent:true})});
+      report(revoke?'Access revoked.':'Share the interview page link privately with '+granted.username+'. Access ends after one hour.');
+    }catch(e:any){report(e.message);}
+    finally{wait(false);}
+  }
+  return <details style={{marginTop:10}}>
+    <summary>Recruiter access</summary>
+    <p>One approved recruiter can read this interview, résumé, answers and feedback, and advance rounds for one hour. A new grant replaces the previous one.</p>
+    <input aria-label="Approved recruiter handle" placeholder="Recruiter handle" value={handle} maxLength={80}
+      onChange={e=>{edit(e.target.value);report('')}} style={{padding:9}}/>
+    <button disabled={busy||!handle.trim()} onClick={()=>change(false)}>Grant one hour</button>
+    <button disabled={busy} onClick={()=>change(true)}>Revoke access</button>
+    <p role="status">{notice}</p>
+  </details>;
 }

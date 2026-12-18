@@ -235,7 +235,8 @@ GOOGLE_CLIENT_SECRET=...
 ### 4. Sync the database schema
 
 ```bash
-npx prisma db push
+npm run prisma:generate
+npm run prisma:deploy
 ```
 
 ### 5. Run everything
@@ -249,7 +250,9 @@ npm run dev   # API on :4000 + web on :3000, concurrently
 ## 🚀 Deployment
 
 - **Frontend** → Vercel (root directory `apps/web`)
-- **Backend** → Render (root directory `apps/api`) with managed PostgreSQL and Redis
+- **Backend** → Render (repository root, using the `apps/api` workspace) with managed PostgreSQL and Redis
+
+Use the [V6 review guide](docs/DIVINECODE_V6_REVIEW.md) to test member interviews, team drills and connection checks locally.
 
 See [`DEPLOYMENT.md`](./DEPLOYMENT.md) for environment variables and step-by-step instructions.
 

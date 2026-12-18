@@ -94,7 +94,7 @@ function Workspace({signedIn}:{signedIn:boolean}){
         </section>
       </div>
     </div>
-    <div aria-live="polite">{busy&&<p role="status">{busy}</p>}{error&&<p role="alert">{error}</p>}</div>
+    <div aria-live="polite">{busy&&<p role="status">{busy}</p>}{error&&<p role="alert">{error} <a href="/status" target="_blank" rel="noreferrer">Check connection ↗</a></p>}</div>
     {report&&<section aria-label="Rubric report">
       <div className={css.row}><h2 ref={resultTitle} tabIndex={-1}>Practice score · {report.total} / {report.max}</h2><button onClick={()=>window.print()}>Print report</button></div>
       {report.categories.map(c=><div className={css.item} key={c.label}>

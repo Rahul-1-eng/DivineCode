@@ -1,3 +1,4 @@
+import {incidentRouter} from './incidentRoutes';
 import { resumeRouter } from './resumeRoutes';
 import { learningRouter } from './learningRoutes';
 import { competitionRouter } from './competitionRoutes';
@@ -185,6 +186,7 @@ export function mountV2Routes(app: Express, io: Server) {
   const contestAnnouncementsEnabled = process.env.CONTEST_ANNOUNCEMENTS_ENABLED === 'true';
 
   router.use('/training', trainingRouter);
+  router.use('/incidents', incidentRouter);
   router.use('/resume', resumeRouter);
   router.use('/learning', learningRouter);
   router.use('/competition', competitionRouter);
