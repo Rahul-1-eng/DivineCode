@@ -7,7 +7,9 @@ export function geminiKeyPool(): string[] {
   const values = [
     ...(process.env.GEMINI_API_KEYS || '').split(','),
     process.env.GEMINI_API_KEY || '',
-    process.env.AI_API_KEY || ''
+    process.env.AI_API_KEY || '',
+    // Render updates replace an entire variable. Keep supplemental keys separate and last.
+    ...(process.env.GEMINI_BACKUP_API_KEYS || '').split(/[,\r\n]+/)
   ];
   return [...new Set(values.map(value => value.trim()).filter(Boolean))];
 }
@@ -66,9 +68,10 @@ const alerts = new Map<string, number>();
 
 function pauseCredential(key: string, model: string, slot: number, status: number, retryAfter: unknown) {
   const now = Date.now();
-  const seconds = Number(retryAfter);
-  const delay = Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds, 86400) : 60;
-  cooldowns.set(status === 429 ? quotaScope(key, model) : key, now + delay * 1000);
+  const header = String(retryAfter ?? '').trim();
+  const until = /^\d+$/.test(header) ? now + Number(header) * 1000 : Date.parse(header);
+  const resumeAt = Number.isFinite(until) && until > now ? until : now + 60000;
+  cooldowns.set(status === 429 ? quotaScope(key, model) : key, resumeAt);
   if ((alerts.get(key) || 0) > now) return;
   alerts.set(key, now + 3600000);
   const summary = 'Gemini credential ' + slot + ' returned HTTP ' + status;
@@ -108,8 +111,9 @@ export async function generateDirect(model: string, body: unknown, timeoutMs: nu
     if (remaining <= 0) throw new Error('AI request timed out.');
     try {
       const { data } = await axios.post(url, body, requestOptions(key, remaining));
-      cooldowns.delete(key);
-      cooldowns.delete(scope);
+      // A concurrent request may have set a newer cooldown while this one was in flight.
+      if ((cooldowns.get(key) || 0) <= Date.now()) cooldowns.delete(key);
+      if ((cooldowns.get(scope) || 0) <= Date.now()) cooldowns.delete(scope);
       return data;
     } catch (error: any) {
       const status = statusOf(error);
