@@ -111,17 +111,7 @@ recruiterRouter.post('/resume', resumeUpload.single('resume'), async (req, res) 
       resumeParsed = { rawText: rawText.substring(0, 6000) };
     }
 
-    // Persist onto the profile immediately
-    //  if one exists; the wizard also sends
-    // resumeParsed with POST /profile, which remains the canonical write path.
-    const user = await prisma.user.findUnique({ where: { email: viewer.email } });
-    if (user) {
-      const existingProfile = await prisma.candidateProfile.findFirst({ where: { userId: user.id } });
-      if (existingProfile) {
-        await prisma.candidateProfile.update({ where: { id: existingProfile.id }, data: { resumeParsed } });
-      }
-    }
-
+    // The wizard attaches this resume to the next interview only.
     res.json({ success: true, structured, resumeParsed });
   } catch (err: any) {
     console.error('[Resume Ingestion Error]', err);
@@ -147,23 +137,8 @@ recruiterRouter.post('/profile', async (req, res) => {
       return res.status(400).json({ error: 'Field and Goal are required.' });
     }
 
-    // Upsert a profile for the user. We can just keep updating their primary one for now.
-    const existingProfile = await prisma.candidateProfile.findFirst({
-      where: { userId: user.id }
-    });
-
-    let profile;
-    if (existingProfile) {
-      profile = await prisma.candidateProfile.update({
-        where: { id: existingProfile.id },
-        data: { field, goal, techStack, resumeParsed }
-      });
-    } else {
-      profile = await prisma.candidateProfile.create({
-        data: { userId: user.id, field, goal, techStack, resumeParsed }
-      });
-    }
-
+    // Every session keeps its own immutable goals, stack and resume.
+    const profile=await prisma.candidateProfile.create({data:{userId:user.id,field,goal,techStack,resumeParsed}});
     res.json({ success: true, profile });
   } catch (err: any) {
     console.error("[Recruiter Profile Error]", err);
@@ -297,7 +272,10 @@ recruiterRouter.post('/sessions', async (req, res) => {
     const user = await prisma.user.findUnique({ where: { email: viewer.email } });
     if (!user) return res.status(404).json({ error: 'User not found' });
 
-    const profile = await prisma.candidateProfile.findFirst({ where: { userId: user.id } });
+    const profile = await prisma.candidateProfile.findFirst({
+      where:{userId:user.id,...(typeof req.body?.profileId==='string'?{id:req.body.profileId}:{})},
+      orderBy:[{createdAt:'desc'},{id:'desc'}]
+    });
     if (!profile) {
       return res.status(400).json({ error: 'Please complete your candidate profile first.' });
     }

@@ -23,6 +23,7 @@ const ActivityHeatmap = dynamic(() => import('../components/ActivityHeatmap'), {
 
 
 const features = [
+  { title: 'Coding clubs', href: '/clubs', icon: '◎', text: 'Create a private practice group, share challenges and follow community ratings.' },
   { title: 'Daily practice', href:'/training', icon:'↗', text:'Pick a topic, revisit missed problems and turn your practice set into a contest.' },
   { title: 'Project Mentor', href: '/project-mentor', icon: '✦', text: 'Turn any topic into a guided project with milestones, narrated lessons and practical checks.' },
   { title: 'Live AI Recruiter', href: '/recruiter', icon: '🎯', text: 'Practice structured interview rounds and review feedback on your performance.' },

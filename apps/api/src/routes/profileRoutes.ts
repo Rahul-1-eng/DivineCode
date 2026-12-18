@@ -115,7 +115,7 @@ profileRouter.get('/me', async (req, res) => {
         },
         ratingHistory: { 
           orderBy: { createdAt: 'asc' }, 
-          include: { contest: { select: { title: true } } } 
+          include: { contest: { select: { title: true, communityRated:true } } } 
         },
         submissions: { 
           select: { id: true, verdict: true, createdAt: true },
@@ -124,7 +124,7 @@ profileRouter.get('/me', async (req, res) => {
         contestParticipants: {
           where: { standing: { isNot: null }, contest:{ status:'ENDED',rewardsProcessedAt:{not:null} } },
           include: { 
-            contest: { select: { id: true, title: true, startTime: true, isRated: true } }, 
+            contest: { select: { id: true, title: true, startTime: true, isRated: true, communityRated:true } }, 
             standing: true 
           },
           orderBy: { contest: { startTime: 'desc' } }
@@ -164,7 +164,7 @@ profileRouter.get('/me', async (req, res) => {
         contestId: p.contest.id, 
         contestName: p.contest.title, 
         date: p.contest.startTime,
-        isRated: p.contest.isRated, 
+        isRated: p.contest.isRated, communityRated:p.contest.communityRated, 
         rank: p.standing?.rank || '-', 
         score: p.standing?.score || 0,
         solved: p.standing?.solved || 0, 
@@ -415,7 +415,7 @@ profileRouter.get('/u/:username', async (req, res) => {
         contestParticipants: {
           where: { standing: { isNot: null }, contest:{ status:'ENDED',rewardsProcessedAt:{not:null} } },
           include: { 
-            contest: { select: { id: true, title: true, startTime: true, isRated: true } }, 
+            contest: { select: { id: true, title: true, startTime: true, isRated: true, communityRated:true } }, 
             standing: true 
           },
           orderBy: { contest: { startTime: 'desc' } }
@@ -452,7 +452,7 @@ profileRouter.get('/u/:username', async (req, res) => {
         contestId: p.contest.id, 
         contestName: p.contest.title, 
         date: p.contest.startTime,
-        isRated: p.contest.isRated, 
+        isRated: p.contest.isRated, communityRated:p.contest.communityRated, 
         rank: p.standing?.rank || '-', 
         score: p.standing?.score || 0,
         solved: p.standing?.solved || 0, 

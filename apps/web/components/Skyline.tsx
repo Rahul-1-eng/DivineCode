@@ -46,5 +46,17 @@ export default function Skyline({ hour, progress=0 }:{hour:number; progress?:num
       <path d="M0 221q112 21 173 49l201 30H0ZM720 192q-114 68-173 68L388 300h332Z"/>
       {[0,28,70,108,164,595,633,682,710].map((v,i)=><use key={v} href={'#'+uid+'fir'} transform={'translate('+v+' '+(i<5?121+i*25:207-(i-5)*32)+') scale('+(i<5?2.8-i*.36:1.65+(i-5)*.52)+')'}/>)}
     </g>
+    <g className={styles.rain} stroke="#cce3f5" strokeWidth="1.1" opacity=".5">
+      {Array.from({length:72},(_,i)=><path key={i} d={'M'+(i*127%770)+' '+(i*i*79%400-100)+'l-4 12'}/>)}
+    </g>
+    <g className={styles.lamps}>
+      {Array.from({length:8},(_,i)=><g key={i} transform={'translate('+(231+37*i)+' '+(216+(i%3)*15)+')'}>
+        <ellipse fill="#ffb53e" opacity=".15" rx="16" ry="11"/>
+        <path d="M-9 0 Q0 14 9 0Z" fill="#ee8031"/>
+        <path d="M0 -12 Q-6 0 0 0 Q6 0 0 -12" fill="#fff0a9"/>
+        <path d="M-6 10h12m-9 4h6" stroke="#ffd677" opacity=".65"/>
+      </g>)}
+    </g>
+    <g className={styles.color}>{Array.from({length:48},(_,i)=><circle key={i} r={1+i%4} cx={i*111%719} cy={i*i*47%250} fill={['#ff608c','#ffdc33','#4ee7da','#be97ff'][i%4]}/>)}</g>
   </svg>;
 }

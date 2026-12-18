@@ -85,7 +85,7 @@ export default function ContestsList() {
     >
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
         <h3 style={{ margin: 0, color: 'var(--text-main)', fontSize: 20 }}>{contest.title}</h3>
-        <strong style={{fontSize:13,color:'var(--accent-primary)'}}>{contest.isRated ? 'Rated' : 'Unrated'}</strong>
+        <strong style={{fontSize:13,color:'var(--accent-primary)'}}>{contest.isRated ? (contest.communityRated?'Community rated':'Official rated') : 'Unrated'}</strong>
         {getDynamicStatus(contest) === 'RUNNING' && <span style={badgeLive}>🔴 Live</span>}
         {getDynamicStatus(contest) === 'SCHEDULED' && <span style={badgeScheduled}>⏳ Scheduled</span>}
         {getDynamicStatus(contest) === 'ENDED' && <span style={badgeEnded}>✅ Ended</span>}

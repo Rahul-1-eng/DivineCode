@@ -1,3 +1,4 @@
+import {enqueueGeneration} from '../../queues/aiQueue';
 /**
  * @file geminiKeys.ts
  * @author Rahul
@@ -29,7 +30,7 @@ export function geminiKeyPool(): string[] {
 }
 
 export function geminiConfigured(): boolean {
-  return geminiKeyPool().length > 0;
+  return process.env.AI_QUEUE_ENABLED==='true' || geminiKeyPool().length > 0;
 }
 
 /** Keys currently believed to have quota. Falls back to the full pool when everything is exhausted — better to retry than to hard-fail. */
@@ -91,6 +92,14 @@ function markHealthy(key: string) {
  * caller unchanged — those are not the key's fault.
  */
 export async function geminiGenerateContent(model: string, body: any, timeoutMs = 45000): Promise<any> {
+  if(process.env.AI_QUEUE_ENABLED==='true'){
+    return enqueueGeneration(model,body,timeoutMs);
+  }
+  return generateDirect(model,body,timeoutMs);
+}
+
+export async function generateDirect(model:string,body:any,timeoutMs:number){
+  const end=Date.now()+timeoutMs;
   const keys = usableKeys();
   if (keys.length === 0) throw new Error('No Gemini API key configured (GEMINI_API_KEYS / GEMINI_API_KEY / AI_API_KEY).');
 
@@ -98,7 +107,9 @@ export async function geminiGenerateContent(model: string, body: any, timeoutMs 
   for (const key of keys) {
     try {
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${key}`;
-      const { data } = await axios.post(url, body, { timeout: timeoutMs });
+      const left=end-Date.now();
+      if(left<=0)throw new Error('AI request timed out.');
+      const { data } = await axios.post(url, body, { timeout: left });
       markHealthy(key);
       return data;
     } catch (err: any) {

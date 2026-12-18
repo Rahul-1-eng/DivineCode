@@ -253,19 +253,19 @@ export function startQueueWorkers(io?: Server) {
   const judgeWorker = new Worker<JudgeSubmissionJob>(QUEUE_NAMES.judge, handleJudgeJob, {
     connection: sharedConnection,
     concurrency: Math.max(1, Number(process.env.JUDGE_WORKER_CONCURRENCY || 2)),
-    drainDelay: 5000 
+    drainDelay: 5 
   });
 
   const externalSyncWorker = new Worker<CodeforcesContestSyncJob>(QUEUE_NAMES.externalSync, handleCodeforcesSyncJob, {
     connection: sharedConnection,
     concurrency: Math.max(1, Number(process.env.EXTERNAL_SYNC_WORKER_CONCURRENCY || 2)),
-    drainDelay: 5000 
+    drainDelay: 5 
   });
 
   const rewardsWorker = new Worker<ContestRewardsJob>(QUEUE_NAMES.contestRewards, handleRewardsJob, {
     connection: sharedConnection,
     concurrency: 1, 
-    drainDelay: 5000 
+    drainDelay: 5 
   });
 
   startCronJobs();
@@ -280,7 +280,7 @@ export function startQueueWorkers(io?: Server) {
   const plagiarismWorker = new Worker<PlagiarismCheckJob>(QUEUE_NAMES.plagiarismCheck, handlePlagiarismJob, {
     connection: sharedConnection,
     concurrency: 1, // CPU bound task, keep concurrency low to avoid blocking Event Loop
-    drainDelay: 5000
+    drainDelay: 5
   });
 
   judgeWorker.on('failed', (job, err) => {

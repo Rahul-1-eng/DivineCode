@@ -39,3 +39,19 @@ describe('contest standings sorted-set index', () => {
     expect(redis.eval).not.toHaveBeenCalled();
   });
 });
+
+import {updateRankIndex} from './contestStandingsSortedSet';
+it('updates only the changed ranks and rebuilds an evicted index',async()=>{
+  const redis={eval:jest.fn().mockResolvedValueOnce(1).mockResolvedValue(0),zrange:jest.fn()};
+  const previous=new Map([['red',1],['blue',2],['green',3]]);
+  const rows=[{participantId:'blue',rank:1},{participantId:'red',rank:2},{participantId:'green',rank:3}];
+  expect(await updateRankIndex(redis,'round',rows,previous)).toBe('incremental');
+  expect(redis.eval.mock.calls[0]).not.toContain('green');
+  expect(await updateRankIndex(redis,'round',rows,previous)).toBe('rebuilt');
+  expect(redis.eval.mock.calls[2]).toContain('green');
+});
+it('falls back to the authoritative ranks when Redis returns stale order',async()=>{
+  const redis={eval:jest.fn(),zrange:jest.fn().mockResolvedValue(['red','blue'])};
+  const rows=[{participantId:'blue',rank:1},{participantId:'red',rank:2}];
+  await expect(orderContestStandingsFromSortedSet(redis,'test',rows)).resolves.toEqual(rows);
+});

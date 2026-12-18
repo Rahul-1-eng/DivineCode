@@ -1,0 +1,15 @@
+.sync,.note,.lesson{border:1px solid var(--border-color);border-radius:14px;padding:14px 18px;background:var(--bg-panel-solid);margin:14px 0;line-height:1.5;color:var(--text-main);font-size:14px;overflow-wrap:anywhere}
+.sync summary,.note summary,.lesson summary{color:var(--accent-primary);font-weight:650;cursor:pointer}
+.sync p,.lesson p,.note small,.sync small{color:var(--text-muted);font-size:13px}
+.buttons{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0}
+.buttons button,.sync button,.lesson button{font:inherit;color:var(--text-main);background:var(--bg-card);border:1px solid var(--border-color);padding:8px 12px;cursor:pointer;border-radius:10px;font-weight:600}
+.buttons button:disabled{opacity:.55;cursor:default}
+.note textarea,.lesson textarea{font:inherit;color:var(--text-main);width:100%;min-height:92px;background:var(--bg-card);padding:12px;border:1px solid var(--border-color);border-radius:8px;resize:vertical;margin-top:10px}
+.buttons button[aria-pressed=true]{background:var(--accent-primary);color:var(--on-accent,#06111c)}
+.coach{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:18px;align-items:start}
+.coach h3{margin:4px 0 8px;letter-spacing:-.02em;font-size:18px}
+.coach section{border-radius:14px;padding:16px;background:var(--bg-card)}
+.coach progress{width:100%;accent-color:var(--accent-primary)}
+.coach ol{padding-left:20px;font-size:14px}
+.coach li{margin:7px 0}
+@media(max-width:740px){.coach{grid-template-columns:minmax(0,1fr)}.lesson,.sync,.note{padding:12px}}

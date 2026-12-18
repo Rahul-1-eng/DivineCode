@@ -1,3 +1,4 @@
+import LiveRating from '../../components/LiveRating';
 import { getApiSocketToken, keepSocketAuthFresh } from '../../lib/api';
 /**
  * @file [id].tsx
@@ -130,6 +131,7 @@ export function PostContestAiRecommendations({ contestId, contestStatus }: { con
 export default function ContestRoomPage() {
   const router = useRouter();
   const { id } = router.query;
+  const [revision, setRevision] = useState(0);
   const isFinal = router.pathname.includes('/final');
   const { data: session, status } = useSession();
   
@@ -197,7 +199,12 @@ export default function ContestRoomPage() {
   const isTeamLeader = Boolean(viewerMember?.teamId && ['OWNER', 'MANAGER'].includes(String(viewerMember?.role || '')));
 
   const startTimeMs = contest ? new Date(contest.startTime).getTime() : 0;
-  const isEndedDynamically = contest ? Date.now() > startTimeMs + (contest.durationMinutes * 60000) : false;
+  const isEndedDynamically = contest ? nowTick >= (contest.endTime ? Date.parse(contest.endTime) : startTimeMs + contest.durationMinutes * 60000) : false;
+  useEffect(()=>{
+    if(!contest || contest.resultsReady || (!isEndedDynamically && !(contest.status==='SCHEDULED' && Date.now()>=startTimeMs)))return;
+    const poll=setInterval(()=>{if(!document.hidden)void loadContest();},12000);
+    return ()=>clearInterval(poll);
+  },[id,contest?.status,contest?.resultsReady,isEndedDynamically,nowTick>=startTimeMs]);
   const displayStatus = isEndedDynamically ? 'ENDED' : contest?.status;
   const isActuallyOwnerMode = isOwner && ownerMode === 'ADMIN';
 
@@ -403,11 +410,6 @@ export default function ContestRoomPage() {
     if (!id) return;
     try {
       const data = await fetchApi(`/api/v2/contests/${id}`);
-      if (!data.viewerMember && session?.user && (data.participants || data.members)) {
-        const arr = data.participants || data.members || [];
-        data.viewerMember = arr.find((p: any) => (session.user?.email && p.user?.email === session.user?.email) || (session.user?.name && p.displayName === session.user?.name));
-      }
-
       setContest(data);
       const elapsed = Math.max(0, Math.floor((Date.now() - new Date(data.startTime).getTime()) / 1000));
       setTimeLeft(Math.max(0, data.durationMinutes * 60 - elapsed));
@@ -681,16 +683,24 @@ export default function ContestRoomPage() {
       const socket = socketRef.current;
       
       const stopAuthRefresh = keepSocketAuthFresh(socket);
-      socket.on('connect', () => { 
+      let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+      function requestStandings(){
+        if(refreshTimer) return;
+        refreshTimer=setTimeout(()=>{
+          refreshTimer=undefined;
+          setRevision(n=>n+1);
+          void loadContest();
+          void loadSubmissions();
+        },800);
+      }
+      socket.on('connect', () => {
+        requestStandings();
         socket.emit('joinContest', id); 
         if (contest.viewerMember?.teamId) socket.emit('joinTeam', contest.viewerMember.teamId);
       });
 
       socket.on('lobbyMessage', (msg) => { setLobbyMessages(prev => [...prev, msg]); });
-      socket.on('standings:update', () => { 
-          loadContest(); 
-          loadSubmissions();
-      });
+      socket.on('standings:update',requestStandings);
       
       socket.on('submission:judged', (sub) => { 
         loadSubmissions();
@@ -815,14 +825,14 @@ export default function ContestRoomPage() {
       });
 
       return () => { 
-        stopAuthRefresh(); socket.disconnect(); socketRef.current = null;
+        clearTimeout(refreshTimer); stopAuthRefresh(); socket.disconnect(); socketRef.current = null;
         if (localStreamRef.current) localStreamRef.current.getTracks().forEach(track => track.stop());
         Object.keys(peersRef.current).forEach(peerId => {
           peersRef.current[peerId].close();
           cleanupAudioElement(peerId);
         });
       };
-  }, [id, session, isFinal, contest?.viewerMember?.teamId]);
+  }, [id, session, isFinal, !!contest, contest?.viewerMember?.teamId]);
   
   useEffect(() => { 
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }); 
@@ -1027,7 +1037,7 @@ export default function ContestRoomPage() {
           <div style={{ background: 'linear-gradient(135deg, rgba(99,102,241,0.2), rgba(34,211,238,0.2))', border: '1px solid var(--accent-primary)', padding: 24, borderRadius: 20, marginBottom: 32, textAlign: 'center', marginTop: 24 }}>
             <h2 style={{ margin: '0 0 8px', color: 'var(--text-main)' }}>🏆 Contest Allocation Finalized!</h2>
             <p style={{ color: 'var(--text-muted)', margin: '0 0 16px 0' }}>
-              Rating <strong style={{ color: 'var(--tone-positive, #4ade80)' }}>{ratingText}</strong> |
+              {contest.communityRated?'Community':'Official'} rating <strong style={{color:ratingDelta!=null && ratingDelta<0?'var(--tone-danger,#f87171)':'var(--text-main)'}}>{ratingText}</strong> |
               Coin change <strong style={{ color: 'var(--tone-gold, #fbbf24)' }}>🪙 {earnedCoins} Coins</strong>
             </p>
             <button 
@@ -1042,7 +1052,7 @@ export default function ContestRoomPage() {
         <div style={hero}>
           <div>
             <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 10 }}>
-               <strong style={{color:'var(--accent-primary)',fontSize:14}}>{contest.isRated?'Rated':'Unrated'}</strong>
+               <strong style={{color:'var(--accent-primary)',fontSize:14}}>{contest.isRated?(contest.communityRated?'Community rated':'Official rated'):'Unrated'}</strong>
                {displayStatus==='ENDED' && viewerMember && <a href={'/contests/'+id+'/final'} style={{color:'var(--accent-primary)'}}>{contest.resultsReady?'View result':'Check results'}</a>}
                {displayStatus === 'SCHEDULED' && <span style={badgeScheduled}>⏳ Scheduled</span>}
                {displayStatus === 'RUNNING' && <span style={badgeLive}>🔴 Ongoing Live</span>}
@@ -1068,7 +1078,12 @@ export default function ContestRoomPage() {
           </div>
         </div>
 
-        {contestGlickoPreviewEnabled &&
+        {typeof id==='string' && contest.isRated && !isFinal && viewerMember?.isOfficial &&
+          viewerMember.role!=='OBSERVER' && (viewerMember.role!=='OWNER'||viewerMember.teamId) &&
+          (displayStatus==='RUNNING'||displayStatus==='FROZEN') &&
+          <LiveRating key={id+viewerMember.id} id={id} revision={revision}/>}
+
+        {contestGlickoPreviewEnabled && !contest.communityRated &&
           !isFinal &&
           contest.isRated &&
           displayStatus === 'SCHEDULED' &&

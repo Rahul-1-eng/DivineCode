@@ -128,6 +128,9 @@ export default function App({ Component, pageProps }: AppProps) {
           [data-atmosphere='india'] { --scene-a: 220, 131, 50; --scene-b: 55, 145, 90; }
           [data-atmosphere='newyear'] { --scene-a: 171, 135, 57; --scene-b: 54, 121, 155; }
           [data-atmosphere='winter'] { --scene-a: 138, 53, 67; --scene-b: 40, 132, 102; }
+          [data-atmosphere='rain'] { --scene-a: 75,111,145; --scene-b: 57,133,144; }
+          [data-atmosphere='lamps'] { --scene-a: 188,91,24; --scene-b: 168,74,138; }
+          [data-atmosphere='color'] { --scene-a: 186,59,130; --scene-b: 22,155,166; }
           [data-atmosphere='neutral'] { --scene-opacity: 0; }
           body {
             background: var(--bg-main-gradient) !important;
@@ -175,7 +178,7 @@ export default function App({ Component, pageProps }: AppProps) {
         
         <CommandPalette />
         <PageChrome />
-        {router.pathname !== "/" && <AppearanceSettings/>}
+        {!['/','/training','/clubs','/contests/[id]/final'].includes(router.pathname) && <AppearanceSettings/>}
         {/* Every navigation gets a soft rise-in so page changes feel alive */}
         <MotionConfig reducedMotion="user">
           <motion.div

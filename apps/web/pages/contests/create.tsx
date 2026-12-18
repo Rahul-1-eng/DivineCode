@@ -274,7 +274,7 @@ export default function GlobalNavigationAndMashupCreator() {
                 Rated contest
               </label>
               <p style={{margin:'6px 0 0',fontSize:14,color:'var(--text-muted)'}}>{isRated
-                ? 'Official competitors receive an Elo result at the end. Organizers who do not compete are excluded. You need an opponent for your rating to change.'
+                ? 'Member-hosted rounds affect community Elo. Admins and problem setters host official rated rounds. You need an opponent for your rating to change.'
                 : 'Practice only. This contest will not affect Elo.'}</p>
             </div>
             {importError && <p role="alert">{importError} <a href="/training" style={{color:'var(--accent-primary)'}}>Back to practice</a></p>}

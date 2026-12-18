@@ -1,3 +1,5 @@
+import { learningRouter } from './learningRoutes';
+import { competitionRouter } from './competitionRoutes';
 import { trainingRouter } from './trainingRoutes';
 import { upcomingContests } from '../modules/external-sync/contestSchedule';
 import { catalogQuery, filterCatalog, getCodeforcesCatalog, resolveCatalogProblems, catalogContestInput } from '../modules/external-sync/codeforcesCatalog';
@@ -182,6 +184,8 @@ export function mountV2Routes(app: Express, io: Server) {
   const contestAnnouncementsEnabled = process.env.CONTEST_ANNOUNCEMENTS_ENABLED === 'true';
 
   router.use('/training', trainingRouter);
+  router.use('/learning', learningRouter);
+  router.use('/competition', competitionRouter);
   router.get('/proxy/live-contests', asyncRoute(async (_req, res) => {
     res.set('Cache-Control','public, max-age=60');
     return res.json(await upcomingContests());
@@ -408,7 +412,7 @@ export function mountV2Routes(app: Express, io: Server) {
       where: { id: req.params.id },
       select: {
         id: true,
-        isRated: true,
+        isRated: true, communityRated: true,
         status: true,
         startTime: true,
         participants: {
@@ -429,7 +433,7 @@ export function mountV2Routes(app: Express, io: Server) {
       }
     });
     if (!contest) return res.status(404).json({ error: 'Contest not found' });
-    if (!contest.isRated || contest.status !== ContestStatus.SCHEDULED || contest.startTime <= new Date()) {
+    if (!contest.isRated || contest.communityRated || contest.status !== ContestStatus.SCHEDULED || contest.startTime <= new Date()) {
       return res.status(409).json({ error: 'Rating previews are available only before a scheduled rated contest.' });
     }
     if (contest.participants.some((participant) => participant.teamId)) {
@@ -1205,7 +1209,7 @@ export function mountV2Routes(app: Express, io: Server) {
 
     const result = await judgeQueuedSubmission(req.params.id);
     if (result.submission.contestId) {
-      const standings = await recomputeContestStandings(result.submission.contestId);
+      const standings = await recomputeContestStandings(result.submission.contestId,{forceRefresh:true,participantId:result.submission.participantId});
       io.to(`contest:${result.submission.contestId}`).emit('standings:update', { contestId: result.submission.contestId, standings });
     }
     io.to(`submission:${result.submission.id}`).emit('submission:judged', result.submission);

@@ -4,11 +4,12 @@
  * @description Manages Elo calculations and token (coin) allocations post-match/contest.
  * Relies on transactional boundaries to prevent race conditions during updates.
  */
-import { RatingEventType } from '@prisma/client';
+import { Prisma, RatingEventType } from '@prisma/client';
 import { prisma } from '../../prisma/client';
 import { getSharedRedisConnection } from '../../queues/redis';
 import { publicProfileCacheKey } from '../profiles/publicProfileCache';
 import { invalidateLeaderboardCache } from './leaderboardCache';
+import { contestElo, EloEntry } from './contestElo';
 import { isCompetitor } from '../standings/standingRules';
 import { claimContestRewards } from './contestRewardClaim';
 import { calculateGlicko2Ratings } from './glicko2';
@@ -27,7 +28,7 @@ async function clearLeaderboardCacheAfterRatingChange() {
 }
 
 // Standardized tuning parameters for rating volatility and economy
-const K_FACTOR = 32;
+
 const COINS_PER_PERSONAL_SOLVE = 50;
 const COINS_PER_GROUP_SOLVE = 20;
 const BASE_PARTICIPATION_COINS = 10;
@@ -61,7 +62,7 @@ export async function processContestRewards(contestId: string) {
         participants: {
           orderBy: { userId:'asc' },
           include: {
-            user: { select:{ id:true, username:true, rating:true, contestGlickoRating:true, contestGlickoDeviation:true, contestGlickoVolatility:true } },
+            user: { select:{ id:true, username:true, rating:true, communityRating:true, contestGlickoRating:true, contestGlickoDeviation:true, contestGlickoVolatility:true } },
             standing: { select:{ rank:true, solved:true, individualSolved:true } }
           }
         }
@@ -81,7 +82,7 @@ export async function processContestRewards(contestId: string) {
     }
 
     type GlickoUpdate = ReturnType<typeof calculateGlicko2Ratings>[number];
-    const glickoUpdates = contest.isRated && process.env.CONTEST_GLICKO2_ENABLED === 'true'
+    const glickoUpdates = contest.isRated && !contest.communityRated && process.env.CONTEST_GLICKO2_ENABLED === 'true'
       ? new Map<string, GlickoUpdate>(calculateGlicko2Ratings(
         participants
           .filter((participant) => participant.user && participant.userId && participant.isOfficial)
@@ -96,7 +97,15 @@ export async function processContestRewards(contestId: string) {
       ).map((update) => [update.userId, update]))
       : new Map<string, GlickoUpdate>();
 
-    // Pre-calculate mapping for Elo processing to optimize read access inside loop
+    const column = contest.communityRated ? 'communityRating' : 'rating';
+    const field:EloEntry[] = participants.map(p=>({
+      id:p.id,teamId:p.teamId,rating:p.user![column],rank:p.standing!.rank!
+    }));
+    const entryById = new Map(field.map(row=>[row.id,row]));
+    const histories:Prisma.RatingHistoryCreateManyInput[]=[];
+    const notifications:Prisma.NotificationCreateManyInput[]=[];
+    const activities:Prisma.ActivityLogCreateManyInput[]=[];
+    const payouts:Prisma.Sql[]=[];
     for (const pA of participants) {
       if (!pA.user) continue;
 
@@ -121,121 +130,63 @@ export async function processContestRewards(contestId: string) {
         earnedCoins = -15; 
       }
 
-      let oldRating = pA.user.rating ?? 1200;
-      let newRating = oldRating;
-      let ratingDelta = 0;
+      const oldRating = pA.user[column];
+      const newRating = contest.isRated ? contestElo(entryById.get(pA.id)!,field).after : oldRating;
+      const ratingDelta = newRating-oldRating;
 
-      // 3. Process Standardized Elo Rating Shift
-      // Note: This is an O(N^2) calculation. It's acceptable for standard contest sizes (< 2,000 users).
-      // For larger scale, consider implementing Elo approximation via linear sorting heuristics.
-      if (contest.isRated && pA.isOfficial) {
-        let expectedWins = 0;
-        let opponents = 0;
-        let actualWins = 0;
-
-        for (const pB of participants) {
-          if (pA.id === pB.id || !pB.user || !pB.isOfficial) continue;
-          if (pA.teamId && pA.teamId === pB.teamId) continue; // Skip intra-team Elo adjustments
-
-          opponents++;
-          const ratingB = pB.user.rating ?? 1200;
-          expectedWins += 1 / (1 + Math.pow(10, (ratingB - oldRating) / 400));
-          
-          const rankB = pB.standing?.rank || participants.length;
-
-          // Win/Loss distribution logic handles tie-breakers with 0.5 points
-          if (rank < rankB) actualWins += 1;
-          else if (rank === rankB) actualWins += 0.5;
-        }
-
-        const rawDelta = Math.round(K_FACTOR * (actualWins - expectedWins) / Math.max(1, opponents));
-        // Clamp maximum negative swing to prevent extreme rating tanking from single bad matches
-        ratingDelta = Math.max(-100, rawDelta);
-        // Ensure ratings do not go negative (hard floor at 100)
-        newRating = Math.max(100, oldRating + ratingDelta);
-        ratingDelta = newRating - oldRating;
-
-        await tx.ratingHistory.create({
-          data: {
-            userId: pA.userId!,
-            eventType: 'CONTEST',
-            oldRating,
-            newRating,
-            delta: ratingDelta,
-            reason: `Finished Rank #${rank} in ${contest.title}`,
-            contestId: contest.id
-          }
-        });
-      }
-
-      const glickoUpdate = glickoUpdates.get(pA.userId!);
-      if (glickoUpdate) {
-        const claimed = await tx.user.updateMany({
-          where: {
-            id: pA.userId!,
-            contestGlickoRating: glickoUpdate.ratingBefore,
-            contestGlickoDeviation: glickoUpdate.deviationBefore,
-            contestGlickoVolatility: glickoUpdate.volatilityBefore
-          },
-          data: {
-            contestGlickoRating: glickoUpdate.ratingAfter,
-            contestGlickoDeviation: glickoUpdate.deviationAfter,
-            contestGlickoVolatility: glickoUpdate.volatilityAfter
-          }
-        });
-        if (claimed.count !== 1) {
-          throw new Error(`Contest Glicko-2 rating changed concurrently for user ${pA.userId}; retry reward processing`);
-        }
-      }
-
-      await tx.activityLog.create({
-        data: {
-          userId: pA.userId!,
-          eventDescription: `${contest.title} • ${rank === 1 ? '1st' : rank === 2 ? '2nd' : rank === 3 ? '3rd' : `#${rank}`} • ${earnedCoins >= 0 ? '+' : ''}${earnedCoins} coins${ratingDelta !== 0 ? ` • Rating ${ratingDelta >= 0 ? '+' : ''}${ratingDelta}` : ''}`,
-          ratingDelta,
-          coinDelta: earnedCoins,
-          date: new Date()
-        }
+      const userId=pA.user.id;
+      if(contest.isRated) histories.push({
+        userId,eventType:'CONTEST',oldRating,newRating,delta:ratingDelta,contestId,
+        reason:`${contest.communityRated ? 'Community' : 'Official'} • Finished Rank #${rank} in ${contest.title}`
       });
-
-      // 4. Commit Balances to DB Row
-      const ratingWrite = await tx.user.updateMany({
-        where: { id: pA.userId!, rating: oldRating },
-        data: {
-          rating: newRating,
-          coins: { increment: earnedCoins }
-        }
+      const g=glickoUpdates.get(userId);
+      payouts.push(Prisma.sql`(
+        ${userId}::text,${pA.id}::text,${oldRating}::int,${newRating}::int,${earnedCoins}::int,
+        ${g?.ratingBefore??null}::float8,${g?.ratingAfter??null}::float8,
+        ${g?.deviationBefore??null}::float8,${g?.deviationAfter??null}::float8,
+        ${g?.volatilityBefore??null}::float8,${g?.volatilityAfter??null}::float8
+      )`);
+      const place=rank===1?'1st':rank===2?'2nd':rank===3?'3rd':'#'+rank;
+      const coins=(earnedCoins>=0?'+':'')+earnedCoins+' coins';
+      const change=(ratingDelta>0?'+':'')+ratingDelta;
+      activities.push({
+        userId,ratingDelta,coinDelta:earnedCoins,date:new Date(),
+        eventDescription:`${contest.title} • ${place} • ${coins}`+(ratingDelta?' • Rating '+change:'')
       });
-
-      if (!ratingWrite.count) throw new Error("Concurrent rating change; retry contest rewards");
-
-      await tx.notification.create({
-        data: {
-          userId: pA.userId!,
-          title: `Contest Finalized!`,
-          message: `${earnedCoins >= 0 ? '+' : ''}${earnedCoins} coins. ` + (contest.isRated
-            ? `Your rating is ${newRating} (${ratingDelta > 0 ? '+' : ''}${ratingDelta}).`
-            : 'Unrated contest. Your rating stayed the same.'),
-          type: "SUCCESS",
-          link: `/contests/${contest.id}/final`
-        }
-      });
-
-      // Update contest-specific snapshot state for historical archiving
-      await tx.contestParticipant.update({
-        where: { id: pA.id },
-        data: { 
-          ratingBefore: oldRating, 
-          ratingAfter: newRating,
-          ...(glickoUpdate ? {
-            contestGlickoRatingBefore: glickoUpdate.ratingBefore,
-            contestGlickoRatingAfter: glickoUpdate.ratingAfter,
-            contestGlickoDeviationAfter: glickoUpdate.deviationAfter
-          } : {}),
-          score: { increment: earnedCoins } 
-        }
+      notifications.push({
+        userId,title:'Contest Finalized!',type:'SUCCESS',link:'/contests/'+contest.id+'/final',
+        message:coins+'. '+(contest.isRated
+          ? `Your ${contest.communityRated?'community':'official'} rating is ${newRating} (${change}).`
+          : 'Unrated contest. Your rating stayed the same.')
       });
     }
+
+    // Use bound values and fixed identifiers only. A stale rating invalidates the
+    // entire transaction, including the reward claim, so a retry sees a fresh field.
+    const rating=contest.communityRated?Prisma.sql`"communityRating"`:Prisma.sql`"rating"`;
+    for(let start=0;start<payouts.length;start+=250){
+      const chunk=payouts.slice(start,start+250);
+      const batch=Prisma.sql`(VALUES ${Prisma.join(chunk)}) AS p(
+        uid,pid,previous,updated,coins,gr0,gr1,gd0,gd1,gv0,gv1)`;
+      const users=await tx.$executeRaw`
+        UPDATE "User" AS u SET ${rating}=p.updated, "coins"=u."coins"+p.coins, "updatedAt"=NOW(),
+          "contestGlickoRating"=COALESCE(p.gr1,u."contestGlickoRating"),
+          "contestGlickoDeviation"=COALESCE(p.gd1,u."contestGlickoDeviation"),
+          "contestGlickoVolatility"=COALESCE(p.gv1,u."contestGlickoVolatility")
+        FROM ${batch}
+        WHERE u.id=p.uid AND u.${rating}=p.previous AND (p.gr0 IS NULL OR
+          (u."contestGlickoRating"=p.gr0 AND u."contestGlickoDeviation"=p.gd0 AND u."contestGlickoVolatility"=p.gv0))`;
+      if(users!==chunk.length)throw new Error('Concurrent rating change. Retry contest rewards.');
+      const snapshots=await tx.$executeRaw`
+        UPDATE "ContestParticipant" AS cp SET "ratingBefore"=p.previous,"ratingAfter"=p.updated,
+          "contestGlickoRatingBefore"=p.gr0,"contestGlickoRatingAfter"=p.gr1,
+          "contestGlickoDeviationAfter"=p.gd1,"score"=p.coins
+        FROM ${batch} WHERE cp.id=p.pid AND cp."contestId"=${contestId} AND cp."userId"=p.uid`;
+      if(snapshots!==chunk.length)throw new Error('Contest membership changed. Retry contest rewards.');
+    }
+    if(histories.length)await tx.ratingHistory.createMany({data:histories});
+    await tx.activityLog.createMany({data:activities});
+    await tx.notification.createMany({data:notifications});
 
     console.info(`[REWARD ENGINE] Successfully processed rewards for ${participants.length} users.`);
     return { success: true, processedCount: participants.length };

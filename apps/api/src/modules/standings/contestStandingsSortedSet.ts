@@ -41,15 +41,40 @@ export async function writeContestStandingsSortedSet(
   );
 }
 
-export async function orderContestStandingsFromSortedSet<T extends { participantId: string }>(
+export async function orderContestStandingsFromSortedSet<T extends { participantId: string; rank?:number|null }>(
   redis: ContestStandingsSortedSetClient,
   contestId: string,
   rows: T[]
 ): Promise<T[]> {
   if (!rows.length) return rows;
+  if(rows.every(r=>typeof r.rank==='number') && rows.some((r,i)=>i>0 && r.rank!<rows[i-1].rank!)){
+    rows=[...rows].sort((a,b)=>a.rank!-b.rank!);
+  }
   const orderedIds = await redis.zrange(contestStandingsSortedSetKey(contestId), 0, -1);
   if (orderedIds.length !== rows.length) return rows;
   const rowsById = new Map(rows.map((row) => [row.participantId, row]));
   if (orderedIds.some((id) => !rowsById.has(id))) return rows;
-  return orderedIds.map((id) => rowsById.get(id)!);
+  const ordered=orderedIds.map((id) => rowsById.get(id)!);
+  return ordered.some((row,i)=>i>0 && row.rank!<ordered[i-1].rank!) ? rows : ordered;
+}
+
+// Apply rank changes only if Redis has the complete previous index. Rebuild on
+// cold start, membership change, eviction or an out-of-order write.
+export async function updateRankIndex(redis:ContestStandingsSortedSetClient,contestId:string,
+  rows:{participantId:string;rank:number}[],previous:Map<string,number|null>){
+  const changes=rows.filter(r=>previous.get(r.participantId)!==r.rank);
+  if(rows.length && changes.every(row=>previous.get(row.participantId))){
+    const updated=await redis.eval(`
+      if redis.call('ZCARD',KEYS[1])~=tonumber(ARGV[1]) then return 0 end
+      for i=3,#ARGV,3 do
+        if redis.call('ZSCORE',KEYS[1],ARGV[i])~=ARGV[i+1] then return 0 end
+      end
+      for i=3,#ARGV,3 do redis.call('ZADD',KEYS[1],ARGV[i+2],ARGV[i]) end
+      redis.call('EXPIRE',KEYS[1],ARGV[2])
+      return 1`,1,contestStandingsSortedSetKey(contestId),String(rows.length),String(STANDINGS_TTL_SECONDS),
+      ...changes.flatMap(row=>[row.participantId,String(previous.get(row.participantId)),String(row.rank)]));
+    if(Number(updated)===1)return 'incremental';
+  }
+  await writeContestStandingsSortedSet(redis,contestId,rows);
+  return 'rebuilt';
 }
