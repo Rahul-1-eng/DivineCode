@@ -273,6 +273,9 @@ export async function executeSubmission(sourceCode: string, language: string, in
     return { verdict: 'RUNTIME_ERROR', stderr: result.stderr };
   }
 
+  if (result.status === 'JUDGE_ERROR') {
+    return { verdict: 'JUDGE_ERROR', stderr: result.stderr };
+  }
   const actual = normalizeOutput(result.stdout);
   let verdict = 'EXECUTED';
   

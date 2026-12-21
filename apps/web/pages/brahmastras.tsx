@@ -205,6 +205,14 @@ function Studio({storage,initial,shared}:{storage:string;initial?:Pattern;shared
             <button className={s.primary} onClick={()=>open(drill(problem.id,seed()))}>New example →</button>
             <button onClick={()=>practise(order.find(p=>p.id!==problem.id)!)}>Next pattern</button>
           </div>
+          <div className={s.code}>
+            <strong>Try the solution in the playground</strong>
+            <p>Open an editable example with three tests. Your saved code stays separate.</p>
+            <div className={s.tools}>{['cpp','python'].map(lang=>
+              <a key={lang} href={'/judge?pattern='+problem.id+'&seed='+problem.seed+'&lang='+lang} target="_blank" rel="noopener noreferrer">
+                Open {lang==='cpp'?'C++':'Python'} ↗
+              </a>)}</div>
+          </div>
         </div>}
         {!sprint&&<div className={s.bottom}>
           {!result&&<button className={s.link} onClick={()=>open(drill(problem.id,seed()))}>{problem.edges?'Shuffle map':'Shuffle numbers'}</button>}

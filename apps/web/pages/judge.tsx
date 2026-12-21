@@ -6,25 +6,48 @@ import { fetchApiResponse } from '../lib/api';
  * @description Page-level experience and view logic.
  */
 
-import { CSSProperties, useState, useEffect } from 'react';
+import { CSSProperties, useState, useEffect, useRef } from 'react';
 import Head from 'next/head';
-import { useSession } from 'next-auth/react';
+import {useRouter} from 'next/router';
+import {drill, patternFor, validSeed} from '../lib/brahmastras';
+import {example} from '../lib/patternExamples';
 import { motion, AnimatePresence } from 'framer-motion';
 import toast, { Toaster } from 'react-hot-toast';
 
 const API_BASE_URL = getApiBaseUrlForClient();
 const API_V2_BASE_URL = `${API_BASE_URL}/api/v2`;
 
-type TestCase = { id: string; input: string; expectedOutput: string; output: string; status: 'idle' | 'running' | 'passed' | 'failed' | 'error' };
+type TestCase = { id: string; input: string; expectedOutput: string; output: string; status: 'idle' | 'running' | 'passed' | 'failed' | 'error' | 'executed' };
 
 export default function JudgePage() {
-  const { data: session } = useSession();
-  
-  const [code, setCode] = useState('');
-  const [language, setLanguage] = useState('cpp');
-  
+  const router=useRouter();
+  if(!router.isReady)return <main role="status">Opening playground…</main>;
+  const pattern=patternFor(router.query.pattern);
+  const seed=typeof router.query.seed==='string' && /^\d{1,10}$/.test(router.query.seed)?Number(router.query.seed):0;
+  const lang=router.query.lang;
+  if(pattern && validSeed(seed) && (lang==='cpp'||lang==='python')){
+    const problem=drill(pattern.id,seed);
+    return <Playground key={pattern.id+seed+lang} sample={example(problem,lang)}
+      title={pattern.name} back={'/brahmastras?pattern='+pattern.id+'&seed='+seed}/>;
+  }
+  return <Playground key="draft"/>;
+}
+
+function Playground({sample,title,back}:{sample?:ReturnType<typeof example>;title?:string;back?:string}){
+  const [temporary,markTemporary]=useState(false);
+  const [code,setCode]=useState(()=>{
+    if(sample)return sample.code;
+    try{return localStorage.getItem('divinecode_playground_code')||'';}catch{return '';}
+  });
+  const [language,setLanguage]=useState<string>(()=>{
+    if(sample)return sample.language;
+    try{return localStorage.getItem('divinecode_playground_lang')||'cpp';}catch{return 'cpp';}
+  });
+  const running=useRef<AbortController>();
+  const [busy,setBusy]=useState(false);
   const [activeTab, setActiveTab] = useState<'cph' | 'ai'>('cph');
-  const [testcases, setTestcases] = useState<TestCase[]>([{ id: '1', input: '', expectedOutput: '', output: '', status: 'idle' }]);
+  const [testcases,setTestcases]=useState<TestCase[]>(()=>
+    (sample?.cases||[{input:'',expectedOutput:''}]).map((item,i)=>({...item,id:String(i+1),output:'',status:'idle'})));
   const [cfUrl, setCfUrl] = useState('');
   const [imageBase64, setImageBase64] = useState('');
   
@@ -33,17 +56,21 @@ export default function JudgePage() {
   const [aiGenLoading, setAiGenLoading] = useState(false);
   const [globalLoadingText, setGlobalLoadingText] = useState('');
 
-  useEffect(() => {
-    const savedCode = localStorage.getItem('divinecode_playground_code');
-    const savedLang = localStorage.getItem('divinecode_playground_lang');
-    if (savedCode) setCode(savedCode);
-    if (savedLang) setLanguage(savedLang);
-  }, []);
+  useEffect(()=>()=>running.current?.abort(),[]);
+  useEffect(()=>{
+    if(sample)return;
+    try{
+      localStorage.setItem('divinecode_playground_code',code);
+      localStorage.setItem('divinecode_playground_lang',language);
+    }catch{markTemporary(true);}
+  },[code,language,sample]);
 
-  useEffect(() => {
-    localStorage.setItem('divinecode_playground_code', code);
-    localStorage.setItem('divinecode_playground_lang', language);
-  }, [code, language]);
+  function clearResults(){
+    setTestcases(items=>items.some(tc=>tc.status!=='idle')?items.map(tc=>({...tc,status:'idle',output:''})):items);
+  }
+  function changeCase(index:number,field:'input'|'expectedOutput',value:string){
+    setTestcases(items=>items.map((tc,i)=>i===index?{...tc,[field]:value,status:'idle',output:''}:tc));
+  }
 
   const handleEditorKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     const target = e.target as HTMLTextAreaElement;
@@ -51,7 +78,8 @@ export default function JudgePage() {
     const end = target.selectionEnd;
     const val = target.value;
 
-    if (e.key === 'Tab') {
+    if (!busy && e.key === 'Tab' && !e.shiftKey && !e.ctrlKey && !e.altKey) {
+      clearResults();
       e.preventDefault();
       setCode(val.substring(0, start) + '  ' + val.substring(end));
       setTimeout(() => { target.selectionStart = target.selectionEnd = start + 2; }, 0);
@@ -67,50 +95,51 @@ export default function JudgePage() {
     }
   };
 
-  const runTestCase = async (index: number) => {
-    if (!code.trim()) return toast.error("Code cannot be empty");
-    
-    const newCases = [...testcases];
-    newCases[index].status = 'running';
-    newCases[index].output = '';
-    setTestcases(newCases);
-
-    try {
-      const res = await fetchApiResponse(`${API_V2_BASE_URL}/execute`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'x-user-email': session?.user?.email || '' },
-        body: JSON.stringify({ sourceCode: code, language, input: newCases[index].input })
-      });
-      
-      const data = await res.json();
-      
-      let actualOut = 'No Output';
-      if (data.stdout) {
-         try { actualOut = atob(data.stdout).trim(); } 
-         catch { actualOut = data.stdout.trim(); } 
-      } else if (data.stderr || data.compileError) {
-         actualOut = data.stderr || data.compileError;
-         newCases[index].status = 'error';
+  async function runTests(cases:TestCase[]){
+    if(!code.trim())return toast.error('Enter some code first.');
+    if(running.current||!cases.length)return;
+    const controller=new AbortController();
+    running.current=controller;
+    setBusy(true);
+    try{
+      for(const test of cases){
+        if(controller.signal.aborted)break;
+        const report=(status:TestCase['status'],output:string)=>{
+          if(!controller.signal.aborted)setTestcases(all=>all.map(tc=>tc.id===test.id?{...tc,status,output}:tc));
+        };
+        report('running','');
+        const request=new AbortController();
+        const abort=()=>request.abort();
+        controller.signal.addEventListener('abort',abort,{once:true});
+        const timeout=setTimeout(abort,30000);
+        try{
+          const response=await fetchApiResponse(API_V2_BASE_URL+'/execute',{
+            method:'POST',signal:request.signal,headers:{'Content-Type':'application/json'},
+            body:JSON.stringify({sourceCode:code,language,input:test.input,expectedOutput:test.expectedOutput.trim()?test.expectedOutput:undefined})
+          });
+          if(!response.ok){
+            report('error',response.status===429?'Too many runs. Try again shortly.':'Judge request failed (HTTP '+response.status+').');
+            break;
+          }
+          const data=await response.json();
+          if(!['ACCEPTED','WRONG_ANSWER','EXECUTED'].includes(data?.verdict)||typeof data.stdout!=='string'){
+            report('error',data?.compileError||data?.stderr||'The judge returned no result.');
+            if(data?.verdict==='COMPILATION_ERROR'||data?.verdict==='JUDGE_ERROR')break;
+            continue;
+          }
+          // The execution API returns plain text. Only the judge can confirm a match.
+          report(data.verdict==='ACCEPTED'?'passed':data.verdict==='WRONG_ANSWER'?'failed':'executed',
+            data.stdout||'(empty output)');
+        }catch{
+          report('error',request.signal.aborted?'The run timed out. Please retry.':'The judge could not finish this run.');
+          break;
+        }finally{
+          clearTimeout(timeout);
+          controller.signal.removeEventListener('abort',abort);
+        }
       }
-
-      const expectedOut = newCases[index].expectedOutput.trim();
-      newCases[index].output = actualOut;
-      
-      if (newCases[index].status !== 'error') {
-        newCases[index].status = (actualOut === expectedOut || !expectedOut) ? 'passed' : 'failed';
-      }
-    } catch (e) {
-      newCases[index].status = 'error';
-      newCases[index].output = 'Connection error: Judge engine unreachable.';
-    }
-    setTestcases([...newCases]);
-  };
-
-  const runAllTestcases = async () => {
-    for (let i = 0; i < testcases.length; i++) {
-      await runTestCase(i);
-    }
-  };
+    }finally{running.current=undefined;setBusy(false);}
+  }
 
   const handleFetchCPHSamples = async () => {
     if (!cfUrl) return toast.error('Enter a URL');
@@ -156,7 +185,7 @@ export default function JudgePage() {
       
       const res = await fetchApiResponse(`${API_V2_BASE_URL}/ai/generate-testcases`, {
         method: 'POST', 
-        headers: { 'Content-Type': 'application/json', 'x-user-email': session?.user?.email || '' },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ problemDescription: payload })
       });
       const data = await res.json();
@@ -197,20 +226,25 @@ export default function JudgePage() {
           <strong style={{ color: 'var(--text-main)', fontSize: 18 }}>Universal Playground</strong>
         </div>
         <div style={{ display: 'flex', gap: 10 }}>
-          <select value={language} onChange={(e) => setLanguage(e.target.value)} style={selectBox}>
+          <select disabled={busy} aria-label="Language" value={language} onChange={e=>{setLanguage(e.target.value);clearResults();}} style={selectBox}>
             <option value="cpp">C++</option>
             <option value="python">Python</option>
             <option value="java">Java</option>
           </select>
-          <button onClick={runAllTestcases} style={runBtn}>Run All Tests ▶</button>
+          <button disabled={busy||!testcases.length} onClick={()=>runTests(testcases)} style={runBtn}>{busy?'Running…':'Run All Tests ▶'}</button>
         </div>
       </header>
+      {sample&&<section style={{...paneHeader,lineHeight:1.65}}>
+        <a href={back} style={brand}>← {title}</a>
+        <p>{sample.format} The first case matches your exercise. The others use different inputs.</p>
+        <span>Temporary example · Your draft is safe. Run sends your code and input to the execution provider.</span>
+      </section>}
 
       <div style={{ display: 'flex', gap: 12, padding: 12, flexWrap: 'wrap' }}>
-        <section style={{ flex: '1 1 600px', background: 'var(--bg-panel)', borderRadius: 12, border: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column' }}>
-          <div style={paneHeader}>Code Editor (Autosaves)</div>
+        <section style={{ minWidth:0, flex: '1 1 600px', background: 'var(--bg-panel)', borderRadius: 12, border: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column' }}>
+          <div style={paneHeader}>Code editor · {sample?'Temporary example':temporary?'Storage unavailable':'Autosaves in this browser'}</div>
           <textarea 
-            value={code} onChange={(e) => setCode(e.target.value)} onKeyDown={handleEditorKeyDown}
+            aria-label="Source code" readOnly={busy} value={code} onChange={e=>{setCode(e.target.value);clearResults();}} onKeyDown={handleEditorKeyDown}
             style={codeEditor} spellCheck={false} placeholder={`// Write your ${language} solution here...`}
           />
         </section>
@@ -227,7 +261,7 @@ export default function JudgePage() {
                 <div style={{ padding: 15, background: 'var(--bg-panel-solid)' }}>
                   <div style={{ display: 'flex', gap: 10 }}>
                     <input type="text" value={cfUrl} onChange={(e) => setCfUrl(e.target.value)} placeholder="Paste any problem URL..." style={inputBox} />
-                    <button onClick={handleFetchCPHSamples} style={fetchBtn}>Extract Data</button>
+                    <button disabled={busy} onClick={handleFetchCPHSamples} style={fetchBtn}>Extract Data</button>
                   </div>
                 </div>
 
@@ -242,22 +276,22 @@ export default function JudgePage() {
                     <div key={tc.id} style={tcCard}>
                       <div style={tcHeader}>
                         <strong style={{ color: 'var(--text-main)' }}>Test Case {idx + 1}</strong>
-                        <span style={{ color: tc.status === 'passed' ? 'var(--tone-positive, #4ade80)' : tc.status === 'failed' || tc.status === 'error' ? 'var(--tone-danger, #f87171)' : 'var(--tone-gold, #eab308)', fontWeight: 'bold' }}>{tc.status.toUpperCase()}</span>
+                        <span role="status" style={{ color: tc.status === 'passed' ? 'var(--tone-positive, #4ade80)' : tc.status === 'failed' || tc.status === 'error' ? 'var(--tone-danger, #f87171)' : 'var(--tone-gold, #eab308)', fontWeight: 'bold' }}>{tc.status.toUpperCase()}</span>
                       </div>
                       <div style={{ display: 'flex', gap: 10, padding: 10, flexWrap: 'wrap' }}>
-                        <div style={{ flex: '1 1 200px' }}><div style={tcLabel}>Input</div><textarea value={tc.input} onChange={e => { const n = [...testcases]; n[idx].input = e.target.value; setTestcases(n); }} style={tcBox} /></div>
-                        <div style={{ flex: '1 1 200px' }}><div style={tcLabel}>Expected</div><textarea value={tc.expectedOutput} onChange={e => { const n = [...testcases]; n[idx].expectedOutput = e.target.value; setTestcases(n); }} style={tcBox} /></div>
+                        <div style={{ flex: '1 1 200px' }}><div style={tcLabel}>Input</div><textarea readOnly={busy} aria-label={'Input '+(idx+1)} value={tc.input} onChange={e=>changeCase(idx,'input',e.target.value)} style={tcBox} /></div>
+                        <div style={{ flex: '1 1 200px' }}><div style={tcLabel}>Expected</div><textarea readOnly={busy} aria-label={'Expected output '+(idx+1)} value={tc.expectedOutput} onChange={e=>changeCase(idx,'expectedOutput',e.target.value)} style={tcBox} /></div>
                       </div>
                       <div style={{ padding: '0 10px 10px' }}>
                         <div style={tcLabel}>Actual Output</div>
                         <pre style={{...tcBox, height: 60, margin: 0, overflow: 'auto', background: tc.status === 'failed' ? 'rgba(248,113,113,0.1)' : 'var(--bg-main)'}}>{tc.output}</pre>
                       </div>
-                      <button onClick={() => runTestCase(idx)} style={{ width: '100%', padding: 10, background: 'var(--bg-panel-solid)', color: 'var(--text-main)', border: 'none', borderTop: '1px solid var(--border-color)', cursor: 'pointer', fontWeight: 'bold', transition: '0.2s' }} onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-card)'} onMouseLeave={e => e.currentTarget.style.background = 'var(--bg-panel-solid)'}>
+                      <button disabled={busy} onClick={() => runTests([tc])} style={{ width: '100%', padding: 10, background: 'var(--bg-panel-solid)', color: 'var(--text-main)', border: 'none', borderTop: '1px solid var(--border-color)', cursor: 'pointer', fontWeight: 'bold', transition: '0.2s' }} onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-card)'} onMouseLeave={e => e.currentTarget.style.background = 'var(--bg-panel-solid)'}>
                         {tc.status === 'running' ? 'Running...' : '▶ Run this case'}
                       </button>
                     </div>
                   ))}
-                  <button onClick={() => setTestcases([...testcases, { id: Date.now().toString(), input: '', expectedOutput: '', output: '', status: 'idle' as const }])} style={{...secondaryBtn, width: '100%'}}>+ Add Custom Test Case</button>
+                  <button disabled={busy} onClick={() => setTestcases([...testcases, { id: Date.now().toString(), input: '', expectedOutput: '', output: '', status: 'idle' as const }])} style={{...secondaryBtn, width: '100%'}}>+ Add Custom Test Case</button>
                 </div>
               </>
             )}
@@ -273,7 +307,7 @@ export default function JudgePage() {
                     </div>
                     {imageBase64 && <img src={imageBase64} alt="Preview" style={{ width: '100%', maxHeight: 150, objectFit: 'contain', marginBottom: 10 }} />}
                     <textarea value={aiGenDesc} onChange={e => setAiGenDesc(e.target.value)} placeholder="...Or paste problem description text here" style={{...tcBox, height: 80, marginBottom: 10}} />
-                    <button onClick={handleGenerateTestcases} style={{...runBtn, width: '100%'}}>Extract & Generate Hidden Cases</button>
+                    <button disabled={busy} onClick={handleGenerateTestcases} style={{...runBtn, width: '100%'}}>Extract & Generate Hidden Cases</button>
                   </div>
                 </div>
               </div>

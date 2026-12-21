@@ -118,3 +118,52 @@ test('final standings stay visible, debrief follows attempts and feedback surviv
   await expect(page.getByText(/Feedback received/)).toBeVisible();
   await expect(page.getByText(/1200 → 1216/)).toBeVisible();
 });
+
+test('playground loads a safe example without changing the draft or auto-running code',async({page})=>{
+  let calls=0;
+  await page.route('**/api/v2/execute',r=>{
+    if(r.request().method()==='OPTIONS')return r.fulfill({status:204,headers});
+    const {expectedOutput}=r.request().postDataJSON();
+    calls++;
+    return r.fulfill({headers,json:{verdict:'ACCEPTED',stdout:expectedOutput+'\n'}});
+  });
+  await page.goto('/judge');
+  await page.getByLabel('Source code').fill('my existing draft');
+  await page.goto('/brahmastras?pattern=window&seed=71');
+  await page.getByLabel('Your answer').fill('26');
+  await page.getByRole('button',{name:'Check answer'}).click();
+  const link=page.getByRole('link',{name:'Open C++'});
+  await expect(link).toHaveAttribute('href','/judge?pattern=window&seed=71&lang=cpp');
+  await page.goto((await link.getAttribute('href'))!);
+  await expect(page.getByLabel('Source code')).toHaveValue(/int main/);
+  await expect(page.getByLabel('Expected output 1')).toHaveValue('26');
+  expect(calls).toBe(0);
+  await page.getByRole('button',{name:/Run All Tests/}).click();
+  await expect(page.getByText('PASSED',{exact:true})).toHaveCount(3);
+  expect(calls).toBe(3);
+  await expect(page.locator('pre').first()).toHaveText('26');
+  await page.getByLabel('Source code').fill('new code');
+  await expect(page.getByText('PASSED',{exact:true})).toHaveCount(0);
+  await page.goto('/judge?pattern=graph&seed=5&lang=python');
+  await expect(page.getByLabel('Source code')).toHaveValue(/from collections import deque/);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await page.goto('/judge?pattern=other&seed=0&code=ignored');
+  await expect(page.getByLabel('Source code')).toHaveValue('my existing draft');
+  expect(calls).toBe(3);
+});
+
+test('playground distinguishes unchecked plain text output from provider errors',async({page})=>{
+  let error=false;
+  await page.route('**/api/v2/execute',r=>r.request().method()==='OPTIONS'?r.fulfill({status:204,headers}):
+    r.fulfill({headers,json:error?{verdict:'JUDGE_ERROR',stderr:'Execution provider unavailable'}:{verdict:'EXECUTED',stdout:'42'}}));
+  await page.goto('/judge');
+  await page.getByLabel('Source code').fill('print(42)');
+  const run=page.getByRole('button',{name:/Run this case/});
+  await run.click();
+  await expect(page.getByText('EXECUTED',{exact:true})).toBeVisible();
+  await expect(page.locator('pre').first()).toHaveText('42');
+  error=true;
+  await run.click();
+  await expect(page.locator('pre').first()).toHaveText('Execution provider unavailable');
+  await expect(page.getByText('ERROR',{exact:true})).toBeVisible();
+});
