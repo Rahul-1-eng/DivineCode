@@ -3,6 +3,7 @@ import { useRouter } from 'next/router';
 import { useSession } from 'next-auth/react';
 import { fetchApi } from '../../../lib/api';
 import FeedbackModal from '../../../components/FeedbackModal';
+import {reviewAttempts, adviceFor} from '../../../lib/contestReview';
 import css from '../../../components/Training.module.css';
 
 type Result = {
@@ -19,9 +20,16 @@ function signed(n:number) { return n>0 ? '+'+n : String(n); }
 function Replay({attempts,earlier}:{attempts:NonNullable<Result['replay']>;earlier?:boolean}){
   const [index,select]=useState(attempts.length-1);
   const current=attempts[index]||attempts[attempts.length-1];
+  const review=reviewAttempts(attempts);
+  const tip=adviceFor(current.verdict);
   return <section className={css.panel} style={{marginTop:20}}>
     <h2>Your submission timeline</h2>
     <p>{earlier?'Last 120 attempts. ':''}Move the slider to review your verdicts in order. Only your own attempts appear here.</p>
+    <div className={css.actions}>
+      <strong>{review.atFirst} accepted {earlier?'on first visible try':'on first try'}</strong>
+      <span>{review.recovered} solved after a setback</span>
+      <span>{review.open.length} to revisit</span>
+    </div>
     <div aria-hidden="true" style={{display:'flex',alignItems:'end',gap:2,height:38}}>
       {attempts.map((a,i)=><span key={i} style={{flex:1,height:a.verdict==='ACCEPTED'?34:16,borderRadius:3,
         background:a.verdict==='ACCEPTED'?'var(--tone-positive,#36a981)':'var(--text-muted)',
@@ -30,6 +38,15 @@ function Replay({attempts,earlier}:{attempts:NonNullable<Result['replay']>;earli
     <input aria-label="Submission number" style={{width:'100%',margin:'16px 0'}} type="range"
       min={1} max={attempts.length} value={index+1} disabled={attempts.length===1} onChange={e=>select(+e.target.value-1)}/>
     <div aria-live="polite">Attempt {index+1} of {attempts.length} · Minute {current.minute} · <strong>{current.label} · {current.verdict.replace(/_/g,' ').toLowerCase()}</strong></div>
+    <div className={css.debrief}>
+      <strong>Next practice step</strong>
+      <p>{tip.message}</p>
+      {tip.pattern&&<a href={'/brahmastras?pattern='+tip.pattern}>Try a related drill →</a>}
+      {review.open.length>0&&<div className={css.actions}>
+        <span>Jump to the last attempt on</span>
+        {review.open.map(i=><button key={i} aria-pressed={index===i} onClick={()=>select(i)}>{attempts[i].label}</button>)}
+      </div>}
+    </div>
   </section>;
 }
 
@@ -91,7 +108,6 @@ export default function ContestResults() {
     {error ? <section className={css.panel}><h1>{error.startsWith('The judge')?'Processing results':'Results unavailable'}</h1><p role="alert">{error} <a href="/status" target="_blank" rel="noreferrer">Check connection ↗</a></p>
       <button onClick={()=>setReload(n=>n+1)}>Retry</button></section> : !result ? <p role="status">Loading contest results…</p> :
     <>
-      <FeedbackModal kind="CONTEST" refId={id} open={true}/>
       <section className={css.panel}>
         <small>Final standings · {new Date(result.date).toLocaleDateString()}</small>
         <h1>{result.contestName}</h1>
@@ -115,6 +131,7 @@ export default function ContestResults() {
         <div className={css.actions}>
           {process.env.NEXT_PUBLIC_CONTEST_RANKLIST_ENABLED==='true' && <a href={link+'/ranklist'}>Public ranklist</a>}
           <a href="/profile">View rating history</a>
+          <FeedbackModal kind="CONTEST" refId={id} open={true}/>
         </div>
       </section>
       {!!result.replay?.length && <Replay key={id} attempts={result.replay} earlier={result.earlierAttempts}/>}
@@ -125,6 +142,7 @@ export default function ContestResults() {
         <div className={css.actions}>
           {result.missed.length>0 && <a href={'/training?set='+result.missed.slice(0,26).join(',')}>Practice missed problems →</a>}
           <a href="/training">Open daily practice</a>
+          <a href="/brahmastras">Train with Brahmastras</a>
         </div>
         {result.missed.length>0 && <p>Practice links support rated problems in the public Codeforces catalog.</p>}
       </section>

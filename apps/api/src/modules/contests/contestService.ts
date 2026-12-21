@@ -4,6 +4,7 @@
  * Handles problem parsing, strict user authorization, and post-contest transactional rollups.
  */
 import { ContestParticipantRole, ContestStatus, ContestType, HandleVerificationStatus, Platform, Prisma } from '@prisma/client';
+import { changedHandle } from '../external-sync/handleUpdate';
 import { fetchCodeforcesAccepted } from '../../externalSync';
 import { prisma } from '../../prisma/client';
 import { recomputeContestStandings } from '../standings/standingService';
@@ -151,9 +152,10 @@ async function ensureCodeforcesHandle(tx: Prisma.TransactionClient, userId: stri
   const existingForHandle = await tx.externalHandle.findUnique({ where: { platform_handle: { platform: Platform.CODEFORCES, handle: normalizedHandle } } });
   if (existingForHandle && existingForHandle.userId !== userId) throw new Error(`Codeforces handle "${normalizedHandle}" is already linked to another user`);
   const existingForUser = await tx.externalHandle.findFirst({ where: { userId, platform: Platform.CODEFORCES } });
+  if (existingForUser?.handle === normalizedHandle) return existingForUser;
   if (existingForUser) return tx.externalHandle.update({ 
     where: { id: existingForUser.id }, 
-    data: { handle: normalizedHandle, status: existingForUser.handle === normalizedHandle ? existingForUser.status : HandleVerificationStatus.PENDING } 
+    data: changedHandle(normalizedHandle) 
   });
   return tx.externalHandle.create({ 
     data: { userId, platform: Platform.CODEFORCES, handle: normalizedHandle, status: HandleVerificationStatus.PENDING } 

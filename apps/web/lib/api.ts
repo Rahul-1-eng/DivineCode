@@ -38,15 +38,37 @@ let pendingToken: Promise<string | null> | null = null;
 
 interface FetchOptions extends RequestInit { requireAuth?: boolean; }
 
-async function getApiToken(): Promise<string | null> {
+async function requestToken(): Promise<string | null> {
   if (pendingToken) return pendingToken;
   pendingToken = (async () => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 10000);
     try {
-      const res = await fetch('/api/auth/api-token', { cache: 'no-store' });
+      const res = await fetch('/api/auth/api-token', { cache: 'no-store', signal:controller.signal });
       return res.ok ? (await res.json()).token || null : null;
-    } catch { return null; }
+    } catch { return null; } finally { clearTimeout(timer); }
   })();
   try { return await pendingToken; } finally { pendingToken = null; }
+}
+
+// A screen can leave while another still needs the same session token.
+function getApiToken(signal?:AbortSignal|null):Promise<string|null> {
+  if (!signal) return requestToken();
+  return new Promise((resolve,reject)=>{
+    const cancel=()=>reject(new DOMException('Request cancelled','AbortError'));
+    if(signal.aborted){cancel();return;}
+    signal.addEventListener('abort',cancel,{once:true});
+    requestToken().then(resolve,reject).finally(()=>signal.removeEventListener('abort',cancel));
+  });
+}
+
+function waitForRetry(delay:number,signal?:AbortSignal|null) {
+  return new Promise<void>((resolve,reject)=>{
+    const cancel=()=>{clearTimeout(timer);reject(new DOMException('Retry cancelled','AbortError'));};
+    const timer=setTimeout(()=>{signal?.removeEventListener('abort',cancel);resolve();},delay);
+    if(signal?.aborted)cancel();
+    else signal?.addEventListener('abort',cancel,{once:true});
+  });
 }
 
 export async function fetchApiResponse(url: string, options: RequestInit = {}) {
@@ -55,7 +77,7 @@ export async function fetchApiResponse(url: string, options: RequestInit = {}) {
   if (target.origin !== new URL(base).origin) throw new Error('Unexpected API origin');
   const headers = new Headers(options.headers);
   for (const key of ['x-user-id', 'x-user-email', 'x-user-name']) headers.delete(key);
-  const token = await getApiToken();
+  const token = await getApiToken(options.signal);
   if (token) headers.set('Authorization', 'Bearer ' + token);
   for (const key of ['viewerId', 'viewerEmail', 'viewerName']) target.searchParams.delete(key);
   return fetch(target.toString(), { ...options, headers });
@@ -124,7 +146,7 @@ export async function fetchApi(endpoint: string, options: FetchOptions = {}) {
 
   // Inject authentication token seamlessly
   if (requireAuth) {
-    const token = await getApiToken();
+    const token = await getApiToken(restOptions.signal);
     if (token) {
       headers.set('Authorization', `Bearer ${token}`);
     }
@@ -208,7 +230,7 @@ export async function fetchApiWithRetry<T = any>(
     } catch (error) {
       const timedOut = controller.signal.aborted && !options.signal?.aborted;
       if (options.signal?.aborted || attempt >= maxAttempts || (!timedOut && !isRetryable(error))) throw error;
-      await new Promise(resolve => setTimeout(resolve, delayMs));
+      await waitForRetry(delayMs,options.signal);
       delayMs = Math.min(maxDelayMs, Math.max(delayMs * 2, 100));
     } finally {
       clearTimeout(timeout);

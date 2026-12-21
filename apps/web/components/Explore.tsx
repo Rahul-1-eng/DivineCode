@@ -6,6 +6,7 @@ import {groups,prioritizedFeatures,searchKey} from '../lib/destinations';
 import css from './Explore.module.css';
 
 const icons:Record<string,string>={
+  '/brahmastras':'M4 20L20 4M14 4h6v6M4 8q12 0 12 12M4 8v12h12M8 16v-3M8 16h3',
   '/training':'M4 19V5M4 19H20M7 14l4-5 3 3 6-8M15 4h5v5',
   '/contests':'M7 4h10v5a5 5 0 0 1-10 0ZM7 6H3q0 6 5 6M17 6h4q0 6-5 6M12 14v6M8 20h8',
   '/duel':'M3 3l4 1 13 15-1 1L4 7ZM14 18l4-4M21 3l-4 1-3 4M21 3l-1 4-4 3M8 14l-5 5 2 2 5-5M6 14l4 4',

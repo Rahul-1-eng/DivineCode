@@ -20,12 +20,14 @@ export default function Training() {
   if (!router.isReady || status==='loading') return <main className={css.wrap} role="status">Opening practice…</main>;
   const ids = router.query.set === undefined ? '' : String(router.query.set || 'invalid');
   const storage = notebookKey(session?.user);
-  return <Workspace key={storage+'/'+ids} storage={storage} signedIn={!!session} ids={ids} review={router.query.view==='review'}/>;
+  const topic=router.query.topic;
+  const preset=!ids && typeof topic==='string' && TOPICS.includes(topic)?topic:'';
+  return <Workspace preset={preset} key={storage+'/'+ids+'/'+preset} storage={storage} signedIn={!!session} ids={ids} review={router.query.view==='review'}/>;
 }
 
-function Workspace({storage, signedIn, ids, review}:{storage:string; signedIn:boolean; ids:string; review:boolean}) {
+function Workspace({storage, signedIn, ids, review, preset}:{preset:string; storage:string; signedIn:boolean; ids:string; review:boolean}) {
   const [book,setBook] = useState(() => readNotebook(storage));
-  const [options,setOptions] = useState(book.choices);
+  const [options,setOptions] = useState(()=>preset?{...book.choices,topic:preset}:book.choices);
   const [now,setNow] = useState(()=>new Date());
   const today = localDay(now);
   const [tab,setTab] = useState<Tab>(review?'Review':'Today');
@@ -83,7 +85,7 @@ function Workspace({storage, signedIn, ids, review}:{storage:string; signedIn:bo
     } finally { clearTimeout(timeout);if (controller===active.current) setBusy(false); }
   }
   useEffect(()=>{
-    if (!data) load(latest.current.choices);
+    if (!data) load(preset?{...latest.current.choices,topic:preset}:latest.current.choices);
     const update = () => { if (!document.hidden) setNow(new Date()); };
     const timer = setInterval(update,60000);
     const sync = (event:StorageEvent) => {
@@ -116,7 +118,7 @@ function Workspace({storage, signedIn, ids, review}:{storage:string; signedIn:bo
     load({...choices,round:0});
   }
   return <main className={css.wrap}>
-    <nav><a href="/">DivineCode</a><a href="/practice">Practice hub</a><a href="/contests">Contests</a><a href="/clubs">Clubs</a></nav>
+    <nav><a href="/">DivineCode</a><a href="/practice">Practice hub</a><a href="/brahmastras">Brahmastras</a><a href="/contests">Contests</a><a href="/clubs">Clubs</a></nav>
     <header className={css.banner}>
       <div>
         <small>{now.toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'})}</small>
@@ -130,6 +132,7 @@ function Workspace({storage, signedIn, ids, review}:{storage:string; signedIn:bo
     {signedIn && !ids && <AccountCopy kind="notebook" value={{choices:book.choices,entries:book.entries}} restore={copy=>{
       active.current?.abort();persist(copy);setOptions(copy.choices);setTab('Today');void load(copy.choices);
     }}/>}
+    {preset && data && options.topic!==book.choices.topic && <p role="status">Your current set is still here. Choose Build set to switch to {LABELS[options.topic]||options.topic}. Your notes and saved problems will stay.</p>}
     {ids ? <a href="/training">← Back to my daily practice</a> :
       <form className={css.filters} onSubmit={e=>{e.preventDefault();build(options)}}>
         <label>Topic<select value={options.topic} onChange={e=>setOptions({...options,topic:e.target.value})}>

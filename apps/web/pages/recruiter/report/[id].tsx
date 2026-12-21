@@ -269,8 +269,6 @@ export default function InterviewDebriefReport() {
   return (
     <main style={STYLES.main}>
       <Toaster position="bottom-right" />
-      {/* One-time feedback ask now that the loop is over */}
-      <FeedbackModal kind="AI_INTERVIEW" refId={String(id || '')} open={true} />
       <div style={STYLES.shell}>
 
         {/* Verdict Banner */}
@@ -426,7 +424,8 @@ export default function InterviewDebriefReport() {
 
         {/* CTA */}
         <div style={{ display: 'flex', gap: 14, justifyContent: 'center', flexWrap: 'wrap', paddingBottom: 30 }}>
-          <button onClick={() => router.push('/recruiter')} style={STYLES.pillBtn}>🎯 Run Another Loop</button>
+          <button onClick={() => router.push('/recruiter')} style={STYLES.pillBtn}>Start another interview</button>
+          <FeedbackModal kind="AI_INTERVIEW" refId={String(id || '')} open={true} />
           <button onClick={downloadPdf} disabled={downloading} style={{ ...STYLES.pillBtn, background: 'transparent', border: '1px solid var(--border-color)', color: 'var(--text-main)', cursor: downloading ? 'wait' : 'pointer', opacity: downloading ? 0.6 : 1 }}>
             {downloading ? 'Preparing…' : '📄 Download PDF'}
           </button>

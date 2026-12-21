@@ -125,7 +125,7 @@ export async function generateTargetedPracticeSet(userId: string) {
   }
 }
 // Legacy support for profileSyncService compilation
-export function estimateUnifiedRating(...ratings: any[]): number {
+export function estimateUnifiedRating(...ratings: number[]): number {
   const validRatings = ratings.filter(r => typeof r === 'number' && !isNaN(r) && r > 0);
   if (validRatings.length === 0) return 1200;
   

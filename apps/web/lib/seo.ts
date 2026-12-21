@@ -7,6 +7,7 @@ export interface PageMetadata {
 }
 
 const PAGE_METADATA: Record<string, { title: string; description: string; indexable?: boolean }> = {
+  '/brahmastras':{title:'Brahmastras · Interactive algorithms',description:'Practise six coding patterns with guided visual walkthroughs, timed sprints and individual review reminders.'},
   '/status':{title:'Connection check',description:'Check API compatibility and your interview access.',indexable:false},
   '/incident-room':{title:'Incident room',description:'Learn to respond to six fictional security incidents. Every choice affects safety, service and trust.'},
   '/resume':{title:'Résumé review',description:'Check résumé readability, compare job keywords and practise with an internship rubric.'},
