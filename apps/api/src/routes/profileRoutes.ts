@@ -9,6 +9,7 @@ import { prisma } from '../prisma/client';
 import { Platform } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { resolvedViewerFromRequest, viewerFromRequest } from '../modules/contests/contestRules';
+import { changedHandle } from '../modules/external-sync/handleUpdate';
 import { syncUserRatings } from '../modules/external-sync/profileSyncService';
 import { getSharedRedisConnection } from '../queues/redis';
 import {
@@ -313,70 +314,54 @@ profileRouter.post('/save-handles', async (req, res) => {
       return res.status(401).json({ error: 'Authentication failed' });
     }
     const email = viewer?.email;
-    const { codeforcesHandle, leetcodeHandle } = req.body;
     if (!email) return res.status(401).json({ error: 'Unauthorized' });
-
     const user = await prisma.user.findUnique({ where: { email } });
     if (!user) return res.status(404).json({ error: 'User not found' });
 
-    if (codeforcesHandle) {
+    const inputs = [
+      {platform:Platform.CODEFORCES, handle:req.body?.codeforcesHandle},
+      {platform:Platform.LEETCODE, handle:req.body?.leetcodeHandle}
+    ];
+    const changes = [];
+    for (const {platform,handle:raw} of inputs) {
+      if (raw == null || raw === '') continue;
+      if (typeof raw !== 'string' || !/^[A-Za-z0-9_.-]{1,64}$/.test(raw.trim())) {
+        return res.status(400).json({error:'Enter a handle without spaces or a profile URL.'});
+      }
+      const handle = raw.trim();
       const existing = await prisma.externalHandle.findFirst({
-        where: { platform: Platform.CODEFORCES, handle: { equals: codeforcesHandle, mode: 'insensitive' } }
+        where:{platform,handle:{equals:handle,mode:'insensitive'}}
       });
-      if (existing && existing.userId !== user.id) return res.status(400).json({ error: `Codeforces handle linked to another user.` });
-
-      await prisma.externalHandle.upsert({
-        where: { userId_platform: { userId: user.id, platform: Platform.CODEFORCES } },
-        create: { userId: user.id, platform: Platform.CODEFORCES, handle: codeforcesHandle },
-        update: { handle: codeforcesHandle }
-      });
+      if (existing && existing.userId !== user.id) return res.status(409).json({error:'This handle is already linked to another account.'});
+      if (existing?.handle === handle) continue;
+      changes.push(prisma.externalHandle.upsert({
+        where:{userId_platform:{userId:user.id,platform}},
+        create:{userId:user.id, platform, handle},
+        update:changedHandle(handle)
+      }));
     }
-
-    if (leetcodeHandle) {
-      await prisma.externalHandle.upsert({
-        where: { userId_platform: { userId: user.id, platform: Platform.LEETCODE } },
-        create: { userId: user.id, platform: Platform.LEETCODE, handle: leetcodeHandle },
-        update: { handle: leetcodeHandle }
-      });
-    }
-
-    // Pull live ratings for the freshly linked handles right away. Best-effort:
-    // the handles are already saved, so a platform API hiccup must not fail the request.
-    let globalRating: number | null = null;
-    try {
-      globalRating = await syncUserRatings(user.id);
-    } catch (syncErr: any) {
-      console.error(`[ProfileSync] Post-link rating sync failed for ${user.id}:`, syncErr?.message);
-    }
+    if (changes.length) await prisma.$transaction(changes);
     await invalidatePublicProfile(user.username);
-
-    return res.json({ success: true, message: 'Handles linked successfully!', globalRating });
-  } catch (err: any) {
-    return res.status(500).json({ error: err.message });
+    const sync = await syncUserRatings(user.id);
+    await invalidatePublicProfile(user.username);
+    return res.json({success:true,...sync});
+  } catch (err:any) {
+    if (err.code === 'P2002') return res.status(409).json({error:'This handle is already linked to another account.'});
+    return res.status(500).json({error:'Could not confirm the update. Refresh your profile to check the saved handles.'});
   }
 });
 
-// Manual "Refresh stats" — re-fetches ratings from every linked platform.
 profileRouter.post('/sync-ratings', async (req, res) => {
   try {
-    let viewer;
-    try {
-      viewer = await resolvedViewerFromRequest(req, true);
-    } catch (authError) {
-      return res.status(401).json({ error: 'Authentication failed' });
-    }
-    const email = viewer?.email;
-    if (!email) return res.status(401).json({ error: 'Unauthorized' });
-
-    const user = await prisma.user.findUnique({ where: { email } });
+    const viewer = await resolvedViewerFromRequest(req, true).catch(()=>null);
+    if (!viewer?.email) return res.status(401).json({ error: 'Sign in to refresh your stats.' });
+    const user = await prisma.user.findUnique({ where: { email:viewer.email } });
     if (!user) return res.status(404).json({ error: 'User not found' });
-
-    const globalRating = await syncUserRatings(user.id);
-    const handles = await prisma.externalHandle.findMany({ where: { userId: user.id } });
+    const sync = await syncUserRatings(user.id);
     await invalidatePublicProfile(user.username);
-    return res.json({ success: true, globalRating, handles });
-  } catch (err: any) {
-    return res.status(500).json({ error: err.message || 'Rating sync failed.' });
+    return res.json({success:true,...sync});
+  } catch {
+    return res.status(500).json({error:'Could not refresh platform stats. Please retry.'});
   }
 });
 

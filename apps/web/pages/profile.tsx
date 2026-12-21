@@ -108,6 +108,9 @@ export default function ProfilePage() {
   const [savingUser, setSavingUser] = useState(false);
   const [savingHandles, setSavingHandles] = useState(false);
   const [syncingStats, setSyncingStats] = useState(false);
+  const [syncMessage, setSyncMessage] = useState('');
+  const [stale, setStale] = useState<string[]>([]);
+  const busy = savingHandles || syncingStats;
 
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [aiAnalysisResult, setAiAnalysisResult] = useState<any>(null);
@@ -183,22 +186,37 @@ export default function ProfilePage() {
     } catch (err: any) { alert('Failed to unlink.'); }
   }
 
-  async function handleSaveLinks() {
-    setSavingHandles(true);
+  async function syncPlatforms(save:boolean) {
+    if (busy) return;
+    const setBusy = save ? setSavingHandles : setSyncingStats;
+    setBusy(true);
+    setSyncMessage('Checking linked platforms…');
     try {
-      await fetchApi('/api/v2/profile/save-handles', { method: 'POST', body: JSON.stringify({ codeforcesHandle: cfHandle, leetcodeHandle: lcHandle }) });
-      alert("Handles verified and linked successfully!"); window.location.reload();
-    } catch (err: any) { alert(err.message || "Failed to save handles."); }
-    finally { setSavingHandles(false); }
-  }
-
-  async function refreshPlatformStats() {
-    setSyncingStats(true);
-    try {
-      await fetchApi('/api/v2/profile/sync-ratings', { method: 'POST' });
-      alert('Platform stats refreshed!'); window.location.reload();
-    } catch (err: any) { alert(err.message || 'Failed to refresh stats.'); }
-    finally { setSyncingStats(false); }
+      const response = await fetchApi('/api/v2/profile/' + (save ? 'save-handles' : 'sync-ratings'), {
+        method:'POST',
+        ...(save ? {body:JSON.stringify({codeforcesHandle:cfHandle.trim(),leetcodeHandle:lcHandle.trim()})} : {})
+      });
+      // A V7 API may still be serving the frontend during a rolling release.
+      const handles = response.handles ?? (await fetchApi('/api/v2/profile/me')).externalHandles;
+      setUserData((previous:any)=>({...previous, externalHandles:handles, globalRating:response.globalRating}));
+      if (save) {
+        setCfHandle(handles.find((h:any)=>h.platform==='CODEFORCES')?.handle || '');
+        setLcHandle(handles.find((h:any)=>h.platform==='LEETCODE')?.handle || '');
+      }
+      const unavailable:string[] = response.unavailable || [];
+      setStale(unavailable);
+      const prefix = save ? 'Handles saved. ' : '';
+      if (!Array.isArray(response.updated)) setSyncMessage(prefix+'Check the last update time for each handle.');
+      else {
+        const ok = response.updated.length ? 'Updated ' + response.updated.join(', ') + '. ' : '';
+        const retry = unavailable.length ? 'Could not refresh ' + unavailable.join(', ') + '. Try again later.' : '';
+        setSyncMessage(prefix + (ok + retry || 'No supported platforms to refresh.'));
+      }
+    } catch (err:any) {
+      setSyncMessage(err.message || 'Could not refresh platform stats. Please retry.');
+    } finally {
+      setBusy(false);
+    }
   }
 
   if (status === 'loading' || loading) return (
@@ -226,16 +244,13 @@ export default function ProfilePage() {
  const name = session.user?.name || userData?.name || session.user?.email || 'DivineCode user';
   const hasTopicData = userData?.topicMastery && userData.topicMastery.length > 0;
   
-  // Generate a default visual matrix so the UI never looks broken for new users
-  const defaultMastery = [
-    { subject: 'Dynamic Programming', score: 10 },
-    { subject: 'Graph Theory', score: 10 },
-    { subject: 'Data Structures', score: 10 },
-    { subject: 'Math', score: 10 },
-    { subject: 'Greedy', score: 10 }
-  ];
-  const activeTopicData = hasTopicData ? userData.topicMastery : defaultMastery;
-  
+  if (!userData) return <main style={page}>
+    <section style={{...card,maxWidth:500,margin:'12vh auto'}}>
+      <h1>Profile unavailable</h1>
+      <p>We couldn’t load your ratings or activity.</p>
+      <button style={primary} onClick={()=>window.location.reload()}>Try again</button>
+    </section>
+  </main>;
   return (
     <main style={page}>
       <section style={{ maxWidth: 1120, margin: '0 auto', boxSizing: 'border-box' }}>
@@ -275,8 +290,8 @@ export default function ProfilePage() {
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 15, marginTop: 18 }}>
           <div style={{ ...card, textAlign: 'center', padding: '24px 15px' }}>
-            <div style={{ color: 'var(--text-muted)', fontSize: 14, marginBottom: 8, fontWeight: 'bold', textTransform: 'uppercase' }}>Global Rating</div>
-            <div style={{ color: 'var(--accent-primary)', fontSize: 38, fontWeight: 900 }}>{userData?.rating || 1200}</div>
+            <div style={{ color: 'var(--text-muted)', fontSize: 14, marginBottom: 8, fontWeight: 'bold', textTransform: 'uppercase' }}>Official contest rating</div>
+            <div style={{ color: 'var(--accent-primary)', fontSize: 38, fontWeight: 900 }}>{userData?.rating ?? '—'}</div>
           </div>
           <div style={{ ...card, textAlign: 'center', padding: '24px 15px' }}>
             <div style={{ color: 'var(--text-muted)', fontSize: 14, marginBottom: 8, fontWeight: 'bold', textTransform: 'uppercase' }}>Problems Solved</div>
@@ -299,7 +314,7 @@ export default function ProfilePage() {
             <h2 style={{ margin: '0 0 16px 0', fontSize: 20 }}>Official rating history</h2>
             <EloGraph history={(userData?.ratingHistory || []).filter((event:any)=>event.eventType==='CONTEST' && !event.contest?.communityRated)} />
             <details style={{marginTop:18}}>
-              <summary style={{cursor:'pointer',fontWeight:700}}>Community rating · {userData?.communityRating ?? 1200}</summary>
+              <summary style={{cursor:'pointer',fontWeight:700}}>Community rating · {userData?.communityRating ?? '—'}</summary>
               <p style={{color:'var(--text-muted)'}}>Member-hosted rounds have a separate rating.</p>
               <EloGraph history={(userData?.ratingHistory || []).filter((event:any)=>event.eventType==='CONTEST' && event.contest?.communityRated)} />
             </details>
@@ -332,10 +347,10 @@ export default function ProfilePage() {
             </h2>
             
            <div style={{ flex: 1, background: 'var(--bg-card)', borderRadius: 16, border: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '10px 0' }}>
-               <TopicRadarChart data={activeTopicData} />
+               {hasTopicData && <TopicRadarChart data={userData.topicMastery} />}
                {!hasTopicData && (
                   <p style={{ color: 'var(--text-muted)', fontSize: 13, marginTop: 10, fontStyle: 'italic', textAlign: 'center', padding: '0 20px' }}>
-                    Complete algorithmic battles to activate your live neural matrix.
+                    Solve a problem to start tracking your strongest topics. <a href="/training" style={{color:'var(--accent-primary)'}}>Start daily practice</a>
                   </p>
                )}
             </div>
@@ -401,33 +416,42 @@ export default function ProfilePage() {
           <section style={card}>
             <h2 style={{ margin: '0 0 10px 0', fontSize: 20 }}>Linked External Handles</h2>
             <p style={{ color: 'var(--text-muted)', fontSize: 14, marginBottom: 16 }}>
-              Link your competitive programming accounts. Handles are strictly verified against your email.
+              Link public profiles to compare your progress. Linking a handle does not prove ownership or change your contest rating.
             </p>
 
+            <p role="status" style={{fontSize:14, lineHeight:1.5, overflowWrap:'anywhere'}}>{syncMessage}</p>
             {userData?.externalHandles && userData.externalHandles.length > 0 && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 20 }}>
                 {userData.externalHandles.map((h: any) => (
-                  <div key={h.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', background: 'var(--bg-card)', padding: 12, borderRadius: 8, border: '1px solid var(--border-color)' }}>
-                    <span style={{ fontSize: 14 }}>
-                      {h.platform}: <b style={{ color: 'var(--accent-primary)' }}>{h.handle}</b>
-                      {h.rating != null && <span style={{ color: 'var(--text-muted)', marginLeft: 8 }}>· {h.rating}{h.maxRating != null ? ` (max ${h.maxRating})` : ''}</span>}
-                    </span>
-                    <button onClick={() => unlinkHandle(h.platform, h.handle)} style={{ color: 'var(--tone-danger, #f87171)', background: 'none', border: 'none', cursor: 'pointer', fontWeight: 'bold', fontSize: 13 }}>Unlink</button>
+                  <div key={h.id} style={{display:'flex', gap:12, alignItems:'center', background:'var(--bg-card)', padding:14, borderRadius:12, border:'1px solid var(--border-color)'}}>
+                    <div style={{minWidth:0, flex:1, fontSize:14, lineHeight:1.6, overflowWrap:'anywhere'}}>
+                      <strong>{h.platform} · {h.handle}</strong>
+                      <div style={{color:'var(--text-muted)'}}>
+                        {h.rating != null ? (h.platform === 'LEETCODE' ? 'Estimated from solves · ' : 'Rating · ') + h.rating
+                          : h.lastSyncAt ? 'Unrated' : 'No rating yet'}
+                        {h.maxRating != null && ' · Best ' + h.maxRating}
+                      </div>
+                      <div style={{color:'var(--text-muted)', fontSize:13}}>
+                        {stale.includes(h.platform) ? 'Refresh pending · ' : ''}
+                        {h.lastSyncAt ? 'Last updated ' + new Date(h.lastSyncAt).toLocaleString() : 'No successful sync yet'}
+                      </div>
+                    </div>
+                    <button disabled={busy} aria-label={'Unlink '+h.handle} onClick={()=>unlinkHandle(h.platform, h.handle)} style={{...ghost, padding:'10px'}}>Unlink</button>
                   </div>
                 ))}
-                <button onClick={refreshPlatformStats} disabled={syncingStats} style={{...ghost, padding: '10px 20px', fontSize: 14, width: '100%'}}>
-                  {syncingStats ? 'Syncing with platforms...' : '🔄 Refresh Platform Stats'}
+                <button onClick={()=>syncPlatforms(false)} disabled={busy} style={{...ghost, padding: '10px 20px', fontSize: 14, width: '100%'}}>
+                  {syncingStats ? 'Syncing with platforms...' : 'Refresh platform stats'}
                 </button>
               </div>
             )}
             
             <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <input value={cfHandle} onChange={(e) => setCfHandle(e.target.value)} placeholder="Codeforces Handle" style={input} />
-              <input value={lcHandle} onChange={(e) => setLcHandle(e.target.value)} placeholder="LeetCode Handle" style={input} />
+              <input disabled={busy} aria-label="Codeforces handle" maxLength={64} value={cfHandle} onChange={(e) => setCfHandle(e.target.value)} placeholder="Codeforces Handle" style={input} />
+              <input disabled={busy} aria-label="LeetCode handle" maxLength={64} value={lcHandle} onChange={(e) => setLcHandle(e.target.value)} placeholder="LeetCode Handle" style={input} />
             </div>
             
-            <button onClick={handleSaveLinks} disabled={savingHandles} style={{...ghost, marginTop: 12, padding: '10px 20px', fontSize: 14, width: '100%'}}>
-              {savingHandles ? 'Verifying & Saving...' : 'Verify & Link Handles'}
+            <button onClick={()=>syncPlatforms(true)} disabled={busy || !(cfHandle.trim() || lcHandle.trim())} style={{...ghost, marginTop: 12, padding: '10px 20px', fontSize: 14, width: '100%'}}>
+              {savingHandles ? 'Saving…' : 'Save handles'}
             </button>
           </section>
         </div>

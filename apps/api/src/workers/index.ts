@@ -227,8 +227,8 @@ async function handleAutoFinalizeJob(job: Job) {
     let refreshed = 0;
     for (const { userId } of users) {
       try {
-        await syncUserRatings(userId);
-        refreshed += 1;
+        const result = await syncUserRatings(userId);
+        if (result.updated.length) refreshed += 1;
       } catch (err: any) {
         console.error(`[Cron] Rating refresh failed for user ${userId}:`, err.message);
       }

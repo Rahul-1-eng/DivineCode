@@ -25,7 +25,7 @@ const CHAT_MODEL_CHAIN = Array.from(new Set([
   'gemini-2.5-flash-lite'
 ].filter(Boolean)));
 
-// Per-model cap; the frontend aborts at 55s, so 4 fallbacks × 12s stays inside it.
+// Keep the whole fallback sequence inside the browser’s 55 second deadline.
 const CHAT_TIMEOUT_MS = 12000;
 
 type AsyncHandler = (req: Request, res: Response, next: NextFunction) => Promise<any>;
@@ -67,21 +67,27 @@ aiRouter.post('/ai/chat', asyncRoute(async (req, res) => {
     // The guide makes the chat useful for "how does the platform work" questions
     // (coins, free interviews, UPI bookings), not just algorithm help.
     let lastErr: any = null;
+    const deadline = Date.now() + 48000;
+    let attempts = 0;
     for (const modelName of CHAT_MODEL_CHAIN) {
+      const remaining = deadline - Date.now();
+      if (remaining < 1000 || res.destroyed) break;
+      attempts++;
       try {
         // Key pool rotates automatically on quota errors — no redeploy needed.
         const data = await geminiGenerateContent(modelName, {
           systemInstruction: { parts: [{ text: PLATFORM_GUIDE }] },
           contents
-        }, CHAT_TIMEOUT_MS);
+        }, Math.min(remaining, CHAT_TIMEOUT_MS));
 
         const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
         if (!text || !String(text).trim()) throw new Error('Empty candidate (possible safety block).');
+        if (attempts > 1) console.info('[AI Chat] Recovered on attempt', attempts);
         return res.json({ reply: String(text) });
       } catch (e: any) {
         lastErr = e;
         const status = e?.response?.status;
-        console.warn(`[AI Chat] Model "${modelName}" failed (${status || e.code || e.message}) — trying next.`);
+        console.warn('[AI Chat] Attempt failed', attempts, Number.isInteger(status) ? status : 'no response');
         // Auth/key problems affect every model in the chain — stop immediately.
         if (status === 400 || status === 401 || status === 403) break;
         // 404 (unknown model), 429 (quota), 5xx (overload), timeout → next model.
@@ -89,7 +95,7 @@ aiRouter.post('/ai/chat', asyncRoute(async (req, res) => {
     }
     throw lastErr || new Error('All chat models failed.');
   } catch (e: any) {
-    console.error('[AI Chat] Unavailable', e.response?.status || 'No usable response');
+    console.error('[AI Chat] Unavailable', Number.isInteger(e.response?.status) ? e.response.status : 'No usable response');
     res.json({ reply: "AI Service Error: Failed to generate a response. The model may be rate-limited or unavailable." });
   }
 }));
