@@ -120,6 +120,8 @@ test('final standings stay visible, debrief follows attempts and feedback surviv
 });
 
 test('playground loads a safe example without changing the draft or auto-running code',async({page})=>{
+  const errors:string[]=[];
+  page.on('pageerror',e=>errors.push(e.message));
   let calls=0;
   await page.route('**/api/v2/execute',r=>{
     if(r.request().method()==='OPTIONS')return r.fulfill({status:204,headers});
@@ -150,6 +152,7 @@ test('playground loads a safe example without changing the draft or auto-running
   await page.goto('/judge?pattern=other&seed=0&code=ignored');
   await expect(page.getByLabel('Source code')).toHaveValue('my existing draft');
   expect(calls).toBe(3);
+  expect(errors).toEqual([]);
 });
 
 test('playground distinguishes unchecked plain text output from provider errors',async({page})=>{

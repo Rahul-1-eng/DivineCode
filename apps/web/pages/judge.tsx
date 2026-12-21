@@ -1,5 +1,4 @@
-import {getApiBaseUrlForClient} from '../lib/api';
-import { fetchApiResponse } from '../lib/api';
+import {fetchApiResponse, getApiBaseUrlForClient} from '../lib/api';
 /**
  * @file judge.tsx
  * @author Rahul Kumar Sahoo
@@ -21,7 +20,10 @@ type TestCase = { id: string; input: string; expectedOutput: string; output: str
 
 export default function JudgePage() {
   const router=useRouter();
-  if(!router.isReady)return <main role="status">Opening playground…</main>;
+  // The static page and the first browser render must match even on a direct visit.
+  const [mounted,setMounted]=useState(false);
+  useEffect(()=>setMounted(true),[]);
+  if(!mounted||!router.isReady)return <main role="status">Opening playground…</main>;
   const pattern=patternFor(router.query.pattern);
   const seed=typeof router.query.seed==='string' && /^\d{1,10}$/.test(router.query.seed)?Number(router.query.seed):0;
   const lang=router.query.lang;
