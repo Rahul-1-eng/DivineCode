@@ -1,4 +1,5 @@
 const features = [
+  {title:'Brahmastras',href:'/brahmastras',text:'Watch algorithms move, ask Krishna for a hint and test yourself in Arjun’s three-question sprint.'},
   {title:'Incident room',href:'/incident-room',text:'Lead a response team or practise solo. Read clues, vote on actions and see what happens next.'},
   {title:'Résumé review',href:'/resume',text:'Check your résumé against a job description and explore the Hiring Agent internship rubric.'},
   { title: 'Coding clubs', href: '/clubs', text: 'Create a private practice group, share challenges and follow community ratings.' },
@@ -28,7 +29,7 @@ export const prioritizedFeatures = process.env.NEXT_PUBLIC_HOME_FLAGSHIP_HIERARC
 
 
 export const groups:Record<string,string[]>={
-  Learn:['/training','/practice','/project-mentor','/judge','/incident-room'],
+  Learn:['/brahmastras','/training','/practice','/project-mentor','/judge','/incident-room'],
   Compete:['/contests','/contests/create','/duel'],
   Career:['/recruiter','/resume','/interview','/recruiter/book'],
   Together:['/clubs','/community','/incident-room','/duel']

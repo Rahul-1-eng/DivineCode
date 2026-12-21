@@ -53,3 +53,8 @@
   .wrap nav>a:first-child{grid-column:1/-1;margin-left:50px;min-height:38px;display:flex;align-items:center}
   .wrap nav>a:not(:first-child){text-align:center;border-radius:10px;padding:9px 2px;background:var(--bg-card);font-size:13px}
 }
+
+.debrief{padding:16px;margin-top:18px;background:var(--bg-card);border-radius:14px;border-left:3px solid var(--accent-primary);font-size:15px}
+.debrief p{color:var(--text-main);font-size:15px}
+.debrief .actions{margin-top:12px}
+.debrief .actions button{min-height:44px;min-width:44px}

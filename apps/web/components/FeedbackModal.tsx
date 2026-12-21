@@ -3,11 +3,12 @@
  * @author Rahul
  * @description Star-rating feedback dialog shown after an experience ends
  * (AI interview, live recruiter call, contest). Skipping is always allowed;
- * a user is never asked twice for the same experience.
+ * contest results and interview reports wait for the reader to opt in.
  */
 
-import { useEffect, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { useEffect, useState, useRef } from 'react';
+import { useSession } from 'next-auth/react';
+import s from './Feedback.module.css';
 import { fetchApi } from '../lib/api';
 
 export type FeedbackKind = 'AI_INTERVIEW' | 'HUMAN_INTERVIEW' | 'CONTEST' | 'PLATFORM';
@@ -22,133 +23,94 @@ const KIND_COPY: Record<FeedbackKind, { title: string; question: string }> = {
 interface FeedbackModalProps {
   kind: FeedbackKind;
   refId: string;
-  /** Set true when the experience just concluded — the modal checks the server
-   * whether feedback already exists and only then shows itself. */
+  /** Offer feedback after this experience ends. Only a departing caller opens the form automatically. */
   open: boolean;
   onClose?: () => void;
 }
 
-export default function FeedbackModal({ kind, refId, open, onClose }: FeedbackModalProps) {
-  const [visible, setVisible] = useState(false);
-  const [stars, setStars] = useState(0);
-  const [hover, setHover] = useState(0);
-  const [comments, setComments] = useState('');
-  const [sending, setSending] = useState(false);
-  const [done, setDone] = useState(false);
+export default function FeedbackModal(props:FeedbackModalProps){
+  const {data}=useSession();
+  if(!props.open||!props.refId)return null;
+  return <Feedback key={[props.kind,props.refId,data?.user?.email].join(':')} {...props}/>;
+}
 
-  useEffect(() => {
-    if (!open) { setVisible(false); return; }
-    let cancelled = false;
-    // Only interrupt the user if they haven't rated this experience yet
-    fetchApi(`/api/v2/feedback/mine?kind=${kind}&refId=${encodeURIComponent(refId)}`)
-      .then(res => { if (!cancelled && res?.success && !res.submitted) setVisible(true); })
-      .catch(() => { if (!cancelled) setVisible(true); }); // fail open — worst case they see the form
-    return () => { cancelled = true; };
-  }, [open, kind, refId]);
-
-  const submit = async () => {
-    if (stars === 0 || sending) return;
-    setSending(true);
-    try {
-      await fetchApi('/api/v2/feedback', {
-        method: 'POST',
-        body: JSON.stringify({ kind, refId, rating: stars, comments })
-      });
-      setDone(true);
-      setTimeout(() => { setVisible(false); onClose?.(); }, 1400);
-    } catch {
-      setVisible(false);
-      onClose?.();
-    } finally {
-      setSending(false);
-    }
-  };
-
-  const dismiss = () => { setVisible(false); onClose?.(); };
-  const copy = KIND_COPY[kind];
-
-  return (
-    <AnimatePresence>
-      {visible && (
-        <motion.div
-          initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-          style={{ position: 'fixed', inset: 0, background: 'rgba(2,6,23,0.75)', zIndex: 1400, display: 'grid', placeItems: 'center', padding: 20 }}
-          onClick={dismiss}
-        >
-          <motion.div
-            initial={{ scale: 0.9, y: 24 }} animate={{ scale: 1, y: 0 }} exit={{ scale: 0.9, y: 24 }}
-            transition={{ type: 'spring', damping: 22, stiffness: 300 }}
-            onClick={e => e.stopPropagation()}
-            style={{
-              width: '100%', maxWidth: 440, background: 'var(--bg-panel-solid, #0f172a)',
-              border: '1px solid var(--border-color, #334155)', borderRadius: 20, padding: 28,
-              boxShadow: 'var(--light-shadow, 0 30px 80px rgba(0,0,0,0.5))'
-            }}
-          >
-            {done ? (
-              <div style={{ textAlign: 'center', padding: '30px 0' }}>
-                <motion.div initial={{ scale: 0 }} animate={{ scale: 1 }} style={{ fontSize: 52 }}>🙏</motion.div>
-                <h3 style={{ color: 'var(--text-main, #eef2ff)', margin: '12px 0 0' }}>Thanks for the feedback!</h3>
-              </div>
-            ) : (
-              <>
-                <h3 style={{ margin: '0 0 6px', color: 'var(--text-main, #eef2ff)', fontSize: 20 }}>{copy.title}</h3>
-                <p style={{ margin: '0 0 20px', color: 'var(--text-muted, #94a3b8)', fontSize: 14 }}>{copy.question}</p>
-
-                <div style={{ display: 'flex', gap: 8, justifyContent: 'center', marginBottom: 18 }}>
-                  {[1, 2, 3, 4, 5].map(n => (
-                    <motion.button
-                      key={n}
-                      whileHover={{ scale: 1.2, rotate: -8 }}
-                      whileTap={{ scale: 0.9 }}
-                      onClick={() => setStars(n)}
-                      onMouseEnter={() => setHover(n)}
-                      onMouseLeave={() => setHover(0)}
-                      style={{
-                        background: 'transparent', border: 'none', fontSize: 36, cursor: 'pointer',
-                        filter: (hover || stars) >= n ? 'none' : 'grayscale(1) opacity(0.45)',
-                        transition: 'filter 0.15s'
-                      }}
-                      aria-label={`${n} star${n > 1 ? 's' : ''}`}
-                    >
-                      ⭐
-                    </motion.button>
-                  ))}
-                </div>
-
-                <textarea
-                  value={comments}
-                  onChange={e => setComments(e.target.value)}
-                  placeholder="Anything specific we should know? (optional)"
-                  rows={3}
-                  style={{
-                    width: '100%', boxSizing: 'border-box', resize: 'vertical',
-                    background: 'var(--bg-card, rgba(2,6,23,0.55))', border: '1px solid var(--border-color, #334155)',
-                    borderRadius: 12, color: 'var(--text-main, #eef2ff)', padding: 12, fontSize: 14, outline: 'none', marginBottom: 18
-                  }}
-                />
-
-                <div style={{ display: 'flex', gap: 10 }}>
-                  <button onClick={dismiss} style={{ flex: 1, background: 'transparent', border: '1px solid var(--border-color, #334155)', color: 'var(--text-muted, #94a3b8)', padding: '12px 0', borderRadius: 10, fontWeight: 700, cursor: 'pointer' }}>
-                    Skip
-                  </button>
-                  <button
-                    onClick={submit}
-                    disabled={stars === 0 || sending}
-                    style={{
-                      flex: 2, background: stars === 0 ? 'var(--border-color, #334155)' : 'var(--accent-primary, #22d3ee)',
-                      color: '#000', border: 'none', padding: '12px 0', borderRadius: 10, fontWeight: 900,
-                      cursor: stars === 0 ? 'not-allowed' : 'pointer'
-                    }}
-                  >
-                    {sending ? 'Sending…' : 'Submit Feedback'}
-                  </button>
-                </div>
-              </>
-            )}
-          </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
-  );
+function Feedback({kind,refId,onClose}:FeedbackModalProps){
+  const live=kind==='HUMAN_INTERVIEW';
+  const [visible,show]=useState(live);
+  const [stars,rate]=useState(0);
+  const [comments,edit]=useState('');
+  const [state,set]=useState<'idle'|'loading'|'error'|'ready'|'saving'|'retry'|'sent'>('idle');
+  const [attempt,retry]=useState(0);
+  const dialog=useRef<HTMLDialogElement>(null);
+  const close=useRef(onClose);
+  const pending=useRef<AbortController>();
+  const saved=useRef(false);
+  const title=KIND_COPY[kind];
+  useEffect(()=>{close.current=onClose;},[onClose]);
+  useEffect(()=>{
+    if(!visible)return;
+    const box=dialog.current!;
+    box.showModal();
+    return ()=>{box.close();pending.current?.abort();};
+  },[visible]);
+  useEffect(()=>{
+    if(!visible||saved.current)return;
+    let active=true;
+    const controller=new AbortController();
+    const timeout=setTimeout(()=>controller.abort(),12000);
+    set('loading');
+    fetchApi('/api/v2/feedback/mine?kind='+kind+'&refId='+encodeURIComponent(refId),
+      {signal:controller.signal,cache:'no-store'}).then(data=>{
+      if(!active)return;
+      if(!data?.success)throw Error();
+      if(data.submitted){show(false);set('sent');close.current?.();return;}
+      saved.current=true;set('ready');
+    }).catch(()=>{if(active)set('error');}).finally(()=>clearTimeout(timeout));
+    return ()=>{active=false;clearTimeout(timeout);controller.abort();};
+  },[kind,refId,visible,attempt]);
+  function dismiss(){
+    pending.current?.abort();
+    saved.current=false;
+    set('idle');show(false);close.current?.();
+  }
+  async function submit(){
+    if(!stars||pending.current)return;
+    const controller=new AbortController();
+    pending.current=controller;
+    const timeout=setTimeout(()=>controller.abort(),15000);
+    set('saving');
+    try{
+      const reply=await fetchApi('/api/v2/feedback',{method:'POST',signal:controller.signal,body:JSON.stringify({kind,refId,rating:stars,comments})});
+      if(!reply?.success)throw Error();
+      if(!controller.signal.aborted){set('sent');show(false);close.current?.();}
+    }catch{set('retry');}
+    finally{clearTimeout(timeout);pending.current=undefined;}
+  }
+  return <>
+    {!live&&(state==='sent'?<span role="status">Feedback received. Thank you!</span>:
+      <button className={s.trigger} onClick={()=>show(true)}>Rate this {kind==='CONTEST'?'contest':'interview'}</button>)}
+    <dialog ref={dialog} className={s.box} aria-labelledby="feedback-title"
+      onCancel={e=>{e.preventDefault();dismiss();}} onClick={e=>{if(e.target===dialog.current)dismiss();}}>
+      <div>
+        <h2 id="feedback-title">{title.title}</h2>
+        {state==='error'?<><p role="alert">Could not check for previous feedback.</p><button onClick={()=>retry(n=>n+1)}>Check again</button></>:
+          state==='idle'||state==='loading'?<p role="status">Checking previous feedback…</p>:<>
+            <p>{title.question}</p>
+            <div role="group" aria-label="Your rating" className={s.stars}>
+              {[1,2,3,4,5].map(n=><button key={n} aria-label={n+' star'+(n===1?'':'s')} aria-pressed={stars===n}
+                disabled={state==='saving'} onClick={()=>rate(n)} data-on={n<=stars}>{n<=stars?'★':'☆'}</button>)}
+            </div>
+            <label>Comments (optional)
+              <textarea value={comments} rows={4} maxLength={2000} onChange={event=>edit(event.target.value)} disabled={state==='saving'}/>
+            </label>
+            {state==='retry'&&<p role="alert">Could not confirm delivery. Your comments are still here.</p>}
+          </>}
+        <div className={s.actions}>
+          <button onClick={dismiss}>{live?'Back to bookings':'Close'}</button>
+          {['ready','saving','retry'].includes(state)&&<button className={s.submit} disabled={!stars||state==='saving'} onClick={submit}>
+            {state==='saving'?'Sending…':state==='retry'?'Retry feedback':'Send feedback'}</button>}
+        </div>
+      </div>
+    </dialog>
+  </>;
 }

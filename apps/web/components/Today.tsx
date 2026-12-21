@@ -84,6 +84,7 @@ export default function Today() {
         <time>{now?.toLocaleDateString(undefined,{weekday:'short',month:'short',day:'numeric'})}</time></div>
       <div className={styles.line}>
         <Link prefetch={false} href="/training">{total ? done===total ? 'Set complete' : 'Resume practice' : 'Start daily practice'} →</Link>
+        <Link prefetch={false} href="/brahmastras">Brahmastras →</Link>
         {(!total||done===total)&&!due&&<Link href="/recruiter/warmup" prefetch={false}>Interview warm-up →</Link>}
         {total>0 && <span>{done} of {total} done</span>}
         {due>0 && <Link prefetch={false} href="/training?view=review">{due} due for review</Link>}
