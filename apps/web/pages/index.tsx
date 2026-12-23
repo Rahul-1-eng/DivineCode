@@ -191,6 +191,13 @@ export default function Home() {
           .nav-link:hover {color:var(--accent-primary)!important;background:var(--button-ghost-bg)!important}
         }
         .dc-headline span{color:var(--accent-primary)}
+        .dc-daily-arena{display:flex;align-items:center;gap:11px;min-height:64px;padding:12px;margin:14px 0 0;color:var(--text-main);background:var(--bg-card);border:1px solid var(--dc-edge,var(--border-color));border-radius:13px;text-decoration:none;box-sizing:border-box;min-width:0}
+        .dc-daily-arena:hover{border-color:var(--accent-primary)}
+        .dc-daily-arena>span:nth-child(2){flex:1;min-width:0}
+        .dc-daily-arena strong,.dc-daily-arena small{display:block;overflow-wrap:anywhere}
+        .dc-daily-arena strong{color:var(--accent-primary);font-size:14px}
+        .dc-daily-arena small{font-size:12px;color:var(--text-muted);line-height:1.45;margin-top:3px}
+        .dc-daily-badge{flex-shrink:0;width:35px;height:35px;border-radius:10px;display:grid;place-items:center;color:var(--accent-primary);border:1px solid var(--border-color)}
         .dc-home-hero.glass-panel{position:relative;overflow:hidden;background:var(--bg-panel-solid)!important;box-shadow:var(--dc-lift)!important;border-color:var(--dc-edge)!important;backdrop-filter:none!important}
         .dc-home-hero:before{content:"";height:3px;position:absolute;top:0;left:0;right:0;background:var(--dc-line)}
         .dc-home-hero .hero-container{position:relative}
@@ -363,6 +370,11 @@ export default function Home() {
                   <Link prefetch={false} href="/contests/create"><Icon name="add"/> Create a contest</Link>
                 </div>
                 <ProgressPath member={!!session}/>
+                <Link href="/daily-arena" prefetch={false} className="dc-daily-arena">
+                  <span className="dc-daily-badge"><Icon name="code" size={19}/></span>
+                  <span><strong>New · Daily Arena</strong><small>One free algorithm puzzle. Build a streak, challenge a friend.</small></span>
+                  <span aria-hidden="true">→</span>
+                </Link>
                 <p className="dc-note"><strong>Practice note</strong> {quoteOfTheDay}</p>
               </div>
 

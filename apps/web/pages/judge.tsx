@@ -262,7 +262,7 @@ function Playground({sample,title,back}:{sample?:ReturnType<typeof example>;titl
               <>
                 <div style={{ padding: 15, background: 'var(--bg-panel-solid)' }}>
                   <div style={{ display: 'flex', gap: 10 }}>
-                    <input type="text" value={cfUrl} onChange={(e) => setCfUrl(e.target.value)} placeholder="Paste any problem URL..." style={inputBox} />
+                    <input aria-label="Problem URL" type="text" value={cfUrl} onChange={(e) => setCfUrl(e.target.value)} placeholder="Paste any problem URL..." style={inputBox} />
                     <button disabled={busy} onClick={handleFetchCPHSamples} style={fetchBtn}>Extract Data</button>
                   </div>
                 </div>
@@ -305,10 +305,10 @@ function Playground({sample,title,back}:{sample?:ReturnType<typeof example>;titl
                   <div style={{ padding: 15 }}>
                     <div style={{ border: '1px dashed var(--accent-primary)', padding: 15, borderRadius: 8, textAlign: 'center', marginBottom: 15, background: 'var(--bg-card)' }}>
                       <p style={{ margin: '0 0 10px', color: 'var(--text-muted)' }}>Upload a screenshot of a problem</p>
-                      <input type="file" accept="image/*" onChange={handleImageUpload} style={{ color: 'var(--text-main)' }} />
+                      <input aria-label="Upload problem image" type="file" accept="image/*" onChange={handleImageUpload} style={{ color: 'var(--text-main)' }} />
                     </div>
                     {imageBase64 && <img src={imageBase64} alt="Preview" style={{ width: '100%', maxHeight: 150, objectFit: 'contain', marginBottom: 10 }} />}
-                    <textarea value={aiGenDesc} onChange={e => setAiGenDesc(e.target.value)} placeholder="...Or paste problem description text here" style={{...tcBox, height: 80, marginBottom: 10}} />
+                    <textarea aria-label="Problem description" value={aiGenDesc} onChange={e => setAiGenDesc(e.target.value)} placeholder="...Or paste problem description text here" style={{...tcBox, height: 80, marginBottom: 10}} />
                     <button disabled={busy} onClick={handleGenerateTestcases} style={{...runBtn, width: '100%'}}>Extract & Generate Hidden Cases</button>
                   </div>
                 </div>

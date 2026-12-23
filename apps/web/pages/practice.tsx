@@ -623,14 +623,14 @@ export default function PracticePage() {
             )}
 
             <div style={{ display: 'flex', gap: 12, marginBottom: 20, flexWrap: 'wrap' }}>
-              <input placeholder="Search problems or topics…" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} style={{ ...filterInput, flex: 1, minWidth: 250 }} />
-              <select value={difficultyFilter} onChange={(e) => setDifficultyFilter(e.target.value)} style={filterInput}>
+              <input aria-label="Search problems or topics" placeholder="Search problems or topics…" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} style={{ ...filterInput, flex: 1, minWidth: 250 }} />
+              <select aria-label="Difficulty" value={difficultyFilter} onChange={(e) => setDifficultyFilter(e.target.value)} style={filterInput}>
                 <option value="All">All Difficulties</option>
                 <option value="Easy">Easy</option>
                 <option value="Medium">Medium</option>
                 <option value="Hard">Hard</option>
               </select>
-              <select value={platformFilter} onChange={(e) => setPlatformFilter(e.target.value)} style={filterInput}>
+              <select aria-label="Platform" value={platformFilter} onChange={(e) => setPlatformFilter(e.target.value)} style={filterInput}>
                 <option value="All">All Platforms</option>
                 <option value="Codeforces">Codeforces</option>
                 <option value="LeetCode">LeetCode</option>

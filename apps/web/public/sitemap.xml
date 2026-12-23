@@ -32,4 +32,5 @@
     <loc>https://divinecode-web.vercel.app/recruiter</loc>
     <priority>0.7</priority>
   </url>
+  <url><loc>https://divine-code-web.vercel.app/daily-arena</loc></url>
 </urlset>
