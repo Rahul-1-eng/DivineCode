@@ -1,4 +1,5 @@
 const features = [
+  {title:"Engineering Studio",href:"/studio",text:"Watch original narrated engineering videos, explore interactive architecture diagrams and prepare for interview skills."},
   {title:"Daily Arena",href:"/daily-arena",text:"Solve a free daily algorithm puzzle, build a private streak and share the same challenge with a friend."},
   {title:'Brahmastras',href:'/brahmastras',text:'Watch algorithms move, ask Krishna for a hint and test yourself in Arjun’s three-question sprint.'},
   {title:'Incident room',href:'/incident-room',text:'Lead a response team or practise solo. Read clues, vote on actions and see what happens next.'},
@@ -17,7 +18,7 @@ const features = [
   { title: 'Execution Judge', href: '/judge', text: 'Run code snippets and check solutions in supported programming languages.' }
 ];
 
-const flagshipFeatureOrder = ['Daily Arena', 'Daily practice', 'Verified Contests', 'Duel Arena', 'Live AI Recruiter'];
+const flagshipFeatureOrder = ['Daily Arena', 'Engineering Studio', 'Daily practice', 'Verified Contests', 'Duel Arena', 'Live AI Recruiter'];
 export const prioritizedFeatures = process.env.NEXT_PUBLIC_HOME_FLAGSHIP_HIERARCHY_ENABLED === 'false'
   ? features
   : [...features].sort((a, b) => {
@@ -30,9 +31,9 @@ export const prioritizedFeatures = process.env.NEXT_PUBLIC_HOME_FLAGSHIP_HIERARC
 
 
 export const groups:Record<string,string[]>={
-  Learn:['/daily-arena','/brahmastras','/training','/practice','/project-mentor','/judge','/incident-room'],
+  Learn:['/studio','/daily-arena','/brahmastras','/training','/practice','/project-mentor','/judge','/incident-room'],
   Compete:['/contests','/contests/create','/duel'],
-  Career:['/recruiter','/resume','/interview','/recruiter/book'],
+  Career:['/studio','/recruiter','/resume','/interview','/recruiter/book'],
   Together:['/daily-arena','/clubs','/community','/incident-room','/duel']
 };
 export const destinations=[...prioritizedFeatures,

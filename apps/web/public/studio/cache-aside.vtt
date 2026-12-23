@@ -1,0 +1,10 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:04.722
+A client requests data. The service first looks for a cached copy.
+
+00:00:04.722 --> 00:00:10.722
+If the item is missing, read it from the database, then store a copy with an expiry.
+
+00:00:10.722 --> 00:00:17.333
+The next request can use the cached value. Decide when to expire or invalidate stale entries.

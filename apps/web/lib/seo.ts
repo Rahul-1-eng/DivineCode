@@ -7,6 +7,7 @@ export interface PageMetadata {
 }
 
 const PAGE_METADATA: Record<string, { title: string; description: string; indexable?: boolean }> = {
+  '/studio':{title:'Engineering Studio · Visual System Design and AI',description:'Watch original narrated micro-lessons, explore interactive system design and AI diagrams, and practise recruiter-aligned interview skills.'},
   '/daily-arena':{title:'Free Daily Coding Challenge',description:'Solve a fresh algorithm puzzle every day, from beginner to advanced. Learn the reasoning, build a private streak and challenge friends.'},
   '/brahmastras':{title:'Brahmastras · Interactive algorithms',description:'Practise six coding patterns with guided visual walkthroughs, timed sprints and individual review reminders.'},
   '/status':{title:'Connection check',description:'Check API compatibility and your interview access.',indexable:false},

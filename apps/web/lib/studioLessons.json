@@ -1,0 +1,183 @@
+[
+  {
+    "id": "cache-aside",
+    "title": "Cache aside",
+    "category": "Backend · System design",
+    "description": "See a cold request fill a cache and a warm request avoid another database read.",
+    "nodes": [
+      "Client",
+      "App",
+      "Cache",
+      "Database"
+    ],
+    "scenes": [
+      {
+        "title": "Check the cache",
+        "active": [
+          0,
+          1,
+          2
+        ],
+        "from": 1,
+        "to": 2,
+        "caption": "A request checks the cache first.",
+        "narration": "A client requests data. The service first looks for a cached copy."
+      },
+      {
+        "title": "Miss: read and fill",
+        "active": [
+          1,
+          2,
+          3
+        ],
+        "from": 1,
+        "to": 3,
+        "caption": "On a miss, the service reads the database and stores a copy.",
+        "narration": "If the item is missing, read it from the database, then store a copy with an expiry."
+      },
+      {
+        "title": "Hit: return quickly",
+        "active": [
+          0,
+          1,
+          2
+        ],
+        "from": 1,
+        "to": 0,
+        "caption": "A later request can reuse the value. Plan for stale data.",
+        "narration": "The next request can use the cached value. Decide when to expire or invalidate stale entries."
+      }
+    ],
+    "question": "What must you plan for when caching a frequently changing record?",
+    "options": [
+      "Cache expiry or invalidation",
+      "Never read the database again",
+      "Assume cached values are always fresh"
+    ],
+    "answer": 0,
+    "explanation": "A cache can contain an older value. Define expiration or invalidation and keep the database authoritative.",
+    "source": {
+      "label": "Microsoft Learn: cache-aside pattern",
+      "url": "https://learn.microsoft.com/azure/architecture/patterns/cache-aside"
+    }
+  },
+  {
+    "id": "queue-retries",
+    "title": "Queues and safe retries",
+    "category": "Distributed systems · Reliability",
+    "description": "Understand buffering bursts, worker execution and preventing duplicate effects after a retry.",
+    "nodes": [
+      "Request",
+      "Queue",
+      "Worker",
+      "Result"
+    ],
+    "scenes": [
+      {
+        "title": "Buffer the burst",
+        "active": [
+          0,
+          1
+        ],
+        "from": 0,
+        "to": 1,
+        "caption": "Accept a job and queue it for a worker.",
+        "narration": "Instead of doing every slow job inside the request, enqueue the work and return a job identifier."
+      },
+      {
+        "title": "Process asynchronously",
+        "active": [
+          1,
+          2,
+          3
+        ],
+        "from": 1,
+        "to": 2,
+        "caption": "A worker consumes the job and writes its result.",
+        "narration": "Workers process the queue at a controlled rate. The client can check the job status."
+      },
+      {
+        "title": "Make retries safe",
+        "active": [
+          2,
+          3
+        ],
+        "from": 2,
+        "to": 3,
+        "caption": "Define idempotent effects so the same job cannot charge twice.",
+        "narration": "A failure can trigger a retry. Use a durable idempotency key and atomic updates to prevent duplicate effects."
+      }
+    ],
+    "question": "A worker crashes after saving a result but before acknowledging the job. What helps prevent a duplicate effect?",
+    "options": [
+      "Retry all writes blindly",
+      "An idempotent write with a unique job key",
+      "Disable all error handling"
+    ],
+    "answer": 1,
+    "explanation": "A retry may run the same work again. A unique job key and an atomic write can keep the outcome consistent.",
+    "source": {
+      "label": "BullMQ: idempotent jobs",
+      "url": "https://docs.bullmq.io/patterns/idempotent-jobs"
+    }
+  },
+  {
+    "id": "grounded-ai",
+    "title": "Grounded AI with RAG",
+    "category": "AI engineering · Retrieval",
+    "description": "Follow a question through retrieval, evidence-grounded generation and source verification.",
+    "nodes": [
+      "Question",
+      "Retrieve",
+      "Model",
+      "Answer"
+    ],
+    "scenes": [
+      {
+        "title": "Retrieve evidence",
+        "active": [
+          0,
+          1
+        ],
+        "from": 0,
+        "to": 1,
+        "caption": "Find relevant, permitted information from a trusted index.",
+        "narration": "A user asks a question. Search an authorized knowledge index for relevant source passages."
+      },
+      {
+        "title": "Supply the context",
+        "active": [
+          1,
+          2
+        ],
+        "from": 1,
+        "to": 2,
+        "caption": "The model receives the question and relevant context.",
+        "narration": "Combine the question with retrieved passages. The model uses that context to produce a response."
+      },
+      {
+        "title": "Verify the response",
+        "active": [
+          2,
+          3
+        ],
+        "from": 2,
+        "to": 3,
+        "caption": "Cite supporting evidence or acknowledge when it is missing.",
+        "narration": "Retrieval reduces unsupported answers, but errors remain possible. Verify claims, respect permissions, and admit missing evidence."
+      }
+    ],
+    "question": "Does adding retrieval guarantee that an AI answer is correct?",
+    "options": [
+      "Yes, retrieval removes every error",
+      "Yes, as long as the model is large",
+      "No, retrieval helps but sources and claims still need checking"
+    ],
+    "answer": 2,
+    "explanation": "The retrieved content may be incomplete, irrelevant or incorrect. Evaluate retrieval and verify grounded claims.",
+    "source": {
+      "label": "Microsoft Learn: retrieval-augmented generation",
+      "url": "https://learn.microsoft.com/azure/foundry/concepts/retrieval-augmented-generation"
+    }
+  }
+]

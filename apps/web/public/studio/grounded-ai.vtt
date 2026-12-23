@@ -1,0 +1,10 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:06.056
+A user asks a question. Search an authorized knowledge index for relevant source passages.
+
+00:00:06.056 --> 00:00:12.444
+Combine the question with retrieved passages. The model uses that context to produce a response.
+
+00:00:12.444 --> 00:00:21.056
+Retrieval reduces unsupported answers, but errors remain possible. Verify claims, respect permissions, and admit missing evidence.

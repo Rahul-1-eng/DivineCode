@@ -14,7 +14,7 @@ const nextConfig = {
 
 const withPWA = require('next-pwa')({
   dest: 'public',
-  publicExcludes: ['!noprecache/**/*', '!vendor/monaco/**/*'],
+  publicExcludes: ['!noprecache/**/*', '!vendor/monaco/**/*', '!studio/**/*'],
   disable: process.env.NODE_ENV === 'development',
   // Do not cache account, standings, or login responses, including a separate API origin.
   runtimeCaching: [
