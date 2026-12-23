@@ -122,7 +122,7 @@ function Workspace({storage, signedIn, ids, review, preset}:{preset:string; stor
     load({...choices,round:0});
   }
   return <main className={css.wrap}>
-    <nav><a href="/">DivineCode</a><a href="/practice">Practice hub</a><a href="/daily-arena">Daily Arena</a><a href="/brahmastras">Brahmastras</a><a href="/contests">Contests</a><a href="/clubs">Clubs</a></nav>
+    <nav><a href="/">DivineCode</a><a href="/practice">Practice hub</a><a href="/career">Career Compass</a><a href="/daily-arena">Daily Arena</a><a href="/brahmastras">Brahmastras</a><a href="/contests">Contests</a><a href="/clubs">Clubs</a></nav>
     <header className={css.banner}>
       <div>
         <small>{now.toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'})}</small>

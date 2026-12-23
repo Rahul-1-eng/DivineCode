@@ -14,7 +14,7 @@ type AuthMode = 'signin' | 'signup';
 
 export default function SignInPage() {
   const router = useRouter();
-  const destination=router.query.next==='recruiter'?'/recruiter':router.query.next==='incident'?'/incident-room':router.query.next==='resume'?'/resume':router.query.next==='coins'?'/coins':router.query.next==='booking'?'/recruiter/book':'/';
+  const destination=router.query.next==='recruiter'?'/recruiter':router.query.next==='incident'?'/incident-room':router.query.next==='resume'?'/resume':router.query.next==='career'?'/career':router.query.next==='coins'?'/coins':router.query.next==='booking'?'/recruiter/book':'/';
   const [mode, setMode] = useState<AuthMode>('signin');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');

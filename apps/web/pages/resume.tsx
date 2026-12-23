@@ -53,7 +53,7 @@ function Workspace({signedIn}:{signedIn:boolean}){
     finally{clearTimeout(timeout);if(request.current===ctrl)request.current=undefined;loading('');}
   }
   return <main className={css.main}>
-    <nav><a href="/">DivineCode</a><a href="/recruiter">Mock interview →</a></nav>
+    <nav><a href="/">DivineCode</a><a href="/career">Career Compass</a><a href="/recruiter">Mock interview →</a></nav>
     <header><small>CAREER PRACTICE</small><h1>Résumé review</h1>
       <p>See what a text reader picks up. Compare your skills with a vacancy, then decide whether to request a deeper review.</p></header>
     <div className={css.grid}>
