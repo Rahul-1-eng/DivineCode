@@ -16,12 +16,12 @@ let server:Server,address:string,clients:Socket[],history:any[],counts:Map<strin
 beforeEach(async()=>{
   clients=[];history=[];counts=new Map();
   jest.mocked(socketAccount).mockImplementation(async socket=>people[socket.handshake.auth.token]||null);
-  jest.mocked(prisma.contestParticipant.findFirst).mockImplementation(async ({where}:any)=>membership.find(m=>Object.entries(where).every(([k,v])=>(m as any)[k]===v)) as any);
-  jest.mocked(prisma.teamMessage.create).mockImplementation(async ({data}:any)=>{
+  (prisma.contestParticipant.findFirst as jest.Mock).mockImplementation(async ({where}:any)=>membership.find(m=>Object.entries(where).every(([k,v])=>(m as any)[k]===v)) as any);
+  (prisma.teamMessage.create as jest.Mock).mockImplementation(async ({data}:any)=>{
     const saved={...data,id:'m'+history.length,sender:{id:data.senderId,username:people[data.senderId].username,name:people[data.senderId].name},createdAt:new Date()};
     history.push(saved);return saved as any;
   });
-  jest.mocked(prisma.teamMessage.findMany).mockImplementation(async ({where,take}:any)=>history.filter(m=>m.teamId===where.teamId&&m.contestId===where.contestId).slice(-take).reverse());
+  (prisma.teamMessage.findMany as jest.Mock).mockImplementation(async ({where,take}:any)=>history.filter(m=>m.teamId===where.teamId&&m.contestId===where.contestId).slice(-take).reverse());
   jest.mocked(getSharedRedisConnection).mockReturnValue({status:'ready',eval:async(_s:unknown,_n:unknown,key:string)=>{let count=(counts.get(key)||0)+1;counts.set(key,count);return count;}} as any);
   const http=createServer();server=new Server(http);setupContestSockets(server);
   await new Promise<void>(resolve=>http.listen(0,'127.0.0.1',resolve));
