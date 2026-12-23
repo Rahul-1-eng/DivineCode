@@ -14,6 +14,7 @@ import Icon from '../components/Icon';
 import AppearanceSettings from '../components/AppearanceSettings';
 import NotificationBell from '../components/NotificationBell';
 import Today from '../components/Today';
+import MotivationPreview from '../components/MotivationPreview';
 import ProgressPath from '../components/ProgressPath';
 import { fetchApi } from '../lib/api';
 import { getLiveContestSummaries, LiveContestSummary } from '../lib/homeContests';
@@ -377,10 +378,11 @@ export default function Home() {
                 </Link>
                 <Link href="/daily-arena" prefetch={false} className="dc-daily-arena">
                   <span className="dc-daily-badge"><Icon name="code" size={19}/></span>
-                  <span><strong>New · Daily Arena</strong><small>One free algorithm puzzle. Build a streak, challenge a friend.</small></span>
+                  <span><strong>Daily Arena · One challenge today</strong><small>One free algorithm puzzle. Build a streak, challenge a friend.</small></span>
                   <span aria-hidden="true">→</span>
                 </Link>
                 <p className="dc-note"><strong>Practice note</strong> {quoteOfTheDay}</p>
+                <MotivationPreview />
               </div>
 
               <Today />
@@ -393,7 +395,7 @@ export default function Home() {
                     
                     <div style={{ background: 'var(--bg-panel)', borderRadius: 24, padding: 'clamp(16px, 3vw, 24px)', border: '1px solid var(--border-color)', position: 'relative', overflow: 'hidden', width: '100%' }}>
                       <h3 style={{ margin: '0 0 16px', color: 'var(--text-main)', fontSize: 'clamp(13px, 2vw, 16px)', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '1px', display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <span style={{ color: 'var(--tone-gold, #fbbf24)' }}>★</span> Global Hall of Fame
+                        <span style={{ color: 'var(--tone-gold, #fbbf24)' }}>★</span> Global leaderboard
                       </h3>
                       
                       {topUsers.length === 0 ? (

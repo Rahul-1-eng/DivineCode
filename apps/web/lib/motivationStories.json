@@ -1,0 +1,37 @@
+[
+  {"id":"grain-box","title":"The box of grain","theme":"Comfort and growth","credit":"Story idea: Rahul Kumar Sahoo’s mother","lesson":"Rest and comfort are healthy. But when comfort replaces growth, choices can quietly disappear.","action":"Choose one problem slightly beyond your usual difficulty. Try it for 15 minutes before reaching for a hint.","scenes":[
+    {"heading":"Everything he needed","narration":"A little rat found a tall box full of grain. He jumped in. There was more food than he could imagine."},
+    {"heading":"One grain at a time","narration":"He stayed, eating and resting. Each day the grain level fell, but he never noticed how far he was sinking."},
+    {"heading":"The way out was gone","narration":"At last, the grain ran out. He looked up and realized the edge was too high to reach. Comfort had become his trap."},
+    {"heading":"Keep your choices open","narration":"Enjoy rest, but keep learning. Every small challenge today gives you more freedom tomorrow."}]},
+  {"id":"seed","title":"The seed beneath the soil","theme":"Invisible progress","lesson":"Progress is often invisible before it becomes obvious. Make room for steady learning, not comparison.","action":"Review a topic you struggled with last week. Write down one thing that now makes sense.","scenes":[
+    {"heading":"Nothing to see","narration":"A gardener planted two seeds and waited. One patch of soil looked unchanged, day after day."},
+    {"heading":"Work beneath the surface","narration":"Underneath, a little root was finding water and making its way around stones."},
+    {"heading":"A quiet beginning","narration":"Soon a shoot pushed through. What seemed like no progress had been preparing it to grow."},
+    {"heading":"Trust the process","narration":"Do not mistake invisible progress for failure. Keep practising, and measure what you understand."}]},
+  {"id":"potter","title":"The potter’s tenth bowl","theme":"Learning from mistakes","lesson":"An imperfect attempt provides evidence for the next one. Improvement is not the same as perfection.","action":"Take a wrong submission. Find the smallest failing input, then write down the mistake.","scenes":[
+    {"heading":"The first bowl","narration":"A young potter wanted to make the perfect bowl. The first one collapsed before it left the wheel."},
+    {"heading":"The next attempt","narration":"She tried again, keeping what worked and changing one small thing each time."},
+    {"heading":"A shelf of lessons","narration":"By the tenth bowl, her hands knew what the first nine had taught her."},
+    {"heading":"Use every attempt","narration":"A wrong answer is not wasted when it tells you what to change. Try, inspect, and improve."}]},
+  {"id":"river","title":"Across the river","theme":"Small consistent steps","lesson":"A big task becomes less intimidating when you can see a safe next step.","action":"Break today's problem into input, invariant, and output. Solve a tiny example first.","scenes":[
+    {"heading":"A river too wide","narration":"A walker reached a river and thought crossing it in one leap was impossible."},
+    {"heading":"One stepping stone","narration":"Then he noticed a stone close to the bank. Beyond that stone was another."},
+    {"heading":"A path appeared","narration":"He crossed slowly, choosing the next secure step rather than imagining the whole distance."},
+    {"heading":"Start small","narration":"Big goals are built one clear step at a time. Find your next step, and begin."}]},
+  {"id":"lantern","title":"The lantern in the fog","theme":"Begin before certainty","lesson":"You do not have to know the whole solution to investigate the first useful question.","action":"Set a 10-minute timer and explore examples for a new problem before reading the editorial.","scenes":[
+    {"heading":"The hidden road","narration":"A traveller waited for the fog to clear. He wanted to see the entire road before moving."},
+    {"heading":"A small light","narration":"A lantern lit only a few footsteps. That was enough to take one careful step."},
+    {"heading":"More became visible","narration":"As he walked, the next part of the road appeared. The light moved with him."},
+    {"heading":"Learn by beginning","narration":"You do not need every answer before starting. Ask the next question and follow the evidence."}]},
+  {"id":"compass","title":"The borrowed compass","theme":"Feedback and direction","lesson":"Good feedback is a tool, not a judgement. Use it to check your own reasoning.","action":"Explain a solution to a friend, or record yourself. Ask which step was unclear.","scenes":[
+    {"heading":"A familiar direction","narration":"A hiker always followed the same path, believing he could never be lost."},
+    {"heading":"A different reading","narration":"A friend lent him a compass. The needle pointed a little away from his familiar route."},
+    {"heading":"A better route","narration":"He checked the map and corrected his direction, without blaming himself for the earlier turn."},
+    {"heading":"Listen, then decide","narration":"Feedback does not diminish your skill. It helps you see where to adjust your next step."}]},
+  {"id":"travellers","title":"Two travellers and a bench","theme":"Sustainable discipline","lesson":"Rest is part of learning. Use it deliberately, without turning it into avoidance.","action":"Take a real break, then return for one focused 20-minute practice session.","scenes":[
+    {"heading":"The long journey","narration":"Two travellers were making a long journey. One refused to rest, while the other stopped at a bench."},
+    {"heading":"A deliberate pause","narration":"The second traveller drank water, rested, and decided when to continue."},
+    {"heading":"Moving again","narration":"Both needed care. Resting deliberately allowed them to keep going without losing their way."},
+    {"heading":"Rest with intention","narration":"Discipline is not endless work. Rest when you need it, then return to what matters."}]}
+]

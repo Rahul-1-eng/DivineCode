@@ -7,6 +7,7 @@ export interface PageMetadata {
 }
 
 const PAGE_METADATA: Record<string, { title: string; description: string; indexable?: boolean }> = {
+  '/motivation':{title:'Daily motivation · Small stories, lasting courage',description:'Watch original illustrated motivational films and reflect on one practical step for sustainable coding practice.'},
   '/career':{title:'Career Compass · Private Preparation',description:'Prepare for software, AI and platform engineering interviews using a role-based checklist and private coding evidence.',indexable:false},
   '/studio':{title:'Engineering Studio · Visual System Design and AI',description:'Watch original narrated micro-lessons, explore interactive system design and AI diagrams, and practise recruiter-aligned interview skills.'},
   '/daily-arena':{title:'Free Daily Coding Challenge',description:'Solve a fresh algorithm puzzle every day, from beginner to advanced. Learn the reasoning, build a private streak and challenge friends.'},

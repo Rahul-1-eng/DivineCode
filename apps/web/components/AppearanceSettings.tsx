@@ -23,14 +23,14 @@ export default function AppearanceSettings({ inline=false }: { inline?:boolean }
   const router = useRouter();
   const [mounted, setMounted] = useState(false);
   const [scene,setScene]=useState('auto');
-  const [moving,setMoving] = useState(true);
+  const [moving,setMoving] = useState(false);
   const [adaptive, setAdaptive] = useState(true);
   const [name, setName] = useState('Adaptive');
   useEffect(() => {
     setMounted(true);
     try{const selected=localStorage.getItem(SCENE);if(selected && Object.prototype.hasOwnProperty.call(scenes,selected))setScene(selected);}catch{}
-    try { setMoving(localStorage.getItem(MOTION)!=='off'); setAdaptive(localStorage.getItem(STORAGE)!=='off'); } catch {}
-    const sync = (e:StorageEvent) => { if(e.key===SCENE)setScene(e.newValue&&Object.prototype.hasOwnProperty.call(scenes,e.newValue)?e.newValue:'auto'); if(e.key===MOTION) setMoving(e.newValue!=='off'); if(e.key===STORAGE) setAdaptive(e.newValue!=='off'); };
+    try { setMoving(localStorage.getItem(MOTION)==='on'); setAdaptive(localStorage.getItem(STORAGE)!=='off'); } catch {}
+    const sync = (e:StorageEvent) => { if(e.key===SCENE)setScene(e.newValue&&Object.prototype.hasOwnProperty.call(scenes,e.newValue)?e.newValue:'auto'); if(e.key===MOTION) setMoving(e.newValue==='on'); if(e.key===STORAGE) setAdaptive(e.newValue!=='off'); };
     window.addEventListener('storage',sync);
     return () => window.removeEventListener('storage',sync);
   },[]);

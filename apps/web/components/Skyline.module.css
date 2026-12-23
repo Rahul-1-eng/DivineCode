@@ -1,6 +1,6 @@
 .scene {
   --sky:#336eab;--haze:#f3d9ae;--sun:#fff5d1;--far:#7797ad;--mid:#49768e;--near:#205069;--ink:#102b41;--flag:#ffbf66;
-  width:100%;height:auto;display:block;overflow:hidden;background:var(--sky);
+  width:100%;height:clamp(100px,18vw,155px);display:block;overflow:hidden;background:var(--sky);
 }
 :global([data-atmosphere=morning]) .scene {--sky:#6087b6;--haze:#ffdda2;--far:#b98c8c;--mid:#7b7188;--near:#384a66}
 :global([data-atmosphere=day]) .scene {--sky:#498dc3;--haze:#dcf6ec;--mid:#40849a;--near:#175765}

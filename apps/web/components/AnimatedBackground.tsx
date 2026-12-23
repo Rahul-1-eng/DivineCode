@@ -27,7 +27,7 @@ export default function AnimatedBackground() {
           aspect-ratio: 1;
           border-radius: 50%;
           filter: blur(clamp(70px, 11vw, 150px));
-          opacity: var(--scene-opacity);
+          opacity: calc(var(--scene-opacity) * .75);
           transform: translate3d(0, 0, 0);
           will-change: transform;
         }
@@ -49,7 +49,7 @@ export default function AnimatedBackground() {
         .ambient-grid {
           position: absolute;
           inset: 0;
-          opacity: .16;
+          opacity: .09;
           background-image:
             linear-gradient(rgba(148, 163, 184, .12) 1px, transparent 1px),
             linear-gradient(90deg, rgba(148, 163, 184, .12) 1px, transparent 1px);
@@ -68,8 +68,8 @@ export default function AnimatedBackground() {
         }
 
         @media (max-width: 640px) {
-          .ambient-glow { width: 120vw; opacity: var(--scene-opacity); }
-          .ambient-grid { background-size: 44px 44px; opacity: .12; }
+          .ambient-glow { width: 120vw; opacity: calc(var(--scene-opacity) * .75); }
+          .ambient-grid { background-size: 44px 44px; opacity: .06; }
         }
 
         :global(html:not([data-scenery=on])) .ambient-glow { animation: none; will-change:auto; }
