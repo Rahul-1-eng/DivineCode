@@ -12,7 +12,7 @@ export default function Motivation() {
   const past = available.filter(story => story.id !== active.id);
   const activeIndex = stories.indexOf(active);
   const current = schedule?.story.id === active.id;
-  const label = current ? schedule?.status === 'today' ? 'Today’s film' : schedule?.status === 'latest' ? 'Latest film' : 'Premiere film' : 'From the archive';
+  const label = current ? schedule?.status === 'today' ? (active.comicOnly?'Today’s comic':'Today’s film') : schedule?.status === 'latest' ? 'Latest story' : 'Premiere story' : 'From the archive';
 
   return <main className={css.page}>
     <header className={css.header}>
@@ -41,23 +41,23 @@ export default function Motivation() {
     </section>
     <section className={css.archive} aria-labelledby="archive-title">
       <div><p className={css.kicker}>RETURN WHEN IT HELPS</p><h2 id="archive-title">Story archive</h2>
-        <p className={css.quiet}>One new film unlocks each day at midnight IST. Previously released stories stay available.</p></div>
+        <p className={css.quiet}>New stories unlock at midnight IST on their scheduled day. Previously released stories stay available.</p></div>
       {schedule && !current && <button type="button" className={css.back} onClick={()=>select('')}>Return to {schedule.status==='today'?'today’s': 'latest'} film</button>}
       {past.length ? <div className={css.archiveGrid}>{past.slice().reverse().map(story=><button key={story.id} type="button" onClick={()=>select(story.id)}>
         <img src={'/motivation/'+story.id+'.jpg'} alt="" loading="lazy" width={960} height={540}/>
         <span><small>{releaseDate(stories.indexOf(story))} · {story.theme}</small><strong>{story.title}</strong></span>
       </button>)}</div> : <p className={css.quiet}>The archive grows as each new film is released.</p>}
-      {schedule?.status==='latest' && <p className={css.quiet}>This collection is complete. Enjoy the archive while the next collection is prepared.</p>}
+      {schedule?.status==='latest' && <p className={css.quiet}>No new story is scheduled for today. The archive remains available.</p>}
     </section>
   </main>;
 }
 
 function Film({story}:{story:Story}) {
-  const [mode,setMode]=useState<'watch'|'read'>('watch');
+  const [mode,setMode]=useState<'watch'|'read'>(story.comicOnly?'read':'watch');
   const [failed,fail]=useState(false);
   return <>
     <div className={css.controls} aria-label="Story format" role="group">
-      <button type="button" aria-pressed={mode==='watch'} onClick={()=>{setMode('watch');fail(false)}}>Watch film</button>
+      {!story.comicOnly && <button type="button" aria-pressed={mode==='watch'} onClick={()=>{setMode('watch');fail(false)}}>Watch film</button>}
       <button type="button" aria-pressed={mode==='read'} onClick={()=>setMode('read')}>Read comic</button>
     </div>
     {mode==='watch' && !failed && <video className={css.video} controls playsInline preload="none" poster={'/motivation/'+story.id+'.jpg'} aria-label={'Narrated film: '+story.title} onError={()=>fail(true)}>
@@ -66,8 +66,9 @@ function Film({story}:{story:Story}) {
       Your browser cannot play the film. Read the story below.
     </video>}
     {failed && <p role="status">The film could not load. Explore the illustrated comic and complete story below.</p>}
+    {story.comicOnly && <p className={css.quiet}>This story is available as an illustrated comic; video rendering was unavailable.</p>}
     {(mode==='read'||failed) ? <div><img className={css.comic} src={'/motivation/'+story.id+'.comic.jpg'} alt={'Four illustrated panels: '+story.title} width={960} height={540} loading="lazy"/><ol className={css.transcript}>{story.scenes.map(s=><li key={s.heading}><strong>{s.heading}</strong><p>{s.narration}</p></li>)}</ol></div> :
       <details className={css.details}><summary>Read the transcript</summary><ol className={css.transcript}>{story.scenes.map(s=><li key={s.heading}><strong>{s.heading}</strong><p>{s.narration}</p></li>)}</ol></details>}
-    <p className={css.quiet}>Illustrated fable with synthetic narration. Playback is always optional.</p>
+    <p className={css.quiet}>{story.source==='ai'?'AI-assisted original fable. ':''}{story.comicOnly?'Illustrated story.':'Illustrated fable with synthetic narration.'} Playback is always optional.</p>
   </>;
 }

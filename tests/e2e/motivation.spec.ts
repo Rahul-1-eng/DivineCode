@@ -60,3 +60,18 @@ test('unavailable video still provides the comic without retrying paid media',as
   await expect(page.getByText('The film could not load. Explore the illustrated comic and complete story below.')).toBeVisible();
   await expect(page.getByRole('img',{name:'Four illustrated panels: The box of grain'})).toBeVisible();
 });
+
+test('homepage teaser opens a short film only on request', async({page})=>{
+  await page.clock.setFixedTime(new Date('2026-12-24T06:00:00Z'));
+  await page.goto('/');
+  const teaser=page.getByRole('region',{name:'Daily motivation'});
+  await expect(teaser.getByRole('link',{name:/The box of grain/})).toBeVisible();
+  await expect(teaser.locator('video')).toHaveCount(0);
+  const preview=teaser.getByRole('button',{name:'Watch short film'});
+  await preview.click();
+  await expect(teaser.locator('video')).toBeVisible();
+  await expect(teaser.getByRole('button',{name:'Close preview'})).toBeVisible();
+  await teaser.getByRole('button',{name:'Close preview'}).click();
+  await expect(teaser.locator('video')).toHaveCount(0);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+});
