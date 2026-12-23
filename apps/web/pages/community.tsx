@@ -7,6 +7,7 @@ import {getApiBaseUrlForClient} from '../lib/api';
 
 import { CSSProperties, useEffect, useState } from 'react';
 import CommunityVideo from '../components/CommunityVideo';
+import PracticeVideoPanel from '../components/PracticeVideoPanel';
 import { filterTutorials, normalizeTutorial, recentVideoSearch, tutorialTopics, updateTutorialFeed, Tutorial } from '../lib/communityVideo';
 import { useSession } from 'next-auth/react';
 import { io } from 'socket.io-client';
@@ -28,6 +29,13 @@ export default function CommunityHubPage() {
   const [videoOnly,setVideoOnly]=useState(false);
   const [visibleCount,setVisibleCount]=useState(12);
   const [playingId,setPlayingId]=useState<string|null>(null);
+  const [externalQuery,setExternalQuery]=useState<string>();
+  const [recentExternal,setRecentExternal]=useState(true);
+  function discoverExternal(recent:boolean){
+    const label=tutorialTopics.find(t=>t.id===topic)?.label;
+    setExternalQuery([query.trim(),label,!(query.trim()||label)?'data structures algorithms':'','programming tutorial'].filter(Boolean).join(' ').slice(0,240));
+    setRecentExternal(recent);setPlayingId(null);
+  }
   const filteredPosts=filterTutorials(posts,query,topic,videoOnly);
   const viewerId=(session?.user as {id?:string}|undefined)?.id;
 
@@ -285,7 +293,7 @@ export default function CommunityHubPage() {
 
         <section aria-labelledby="tutorial-library" style={{marginBottom:20,padding:'clamp(16px,3vw,24px)',border:'1px solid var(--border-color)',borderRadius:20,background:'var(--bg-panel-solid)'}}>
           <div style={{display:'flex',gap:12,flexWrap:'wrap',justifyContent:'space-between',alignItems:'center'}}>
-            <div><h2 id="tutorial-library" style={{margin:'0 0 6px',fontSize:24}}>Discover useful tutorials</h2><p style={{color:'var(--text-muted)',margin:0,lineHeight:1.6}}>Newest approved community submissions appear first. Search by title, topic or author. Videos load only when you choose to play them.</p></div>
+            <div><h2 id="tutorial-library" style={{margin:'0 0 6px',fontSize:24}}>Discover useful tutorials</h2><p style={{color:'var(--text-muted)',margin:0,lineHeight:1.6}}>Newest approved community submissions appear first. Search by title, topic or author. Thumbnail previews are lightweight; players load only when you choose to play them.</p></div>
             <span role="status" style={{...tag,color:connected?'var(--tone-positive)':'var(--text-muted)'}}>{connected?'● Live updates connected':'○ Live updates reconnecting'}</span>
           </div>
           <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(200px,100%),1fr))',gap:12,marginTop:16}}>
@@ -295,11 +303,17 @@ export default function CommunityHubPage() {
           <div style={{display:'flex',flexWrap:'wrap',gap:10,alignItems:'center',marginTop:12}}>
             <label style={{display:'flex',gap:8,alignItems:'center',minHeight:44}}><input type="checkbox" checked={videoOnly} onChange={e=>setVideoOnly(e.target.checked)}/> Video tutorials only</label>
             <button type="button" style={ghostBtn} disabled={loading} onClick={()=>void loadCommunityPosts()}>{loading?'Refreshing…':'Refresh newest'}</button>
+            <button type="button" style={ghostBtn} onClick={()=>discoverExternal(true)}>Discover recent videos</button>
+            <button type="button" style={ghostBtn} onClick={()=>discoverExternal(false)}>Discover relevant videos</button>
             <a href={recentVideoSearch(query,topic)} target="_blank" rel="noopener noreferrer" style={ghostBtn}>Find more on YouTube ↗</a>
             {(query||topic||videoOnly)&&<button type="button" style={ghostBtn} onClick={()=>{setQuery('');setTopic('');setVideoOnly(false)}}>Clear filters</button>}
           </div>
           <p role="status" style={{marginBottom:0,color:'var(--text-muted)',fontSize:13}}>{filteredPosts.length} matching tutorial{filteredPosts.length!==1?'s':''} in the latest {posts.length} approved posts. External searches are not verified or automatically published.</p>
           {loadError&&<p role="alert" style={{color:'var(--tone-danger)'}}>{loadError}</p>}
+          {externalQuery&&<section aria-label="External video discovery" style={{padding:16,marginTop:16,border:'1px solid var(--border-color)',borderRadius:14}}>
+            <button type="button" style={{...ghostBtn,marginBottom:12}} onClick={()=>setExternalQuery(undefined)}>Close discovery</button>
+            <PracticeVideoPanel key={externalQuery+recentExternal} active title={externalQuery} discoveryQuery={externalQuery} recent={recentExternal}/>
+          </section>}
         </section>
         {loading&&posts.length===0 ? (
           <div role="status" className="hub-empty" style={{textAlign:'center',padding:60,color:'var(--text-muted)'}}>Loading videos...</div>
@@ -331,7 +345,7 @@ export default function CommunityHubPage() {
                     </div>
                   )}
                   
-                  <CommunityVideo url={post.videoUrl} title={post.title||'Tutorial'} active={playingId===post.id} onToggle={()=>setPlayingId(id=>id===post.id?null:post.id)}/>
+                  <CommunityVideo url={post.videoUrl} title={post.title||'Tutorial'} active={playingId===post.id} onToggle={()=>{setExternalQuery(undefined);setPlayingId(id=>id===post.id?null:post.id)}}/>
                   <div style={{ padding: 20, flex: 1, display: 'flex', flexDirection: 'column' }}>
                     <h3 style={{ margin: '0 0 4px 0', color: 'var(--text-main)', fontSize: 18 }}>{post.title}</h3>
                     <div style={{ color: 'var(--accent-primary)', fontSize: 12, marginBottom: 8, fontWeight: 'bold' }}>
