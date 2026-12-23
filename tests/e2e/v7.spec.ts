@@ -118,3 +118,27 @@ test('interview and daily games show feedback only after server grading',async({
   await page.getByRole('button',{name:/Submit Answers/}).click();
   await expect(page.getByText('Session Complete!')).toBeVisible();
 });
+
+test('guest sign-in waits for cold API and sends one creation request',async({page})=>{
+  let warmed=0,posts=0;
+  await page.route('**/api/v2/release',r=>{
+    warmed++;
+    return r.fulfill({headers,status:warmed===1?503:200,json:warmed===1?{}:{app:'DivineCode'}});
+  });
+  await page.route('**/api/auth/providers',r=>r.fulfill({json:{credentials:{type:'credentials'}}}));
+  await page.route('**/api/auth/csrf',r=>r.fulfill({json:{csrfToken:'test'}}));
+  await page.route('**/api/auth/callback/credentials',r=>{
+    posts++;
+    const form=new URLSearchParams(r.request().postData()||'');
+    expect(form.get('guest')).toBe('true');
+    expect(form.get('callbackUrl')).toBe('/resume');
+    return r.fulfill({json:{url:'/resume'}});
+  });
+  await page.goto('/signin?next=resume');
+  const guest=page.getByRole('button',{name:/Guest Mode/});
+  await expect(guest).toHaveCount(1);
+  await guest.evaluate((button:HTMLButtonElement)=>{button.click();button.click();});
+  await expect(page).toHaveURL(/\/resume$/);
+  expect(warmed).toBe(2);
+  expect(posts).toBe(1);
+});

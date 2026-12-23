@@ -392,7 +392,7 @@ export default function PracticePage() {
             {guestDemosEnabled() && <a href="/practice/demo" style={{ ...pill, display: 'inline-block', marginLeft: 10 }}>Try demo problems</a>}
           </div>
         )}
-        {guestDemosEnabled() && (
+        {guestDemosEnabled() && !(loadError && phase0RecoveryEnabled()) && (
           <div style={{ marginBottom: 22, padding: '14px 18px', borderRadius: 14, background: 'var(--bg-panel)', border: '1px solid var(--border-color)', color: 'var(--text-muted)' }}>
             Explore a read-only sample without waiting for the question bank. <a href="/practice/demo" style={{ color: 'var(--accent-primary)', fontWeight: 700 }}>Open demo problems</a>
           </div>

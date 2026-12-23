@@ -4,17 +4,17 @@
  * @description Sign-in and sign-up experience for the DivineCode platform.
  */
 import { signIn } from 'next-auth/react';
-import React, { useState, useEffect, FormEvent } from 'react';
+import React, { useState, useEffect, useRef, FormEvent } from 'react';
 import { useRouter } from 'next/router';
 import Link from 'next/link';
 import Icon from '../components/Icon';
-import { fetchApi, ApiError } from '../lib/api';
+import { fetchApi, fetchApiWithRetry, ApiError } from '../lib/api';
 
 type AuthMode = 'signin' | 'signup';
 
 export default function SignInPage() {
   const router = useRouter();
-  const destination=router.query.next==='recruiter'?'/recruiter':router.query.next==='incident'?'/incident-room':'/';
+  const destination=router.query.next==='recruiter'?'/recruiter':router.query.next==='incident'?'/incident-room':router.query.next==='resume'?'/resume':router.query.next==='coins'?'/coins':router.query.next==='booking'?'/recruiter/book':'/';
   const [mode, setMode] = useState<AuthMode>('signin');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -22,6 +22,8 @@ export default function SignInPage() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [pending,setPending]=useState<'google'|'guest'|'form'|null>(null);
+  const inFlight=useRef(false);
+  const [waking,setWaking]=useState(false);
   const [visible,showPassword]=useState(false);
   const [dismissed,dismiss]=useState(false);
   const loading=pending!==null;
@@ -32,7 +34,7 @@ export default function SignInPage() {
   const displayedError=error||(!dismissed&&authError?message:'');
 
   useEffect(()=>{
-    const reset=(event:PageTransitionEvent)=>{if(event.persisted)setPending(null);};
+    const reset=(event:PageTransitionEvent)=>{if(event.persisted){inFlight.current=false;setPending(null);}};
     window.addEventListener('pageshow',reset);
     return ()=>window.removeEventListener('pageshow',reset);
   },[]);
@@ -43,7 +45,7 @@ export default function SignInPage() {
     setError('');
   }
   async function authenticate(kind:'google'|'guest'|'form'){
-    if(loading)return;
+    if(inFlight.current)return;
     dismiss(true);
     setError('');
     const username=handle.trim();
@@ -51,6 +53,7 @@ export default function SignInPage() {
       setError('Please fill in all required fields.');
       return;
     }
+    inFlight.current=true;
     setPending(kind);
     let registered=false;
     let leaving=false;
@@ -69,8 +72,17 @@ export default function SignInPage() {
         setMode('signin');
       }
       const guest=kind==='guest';
+      if(guest){
+        // Wake the free backend with safe GET retries before creating a
+        // session. Never blindly replay the account-creating POST.
+        setWaking(true);
+        const release=await fetchApiWithRetry('/api/v2/release',{requireAuth:false,cache:'no-store',signal:AbortSignal.timeout(50000)},
+          {maxAttempts:4,timeoutMs:12000,initialDelayMs:500,maxDelayMs:1500});
+        if(release?.app!=='DivineCode')throw Error('Unexpected release response');
+        setWaking(false);
+      }
       const result=await signIn('credentials',{
-        redirect:false,callbackUrl:guest?'/':destination,
+        redirect:false,callbackUrl:destination,
         ...(guest?{guest:'true'}:{handle:username,password})
       });
       if(!result?.ok||result.error){
@@ -79,13 +91,13 @@ export default function SignInPage() {
           :'Could not sign in. Check your username and password, then retry.');
         return;
       }
-      await router.replace(guest?'/':destination);
+      await router.replace(destination);
     } catch(e) {
       setError(registered?'Account created. Sign in to continue.':
         e instanceof ApiError&&e.status>=400&&e.status<500?e.message:
         'Could not reach the sign-in service. Please retry.');
     } finally {
-      if(!leaving)setPending(null);
+      if(!leaving){inFlight.current=false;setPending(null);setWaking(false);}
     }
   }
   function handleAuthSubmit(e:FormEvent){
@@ -137,7 +149,7 @@ export default function SignInPage() {
             <div style={{ marginTop: 30, padding: 18, background: 'var(--table-hover)', borderLeft: '2px solid var(--accent-primary)', borderRadius: '0 12px 12px 0' }}>
               <h3 style={{ color: 'var(--accent-primary)', margin: '0 0 8px 0', fontSize: 16 }}>Exploring as a recruiter?</h3>
               <p style={{ color: 'var(--text-main)', margin: 0, fontSize: 14, lineHeight: 1.5 }}>
-                Use <strong>Recruiter Test Drive</strong> to explore the platform as a guest. A member account gives you saved interviews, private team drills and your own history.
+                Explore without a member account. Sign in normally to save interviews, private team drills and your own history.
               </p>
             </div>
           </div>
@@ -199,7 +211,7 @@ export default function SignInPage() {
               </button>
             </form>
             <button className="guest" onClick={()=>authenticate('guest')} disabled={loading}>
-              <Icon name="play" size={19}/>{pending==='guest'?'Starting guest session…':'Recruiter Test Drive (Guest Mode)'}
+              <Icon name="play" size={19}/>{pending==='guest'?(waking?'Waking server…':'Starting guest session…'):'Recruiter Test Drive (Guest Mode)'}
             </button>
           </div>
         </div>

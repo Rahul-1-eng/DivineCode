@@ -5,7 +5,7 @@ import multer from 'multer';
 import {z} from 'zod';
 import {viewerFromRequest} from '../modules/contests/contestRules';
 import {geminiConfigured,geminiGenerateContent,geminiModel} from '../modules/ai/geminiKeys';
-import {reviewResume} from '../modules/resume/review';
+import {reviewResume,ResumeReviewError} from '../modules/resume/review';
 import {getSharedRedisConnection} from '../queues/redis';
 import {consumeInterviewTurnQuota} from '../modules/ai/interviewTurnRateLimit';
 
@@ -37,5 +37,16 @@ resumeRouter.post('/review',async(req,res)=>{
     const model=geminiModel();
     const review=await reviewResume(input.data.resume,(body,timeout)=>geminiGenerateContent(model,body,timeout));
     return res.json(review);
-  }catch{return res.status(503).json({error:'The provider did not return a validated review. Check your text and try again later.'});}
+  }catch(error){
+    // Never log an exception object, résumé, prompt, provider response or API key.
+    const reason=error instanceof ResumeReviewError?error.reason:'unexpected';
+    const status=error instanceof ResumeReviewError?error.httpStatus:undefined;
+    console.warn('[Resume review]',reason,status??'');
+    const message=reason==='blocked'?'The reviewer could not process this text. Remove sensitive information and try again.':
+      reason==='timeout'?'The AI review timed out. Your text is preserved; please try again.':
+      reason==='provider'&&status===429?'The AI provider is temporarily rate-limited. Try again in a few minutes.':
+      reason==='provider'?'The AI provider is temporarily unavailable. The text and job checks still work.':
+      'The AI review could not be validated. Your text is preserved; please try again.';
+    return res.status(reason==='timeout'?504:reason==='provider'&&status===429?429:503).json({error:message});
+  }
 });

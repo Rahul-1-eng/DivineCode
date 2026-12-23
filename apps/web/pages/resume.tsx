@@ -31,7 +31,7 @@ function Workspace({signedIn}:{signedIn:boolean}){
   useEffect(()=>()=>request.current?.abort(),[]);
   function update(value:string){edit(value);review(undefined);agree(false);notify('');}
   async function submit(file?:File){
-    if(busy)return;
+    if(request.current || busy)return;
     notify('');
     if(file && (file.size>2097152 || !/\.pdf$/i.test(file.name)))return notify('Choose a PDF up to 2 MB.');
     if(file && text && !confirm('Replace your current text with this PDF?'))return;
@@ -49,8 +49,8 @@ function Workspace({signedIn}:{signedIn:boolean}){
       if(file && typeof response?.text==='string')update(response.text);
       else if(!file && Array.isArray(response?.categories))review(response);
       else notify('This feature requires the matching DivineCode API version.');
-    }catch(e:any){notify(e.name==='AbortError'?'The request timed out. Your text is still here.':e.message);}
-    finally{clearTimeout(timeout);loading('');}
+    }catch(e:any){notify(e.name==='AbortError'?'The request timed out. Your text is still here.':e.message||'The review could not be completed. Your text is still here.');}
+    finally{clearTimeout(timeout);if(request.current===ctrl)request.current=undefined;loading('');}
   }
   return <main className={css.main}>
     <nav><a href="/">DivineCode</a><a href="/recruiter">Mock interview →</a></nav>
@@ -64,7 +64,7 @@ function Workspace({signedIn}:{signedIn:boolean}){
           <p>Upload sends the file to DivineCode for text extraction only. Review the text before sharing it further. Up to six pages and 2 MB.</p>
           <input aria-label="Résumé PDF" type="file" accept="application/pdf,.pdf" disabled={!!busy}
             onChange={e=>{const file=e.target.files?.[0];e.target.value='';if(file)void submit(file);}}/></details>:
-          <p><a href="/signin">Sign in</a> for PDF extraction and AI review. You can paste text below without an account.</p>}
+          <p><a href="/signin?next=resume">Sign in</a> for PDF extraction and AI review. You can paste text below without an account.</p>}
         <label>Résumé text<textarea aria-label="Résumé text" value={text} disabled={!!busy} rows={10} maxLength={24000} onChange={e=>update(e.target.value)}
           placeholder="Paste the text as it appears when copied from your PDF."/></label>
         <p>{text.trim()?text.trim().split(/\s+/).length:0} words · {text.length} / 24,000 characters</p>

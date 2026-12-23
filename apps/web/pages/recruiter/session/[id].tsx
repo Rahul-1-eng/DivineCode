@@ -174,7 +174,7 @@ export default function LiveInterviewSandbox() {
   const [verdict, setVerdict] = useState<'PASSED' | 'FAILED' | null>(null);
   // Admin permit flags resolved server-side: admin = may force-advance rounds;
   // owner = may answer (admins inspecting another user's session are observers).
-  const [viewer, setViewer] = useState({ admin: false, recruiter: false, owner: true });
+  const [viewer, setViewer] = useState({ admin: false, recruiter: false, owner: false });
   const [isAdvancing, setIsAdvancing] = useState(false);
 
   // Hardware State
@@ -182,6 +182,8 @@ export default function LiveInterviewSandbox() {
   const [isThinking, setIsThinking] = useState(false);
   const [isAiSpeaking, setIsAiSpeaking] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const [cameraEnabled,setCameraEnabled]=useState(false);
+  const [cameraMessage,setCameraMessage]=useState('');
   const recognitionRef = useRef<any>(null);
   const chatLogRef = useRef<HTMLDivElement>(null);
 
@@ -213,7 +215,7 @@ export default function LiveInterviewSandbox() {
       const res = await fetchApi(`/api/v2/recruiter/sessions/${id}`);
       const s = res.session;
       setSession(s);
-      setViewer({ admin: !!res.viewerIsAdmin, recruiter: !!res.viewerIsRecruiter, owner: res.viewerIsOwner !== false });
+      setViewer({ admin: !!res.viewerIsAdmin, recruiter: !!res.viewerIsRecruiter, owner: res.viewerIsOwner === true });
       setPendingAnswer(null);
       pendingRequestIdRef.current = null;
       if (s.status === 'PASSED' || s.status === 'FAILED') setVerdict(s.status);
@@ -242,17 +244,13 @@ export default function LiveInterviewSandbox() {
   useEffect(() => {
     if (!id) return;
 
+    setSession(null);
+    setCameraEnabled(false);
+    setCameraMessage('');
     loadSession();
 
     // Warm the shared TTS engine (async voice list + first-gesture audio unlock)
     primeVoices();
-
-    // Initialize Local Candidate Webcam
-    if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
-      navigator.mediaDevices.getUserMedia({ video: true, audio: false })
-        .then(stream => { if (videoRef.current) videoRef.current.srcObject = stream; })
-        .catch(err => console.warn("Camera hardware bypass:", err));
-    }
 
     // Web Speech API Initialization (Baseline Free-Tier)
     if (typeof window !== 'undefined') {
@@ -283,11 +281,36 @@ export default function LiveInterviewSandbox() {
       // Hardware Cleanup Pipeline
       if (recognitionRef.current) recognitionRef.current.abort();
       stopSpeaking();
-      if (videoRef.current?.srcObject) {
-        (videoRef.current.srcObject as MediaStream).getTracks().forEach(track => track.stop());
-      }
+
     };
   }, [id]);
+
+  // Local camera is opt-in and only for the loaded session owner.
+  // Stop tracks even when permission resolves after navigation or cancellation.
+  const canUseCamera=viewer.owner && session?.id===id && !verdict && !loadError;
+  useEffect(()=>{
+    if(!cameraEnabled||!canUseCamera)return;
+    if(!navigator.mediaDevices?.getUserMedia){
+      setCameraMessage('Camera unavailable on this device.');
+      return;
+    }
+    let cancelled=false;
+    let stream:MediaStream|undefined;
+    const stop=(value:MediaStream)=>value.getTracks().forEach(track=>track.stop());
+    navigator.mediaDevices.getUserMedia({video:true,audio:false}).then(value=>{
+      if(cancelled||!videoRef.current){stop(value);return;}
+      stream=value;
+      videoRef.current.srcObject=value;
+      setCameraMessage('');
+    }).catch(()=>{
+      if(!cancelled)setCameraMessage('Camera unavailable. You can continue without it.');
+    });
+    return ()=>{
+      cancelled=true;
+      if(stream)stop(stream);
+      if(videoRef.current && videoRef.current.srcObject===stream)videoRef.current.srcObject=null;
+    };
+  },[cameraEnabled,canUseCamera,id]);
 
   // Keep the chat log pinned to the latest exchange
   useEffect(() => {
@@ -649,7 +672,11 @@ export default function LiveInterviewSandbox() {
           <div className="iv-video" style={STYLES.videoMatrix}>
             <NeuralAvatar speaking={isAiSpeaking} />
 
-            <video ref={videoRef} autoPlay playsInline muted style={STYLES.candidateWebcam} />
+            {canUseCamera&&<div style={{position:'absolute',bottom:12,right:12,zIndex:6,display:'flex',flexDirection:'column',alignItems:'flex-end',gap:4}}>
+              {cameraEnabled&&<video ref={videoRef} autoPlay playsInline muted style={{width:120,height:90,background:'#111',borderRadius:8,objectFit:'cover'}}/>}
+              <button type="button" onClick={()=>{setCameraEnabled(v=>!v);setCameraMessage('');}}>{cameraEnabled?'Turn camera off':'Enable local camera'}</button>
+              {cameraMessage&&<small role="status">{cameraMessage}</small>}
+            </div>}
 
             {/* Live Status Indicator */}
             <div style={{ position: 'absolute', top: 15, left: 15, background: 'rgba(0,0,0,0.6)', padding: '4px 10px', borderRadius: 999, display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 'bold' }}>

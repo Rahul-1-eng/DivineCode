@@ -165,7 +165,7 @@ export default function ContestsList() {
               </div>
             )}
 
-            {contests.length === 0 && (
+            {contests.length === 0 && !loadError && (
               <div style={{ textAlign: 'center', padding: '60px 20px', background: 'var(--bg-panel)', borderRadius: 24, border: '1px dashed var(--border-color)' }}>
                 <h3 style={{ color: 'var(--text-main)', fontSize: 24, margin: '0 0 10px 0' }}>No Contests Found</h3>
                 <p style={{ color: 'var(--text-muted)', marginBottom: 20 }}>There are currently no active or scheduled mashups in the arena.</p>
