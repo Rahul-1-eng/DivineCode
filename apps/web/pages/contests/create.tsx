@@ -7,7 +7,6 @@
 import { CSSProperties, useEffect, useState } from 'react';
 import { useRouter } from 'next/router';
 import { useSession } from 'next-auth/react';
-import { motion, AnimatePresence } from 'framer-motion';
 import toast, { Toaster } from 'react-hot-toast';
 import { fetchApi } from '../../lib/api';
 import ProblemCatalog, { CatalogProblem } from '../../components/ProblemCatalog';
@@ -284,9 +283,15 @@ export default function GlobalNavigationAndMashupCreator() {
               <button type="button" style={actNav} onClick={()=>{addCatalogProblems(incoming);setIncoming([]);setStep(2);}}>Import practice set</button>
               <button type="button" style={pasNav} onClick={()=>setIncoming([])}>Dismiss</button>
             </aside>}
-            <AnimatePresence mode="wait">
+            {/* Render the selected step immediately. Entrance motion is purely visual; it must never block navigation. */}
+            <style jsx>{`
+              @media (prefers-reduced-motion: no-preference) {
+                .dc-contest-step {animation: dcContestEnter .18s ease-out both}
+              }
+              @keyframes dcContestEnter {from{opacity:.65;transform:translateX(-8px)}to{opacity:1;transform:translateX(0)}}
+            `}</style>
               {step === 1 && (
-                <motion.div key="step1" initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 20 }}>
+                <div className="dc-contest-step" key="step1">
                   <h2 style={{ color: 'var(--text-main)', marginTop: 0 }}>Contest details</h2>
                   <div style={{ display: 'flex', gap: 10, marginBottom: 25, background: 'var(--bg-panel-solid)', padding: 10, borderRadius: 8, flexWrap: 'wrap' }}>
                     <button onClick={() => setContestMode('SOLO')} style={{ flex: 1, padding: 10, borderRadius: 6, fontWeight: 'bold', border: 'none', cursor: 'pointer', background: contestMode === 'SOLO' ? 'var(--accent-primary)' : 'transparent', color: contestMode === 'SOLO' ? 'var(--on-accent, #000)' : 'var(--text-muted)' }}>👤 Solo Standings</button>
@@ -300,11 +305,11 @@ export default function GlobalNavigationAndMashupCreator() {
                     <div style={{ flex: '1 1 200px' }}><label style={{ color: 'var(--text-muted)', fontWeight: 'bold' }}>Start Time</label><input type="datetime-local" value={startTimeStr} onChange={e => setStartTimeStr(e.target.value)} style={inputBox} /></div>
                   </div>
                   <button onClick={() => { if (!title.trim() || !Number.isInteger(duration) || duration < 10 || duration > 1440 || (startTimeStr && Number.isNaN(Date.parse(startTimeStr)))) return toast.error("Enter a title, valid start time and duration of 10–1440 minutes."); setStep(2); }} style={{ ...primaryBtn, width: '100%', marginTop: 30 }}>Next: Add Problems →</button>
-                </motion.div>
+                </div>
               )}
 
               {step === 2 && (
-                <motion.div key="step2" initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 20 }} style={{ display: 'flex', gap: 30, flexWrap: 'wrap' }}>
+                <div className="dc-contest-step" key="step2" style={{ display: 'flex', gap: 30, flexWrap: 'wrap' }}>
                   <div style={{ flex: '1 1 520px', minWidth: 0 }}>
                      <div style={{ display: 'flex', gap: 10, marginBottom: 20, borderBottom: '1px solid var(--border-color)', paddingBottom: 10, overflowX: 'auto' }}>
                        {['CATALOG', 'URL', 'CUSTOM', 'MCQ'].map(t => (
@@ -410,12 +415,12 @@ export default function GlobalNavigationAndMashupCreator() {
                     ))}
                     <button disabled={compiledProblems.length===0} onClick={() => setStep(3)} style={{ ...ghostBtn, width: '100%', marginTop: 20, background: 'var(--accent-glow)', border: '1px solid var(--accent-primary)' }}>Review contest →</button>
                   </div>
-                </motion.div>
+                </div>
               )}
 
               {/* STEP 3: Review */}
               {step === 3 && (
-                <motion.div key="step3" initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 20 }} style={{ textAlign: 'center' }}>
+                <div className="dc-contest-step" key="step3" style={{ textAlign: 'center' }}>
                   <h2 style={{ color: 'var(--text-main)', marginTop: 0 }}>Final Review</h2>
                   <div style={{ background: 'var(--bg-panel-solid)', padding: 24, borderRadius: 12, display: 'inline-block', textAlign: 'left', width: '100%', maxWidth: 500, marginBottom: 30, border: '1px solid var(--border-color)', boxSizing: 'border-box' }}>
                     <p style={{ margin: '8px 0', color: 'var(--text-main)' }}><strong style={{ color: 'var(--text-muted)' }}>Title:</strong> {title}</p>
@@ -428,9 +433,9 @@ export default function GlobalNavigationAndMashupCreator() {
                     <button onClick={() => setStep(2)} style={{ ...ghostBtn }}>← Go Back</button>
                     <button onClick={createContest} style={{ background: '#10b981', color: '#fff', padding: '12px 30px', borderRadius: 8, fontWeight: 'bold', border: 'none', cursor: 'pointer', fontSize: 16 }}>Create contest</button>
                   </div>
-                </motion.div>
+                </div>
               )}
-            </AnimatePresence>
+
           </div>
         </div>
       )}
