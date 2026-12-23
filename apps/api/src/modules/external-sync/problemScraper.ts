@@ -19,7 +19,9 @@ export interface ScrapedProblem {
 export function officialLinkProblem(url:string):ScrapedProblem{
   const u=new URL(validateExternalProblemUrl(url)), isCF=u.hostname==='codeforces.com'||u.hostname==='www.codeforces.com',isLC=u.hostname==='leetcode.com'||u.hostname==='www.leetcode.com';
   const slug=u.pathname.match(/^\/problems\/([a-z0-9-]+)\/?$/i)?.[1];
-  const title=isLC&&slug?slug.split('-').map(word=>word.charAt(0).toUpperCase()+word.slice(1)).join(' '):isCF?'Codeforces Problem':isLC?'LeetCode Problem':'External Problem';
+  const cfProblem=u.pathname.match(/^\/(?:problemset\/problem\/(\d+)\/([A-Za-z0-9]+)|contest\/(\d+)\/problem\/([A-Za-z0-9]+))\/?$/);
+  const cfTitle=cfProblem?'Codeforces '+(cfProblem[1]||cfProblem[3])+(cfProblem[2]||cfProblem[4]):'Codeforces Problem';
+  const title=isLC&&slug?slug.split('-').map(word=>word.charAt(0).toUpperCase()+word.slice(1)).join(' '):isCF?cfTitle:isLC?'LeetCode Problem':'External Problem';
   return {title,descriptionHtml:'',testcases:[],platform:isCF?'CODEFORCES':isLC?'LEETCODE':'OTHER',originalUrl:u.href,success:false,requiresRedirect:true};
 }
 // Parse explicit, visible sample pairs only; an arbitrary pair of <pre> tags
@@ -54,12 +56,22 @@ export function parseCodeforcesPublicProblem(html:unknown,url:string):ScrapedPro
   });
   return {title,descriptionHtml,testcases,platform:'CODEFORCES',originalUrl:fallback.originalUrl,requiresRedirect:false,success:true};
 }
+// A public link is not a license to republish a full statement or its tests.
+// Only an exact, administrator-reviewed URL with documented reuse permission
+// may be imported. No broad host-level permission or logged-in scraping.
+export function licensedProblemImportAllowed(url:string){
+  let canonical:string;try{canonical=validateExternalProblemUrl(url);}catch{return false;}
+  return (process.env.LICENSED_PROBLEM_IMPORT_URLS||'').split(',').some(raw=>{
+    if(!raw.trim())return false;
+    try{return validateExternalProblemUrl(raw.trim())===canonical;}catch{return false;}
+  });
+}
 export async function scrapeProblemFromUrl(raw:string):Promise<ScrapedProblem>{
   const fallback=officialLinkProblem(raw);
   // LeetCode's terms prohibit automated scraping; and other sites can
   // restrict reuse as well. Use official source links rather than inventing
   // statements or examples from unrelated HTML. No cross-site account access.
-  if(fallback.platform!=='CODEFORCES')return fallback;
+  if(fallback.platform!=='CODEFORCES'||!licensedProblemImportAllowed(fallback.originalUrl))return fallback;
   try{
     const {data}=await axios.get(fallback.originalUrl,{...externalFetchOptions,headers:{'User-Agent':'DivineCode public-sample reader'}});
     return parseCodeforcesPublicProblem(data,fallback.originalUrl);
