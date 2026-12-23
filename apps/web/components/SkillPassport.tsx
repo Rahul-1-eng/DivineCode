@@ -32,7 +32,7 @@ export default function SkillPassport(){
       if(active.current===ctrl){active.current=undefined;setBusy(false);}
     }
   }
-  return <section className={css.card} aria-label="Private Skill Passport">
+  return <section id="skill-passport" className={css.card} aria-label="Private Skill Passport">
     <div className={css.top}><div>
       <small>PROOF OF PRACTICE · PRIVATE</small>
       <h2>Skill Passport</h2>

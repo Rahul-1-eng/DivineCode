@@ -24,3 +24,12 @@
 .main p[role]{padding:14px;border-left:4px solid var(--accent-primary);background:var(--bg-panel-solid);color:var(--text-main)}
 @media(max-width:780px){.grid{display:block}.main nav{font-size:13px;gap:6px}.main header{margin-top:32px}}
 @media print{.main .grid,.main header,.main nav,.main button{display:none}.main section,.main p,.main{background:white;color:black}}
+.main header{position:relative;border-left:3px solid var(--accent-primary);padding-left:clamp(12px,2vw,21px)}
+.main section{border-color:var(--dc-edge);box-shadow:var(--dc-lift);border-radius:22px}
+.main section[aria-label="Rubric report"]{position:relative;overflow:hidden}
+.main section[aria-label="Rubric report"]::before{content:"";position:absolute;inset:0 0 auto;height:3px;background:var(--dc-line)}
+.main section[aria-label="Rubric report"] h2{font-size:clamp(24px,3vw,36px);line-height:1.2}
+.main button{min-height:44px}
+.main .primary{background:var(--accent-primary);color:var(--on-accent,#062433);border-color:transparent}
+.main .primary:hover:not(:disabled){box-shadow:0 6px 18px color-mix(in srgb,var(--accent-primary) 16%,transparent)}
+@media print{.main section{box-shadow:none;border:1px solid #aaa}.main section[aria-label="Rubric report"]::before{display:none}}

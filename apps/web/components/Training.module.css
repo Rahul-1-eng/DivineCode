@@ -58,3 +58,7 @@
 .debrief p{color:var(--text-main);font-size:15px}
 .debrief .actions{margin-top:12px}
 .debrief .actions button{min-height:44px;min-width:44px}
+.banner,.panel{border-radius:22px;border-color:var(--dc-edge);box-shadow:var(--dc-lift)}
+.banner{position:relative}.banner:before{content:"";position:absolute;inset:0 0 auto;height:3px;background:var(--dc-line);z-index:1}
+.wrap button,.wrap select{min-height:44px}
+.wrap button.primary{background:var(--accent-primary);color:var(--on-accent,#062433);border-color:transparent}

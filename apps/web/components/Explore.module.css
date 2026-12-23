@@ -33,3 +33,15 @@
 .shortcuts a{background:var(--bg-panel-solid);border:1px solid var(--border-color);padding:11px 14px;border-radius:12px;color:var(--text-main)!important;text-decoration:none;font-weight:600}
 .shortcuts a:hover{border-color:var(--accent-primary)}
 @media(max-width:540px){.shortcuts strong{width:100%}.shortcuts a{font-size:13px;padding:11px 10px}}
+/* V11: group-colored tool directory, while keeping every existing action. */
+.section .card{position:relative;overflow:hidden;padding:22px 20px;display:flex;flex-direction:column;gap:6px;border-radius:20px;box-shadow:0 3px 18px color-mix(in srgb,var(--dc-brand-blue) 4%,transparent)}
+.section .card:before{content:"";position:absolute;top:0;left:0;right:0;height:2px;background:var(--tone,var(--accent-primary));opacity:.72}
+.section .card:hover{background:var(--dc-surface);border-color:var(--tone,var(--accent-primary))}
+.section .category{color:var(--tone,var(--accent-primary));font-size:10px;letter-spacing:.14em;text-transform:uppercase;font-weight:800;margin-top:9px}
+.section .card h3{margin:0 0 3px;line-height:1.22}
+.section .card p{line-height:1.6;font-size:14px;margin-bottom:10px}
+.section .open{display:flex;align-items:center;justify-content:space-between;margin-top:auto;padding-top:6px;border-top:1px solid var(--border-color);font-size:12px;font-weight:650;color:var(--text-muted)}
+.section .open span{color:var(--tone,var(--accent-primary));font-size:17px}
+.section .pin{border:1px solid var(--border-color);border-radius:12px}
+.section input,.section .tabs button{min-height:44px}
+@media(max-width:540px){.section .card{padding:19px 18px}}

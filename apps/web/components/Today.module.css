@@ -11,3 +11,9 @@
 .event details{margin-top:5px;font-size:13px}
 .event details a{display:block;margin-top:8px}
 .event summary{cursor:pointer;color:var(--text-muted)}
+.card{border-radius:23px;box-shadow:var(--dc-lift);border-color:var(--dc-edge)}
+.body{gap:15px}
+.body>.line:first-child{padding-bottom:8px;border-bottom:1px solid var(--border-color)}
+.body>.line:nth-child(2)>a:first-child{display:inline-flex;align-items:center;padding:8px 12px;min-height:44px;background:var(--table-hover);border:1px solid var(--border-color);border-radius:11px}
+.body .event{padding:14px 16px;border:1px solid var(--border-color);border-radius:13px;background:var(--bg-card)}
+.card a:focus-visible{border-radius:5px}

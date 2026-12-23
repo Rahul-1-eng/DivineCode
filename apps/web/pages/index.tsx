@@ -8,14 +8,13 @@ import Link from 'next/link';
 
 import { useCallback, useEffect, useState, useRef } from 'react';
 import { useSession } from 'next-auth/react';
-import { motion } from 'framer-motion';
-import { useRouter } from 'next/router';
 import dynamic from 'next/dynamic';
 import Head from 'next/head';
 import Icon from '../components/Icon';
 import AppearanceSettings from '../components/AppearanceSettings';
 import NotificationBell from '../components/NotificationBell';
 import Today from '../components/Today';
+import ProgressPath from '../components/ProgressPath';
 import { fetchApi } from '../lib/api';
 import { getLiveContestSummaries, LiveContestSummary } from '../lib/homeContests';
 
@@ -74,12 +73,18 @@ export default function Home() {
   const [heatmapLoading, setHeatmapLoading] = useState(false);
   const [topUsers, setTopUsers] = useState<any[]>([]);
   const [liveContests, setLiveContests] = useState<LiveContestSummary[]>([]);
-  const router = useRouter();
 
   const shortcuts=useShortcuts();
   const [chatVisible,showChat]=useState(false);
   const [startedChat,startChat]=useState(false);
   const launcher=useRef<HTMLButtonElement>(null);
+  const overflow=useRef<HTMLDetailsElement>(null);
+  useEffect(()=>{
+    const outside=(event:PointerEvent)=>{if(event.target instanceof Node&&!overflow.current?.contains(event.target)&&overflow.current)overflow.current.open=false;};
+    const escape=(event:KeyboardEvent)=>{if(event.key==='Escape'&&overflow.current?.open){overflow.current.open=false;overflow.current.querySelector('summary')?.focus();}};
+    document.addEventListener('pointerdown',outside);document.addEventListener('keydown',escape);
+    return()=>{document.removeEventListener('pointerdown',outside);document.removeEventListener('keydown',escape);};
+  },[]);
   const closeChat=useCallback(()=>{
     showChat(false);
     requestAnimationFrame(()=>launcher.current?.focus({preventScroll:true}));
@@ -186,13 +191,39 @@ export default function Home() {
           .nav-link:hover {color:var(--accent-primary)!important;background:var(--button-ghost-bg)!important}
         }
         .dc-headline span{color:var(--accent-primary)}
+        .dc-home-hero.glass-panel{position:relative;overflow:hidden;background:radial-gradient(ellipse at 0% 0%,color-mix(in srgb,var(--dc-brand-blue) 9%,transparent),transparent 52%),var(--bg-panel-solid)!important;box-shadow:var(--dc-lift)!important;border-color:var(--dc-edge)!important;backdrop-filter:none!important}
+        .dc-home-hero:before{content:"";height:3px;position:absolute;top:0;left:0;right:0;background:var(--dc-line)}
+        .dc-home-hero .hero-container{position:relative}
+        .dc-home-hero .hero-left{min-width:0}
+        .dc-home-hero .dc-headline{line-height:1.025!important}
+        .dc-brand-kicker{display:inline-flex;gap:8px;align-items:center}
+        .dc-brand-kicker:before{content:"";height:8px;width:8px;background:var(--accent-primary);transform:rotate(45deg);border-radius:2px}
+        .dc-home-nav .dc-login{box-shadow:0 8px 24px color-mix(in srgb,var(--accent-primary) 12%,transparent)}
+        .dc-home-nav .nav-link:focus-visible{color:var(--accent-primary)!important}
+        .button-group a:first-child{box-shadow:0 8px 24px color-mix(in srgb,var(--accent-primary) 12%,transparent)}
+        .dc-home-hero .dc-note{margin-top:18px}
+        @media(max-width:480px){.dc-home-hero{padding:20px!important;border-radius:25px!important}}
+
         .dc-intro{color:var(--text-muted);font-size:clamp(16px,1.4vw,19px);line-height:1.6;max-width:42ch;margin:0 0 24px}
-        .nav-items:has(.dc-account) .nav-link:nth-child(5){display:none}
+
         .nav-items:has(.dc-account) .appearance-label{display:none}
         .nav-items .dc-account .dc-login{max-width:136px;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;box-sizing:border-box}
-        @media(min-width:1081px) and (max-width:1200px){.nav-items:has(.dc-account) .nav-link:nth-child(3){display:none}}
+
         .dc-search{border:0;background:none;color:var(--text-main);display:grid;place-items:center;width:40px;height:40px;cursor:pointer;border-radius:12px}
         .dc-search:hover{background:var(--table-hover)}
+        .dc-overflow{position:relative}
+        .dc-overflow summary{display:flex;align-items:center;gap:6px;list-style:none;cursor:pointer;color:var(--text-main);min-height:44px;border:1px solid var(--border-color);border-radius:11px;padding:8px 10px;font-size:13px;font-weight:650;background:var(--bg-panel-solid)}
+        .dc-overflow summary::-webkit-details-marker{display:none}
+        .dc-overflow summary:hover,.dc-overflow[open] summary{border-color:var(--accent-primary)}
+        .dc-overflow ul{list-style:none;margin:0;position:absolute;right:0;top:calc(100% + 8px);width:min(270px,calc(100vw - 24px));background:var(--bg-panel-solid);border:1px solid var(--dc-edge);border-radius:15px;padding:8px;box-shadow:var(--dc-lift);z-index:150}
+        .dc-overflow li a{display:flex;min-height:44px;align-items:center;color:var(--text-main);text-decoration:none;font-size:14px;padding:10px;border-radius:9px}
+        .dc-overflow li a:hover,.dc-overflow li a:focus-visible{background:var(--table-hover);color:var(--accent-primary)}
+        .dc-overflow li:last-child{border-top:1px solid var(--border-color);margin-top:5px;padding-top:5px}
+        .dc-rank{display:flex;justify-content:space-between;align-items:center;padding:10px 12px;min-height:44px;background:var(--bg-card);border-radius:12px;border:1px solid var(--border-color);text-decoration:none;color:var(--text-main)}
+        a.dc-rank:hover,a.dc-rank:focus-visible{background:var(--table-hover);border-color:var(--accent-primary)}
+        @media(max-width:720px){.dc-overflow summary span{display:none}.dc-overflow summary{padding:7px!important;min-width:36px;justify-content:center}.dc-overflow ul{position:fixed;right:12px;top:78px}}
+        @media(min-width:1251px){.dc-overflow summary{background:transparent;border-color:transparent}.dc-overflow summary span{display:none}}
+
         .dc-note{font-size:14px;line-height:1.6;color:var(--text-muted);margin:26px 0 0;padding:0 0 0 14px;border-left:2px solid var(--border-color)}
         .dc-note strong{display:block;color:var(--text-main)}
         .button-group{display:flex;gap:10px;flex-wrap:wrap}
@@ -201,14 +232,14 @@ export default function Home() {
         .dc-login{padding:11px 16px;border-radius:11px;font-weight:700;font-size:14px;text-decoration:none}
         .button-group a:hover{border-color:var(--accent-primary)}
         @media(prefers-reduced-motion:no-preference){.button-group a:hover{transform:translateY(-2px)}}
-        @media(max-width:1080px){.dc-home-nav .nav-items .nav-link{display:none}.dc-home-nav .nav-items{justify-content:flex-end!important}}
+        @media(max-width:1250px){.dc-home-nav .nav-items .nav-link{display:none}.dc-home-nav .nav-items{justify-content:flex-end!important}}
         @media(max-width:855px){.dc-home-nav{gap:6px!important}.dc-home-nav .nav-items{flex:1;gap:4px!important}.dc-home-nav .dc-account{justify-content:flex-end!important;gap:4px!important}.dc-login{padding:11px 12px;font-size:13px}}
         @media(max-width:720px){.dc-note{display:none}.dc-home-nav .dc-account{width:100%;margin:4px 0 0!important}.dc-home-nav{align-items:flex-start!important}.dc-home-nav .nav-items{flex:1 1 148px}.dc-home-nav .nav-items summary{padding:9px!important}}
         @media(max-width:720px){
-          .dc-home-nav{display:grid!important;grid-template-columns:1fr auto auto auto;align-items:center!important}
+          .dc-home-nav{display:grid!important;grid-template-columns:minmax(0,1fr) repeat(4,auto);align-items:center!important}
           .dc-home-nav .nav-items{display:contents!important}
           .dc-home-nav .dc-account{grid-column:1/-1;justify-content:space-between!important}
-          .dc-home-nav .dc-account .dc-login{margin-left:auto;max-width:42vw}
+          .dc-home-nav .dc-account .dc-login{margin-left:auto;max-width:42vw}.dc-home-nav .nav-items>.dc-login,.dc-home-nav .nav-items>.skeleton-pulse{grid-column:1/-1;justify-self:end}
           .dc-home-nav .nav-link{display:none!important}
         }
         @media(max-width:380px){.dc-account a,.dc-account span{padding:8px!important}.dc-home-nav .dc-search{width:32px}.dc-home-nav{gap:2px!important}}
@@ -268,6 +299,12 @@ export default function Home() {
               <Link key={item} href={href} prefetch={false} className="nav-link" style={{ color: 'var(--text-muted)', textDecoration: 'none', padding: '8px 9px', borderRadius: 999, transition: '0.2s', fontSize: 'clamp(11px, 2vw, 14px)', fontWeight: 500, background: 'var(--button-ghost-bg)', border: '1px solid var(--button-ghost-border)' }} onMouseEnter={e => e.currentTarget.style.borderColor = 'var(--accent-primary)'} onMouseLeave={e => e.currentTarget.style.borderColor = 'var(--button-ghost-border)'}>{item}</Link>
             ))}
 
+            <details ref={overflow} className="dc-overflow">
+              <summary aria-label="Browse navigation"><Icon name="network" size={19}/><span>Explore</span></summary>
+              <ul>{[['Daily practice','/training'],...navLinks,['All tools','#explore-title']].map(([label,href])=><li key={href}>
+                <Link href={href} prefetch={false} onClick={()=>{if(overflow.current)overflow.current.open=false;}}>{label}</Link>
+              </li>)}</ul>
+            </details>
             <button aria-label="Find a page" title="Find a page (Ctrl K)" className="dc-search" onClick={()=>window.dispatchEvent(new Event('divinecode:search'))}><Icon name="search" size={20}/></button>
             <NotificationBell key={account||'public'} onTicker={receiveTicker}/>
 
@@ -312,18 +349,20 @@ export default function Home() {
         )}
 
         <section style={{ maxWidth: 1200, margin: '0 auto' }}>
-          <div className="glass-panel" style={{ padding: 'clamp(20px, 5vw, 48px)', borderRadius: 32, boxShadow: 'var(--light-shadow, 0 40px 120px rgba(0,0,0,0.1))' }}>
+          <div className="glass-panel dc-home-hero" style={{ padding: 'clamp(20px, 5vw, 48px)', borderRadius: 32, boxShadow: 'var(--light-shadow, 0 40px 120px rgba(0,0,0,0.1))' }}>
             
             <div className="hero-container">
               <div className="hero-left" style={{ flex: '1 1 100%', minWidth: 0 }}>
-                <p style={{ color: 'var(--accent-primary)', fontWeight: 800, letterSpacing: '.15em', textTransform: 'uppercase', fontSize: 'clamp(10px, 2.5vw, 12px)', marginBottom: 16 }}>DivineCode Arena</p>
+                <p className="dc-brand-kicker" style={{ color: 'var(--accent-primary)', fontWeight: 800, letterSpacing: '.15em', textTransform: 'uppercase', fontSize: 'clamp(10px, 2.5vw, 12px)', marginBottom: 16 }}>DivineCode Arena</p>
                 <h1 className="dc-headline" style={{ fontSize: 'clamp(30px, 4.5vw, 60px)', lineHeight: 1, fontWeight: 900, letterSpacing: '-0.05em', margin: '0 0 20px', color: 'var(--text-main)' }}>Train today.<br /><span>Compete together.</span></h1>
                 
                 <p className="dc-intro">Build a daily problem set, race a friend in a duel, or rehearse your next interview.</p>
                 <div className="button-group">
+                  <Link prefetch={false} href="/training"><Icon name="code"/> Start daily practice</Link>
                   <Link prefetch={false} href="/recruiter"><Icon name="mic"/> Try a mock interview</Link>
                   <Link prefetch={false} href="/contests/create"><Icon name="add"/> Create a contest</Link>
                 </div>
+                <ProgressPath member={!!session}/>
                 <p className="dc-note"><strong>Practice note</strong> {quoteOfTheDay}</p>
               </div>
 
@@ -347,24 +386,19 @@ export default function Home() {
                           {topUsers.map((u, i) => {
                             const hasUsername = Boolean(u.username && !u.username.startsWith('user_'));
 
-                            return (
-                              <motion.div 
-                                key={i} 
-                                whileHover={{ scale: 1.02, backgroundColor: hasUsername ? 'var(--table-hover)' : 'transparent' }}
-                                style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 12px', background: 'var(--bg-card)', borderRadius: 12, border: '1px solid var(--border-color)', cursor: hasUsername ? 'pointer' : 'default', transition: '0.2s' }}
-                                onClick={() => {
-                                  if (hasUsername) router.push(`/u/${u.username}`);
-                                }}
-                              >
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-                                  <strong style={{ color: i === 0 ? 'var(--tone-gold, #fbbf24)' : i === 1 ? 'var(--text-muted)' : i === 2 ? '#b45309' : 'var(--text-muted)', fontSize: 'clamp(11px, 2vw, 13px)' }}>#{i + 1}</strong>
-                                  <span style={{ color: 'var(--text-main)', fontWeight: 600, fontSize: 'clamp(11px, 2vw, 13px)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                                    {hasUsername ? u.username : u.name}
-                                  </span>
-                                </div>
-                                <span style={{ color: 'var(--accent-primary)', fontWeight: 800, fontSize: 'clamp(11px, 2vw, 13px)', flexShrink: 0 }}>{u.rating ?? 1200}</span>
-                              </motion.div>
+                            const row=(
+                                <>
+                                  <div style={{ display:'flex',alignItems:'center',gap:10,minWidth:0 }}>
+                                    <strong style={{color:i===0?'var(--tone-gold,#fbbf24)':i===2?'var(--dc-bronze)':'var(--text-muted)',fontSize:'clamp(11px,2vw,13px)'}}>#{i+1}</strong>
+                                    <span style={{color:'var(--text-main)',fontWeight:600,fontSize:'clamp(11px,2vw,13px)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{hasUsername?u.username:u.name}</span>
+                                  </div>
+                                  <span style={{color:'var(--accent-primary)',fontWeight:800,fontSize:'clamp(11px,2vw,13px)',flexShrink:0}}>{u.rating ?? '—'}</span>
+                                </>
                             );
+                            const key=u.id||u.username||'rank-'+i;
+                            return hasUsername
+                              ? <Link className="dc-rank" key={key} prefetch={false} href={'/u/'+encodeURIComponent(u.username)}>{row}</Link>
+                              : <div className="dc-rank" key={key}>{row}</div>;
                           })}
                         </div>
                       )}

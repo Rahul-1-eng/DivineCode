@@ -118,3 +118,5 @@
 .code p{margin-top:4px}
 .code .tools{gap:22px;margin-top:10px}
 .code a{padding:10px 0}
+/* Retain the illustrated warm-gold banner, share the workspace card treatment. */
+.panel{box-shadow:var(--dc-lift);border-color:var(--dc-edge)}

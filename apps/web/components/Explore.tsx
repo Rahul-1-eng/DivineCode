@@ -90,7 +90,8 @@ export default function Explore({pins,notice,toggle}:ReturnType<typeof useShortc
             <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round"><path d={icons[f.href]}/></svg>
 
           </div>
-          <h3>{f.title}</h3><p>{f.text}</p>
+          <small className={css.category}>{Object.keys(groups).find(g=>groups[g].includes(f.href))||'Explore'}</small>
+          <h3>{f.title}</h3><p>{f.text}</p><span className={css.open} aria-hidden="true">Open tool <span>↗</span></span>
         </Link>
         <button className={css.pin} aria-pressed={pins.includes(f.href)} aria-label={'Favorite '+f.title}
           title={pins.includes(f.href)?'Remove shortcut':'Add shortcut'} onClick={()=>toggle(f.href)}>
