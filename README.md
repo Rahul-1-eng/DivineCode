@@ -68,6 +68,10 @@ Go live camera-on from the Community Hub to discuss contest problems. Anyone onl
 - **Collaborative coding rooms** built on Monaco Editor with live code synchronization across users — kept consistent across server instances via Redis Pub/Sub
 - **Codeforces integration** through a backend proxy layer (CORS-free, normalized responses, custom mashup contests)
 
+### 🧾 Contest submission recovery
+
+A browser-scoped submission receipt distinguishes an unconfirmed request, acknowledged submission, and final verdict. Recheck a known server receipt after reconnecting without sending the solution again. See [V18 recovery and limits](docs/V18_SUBMISSION_RECOVERY.md).
+
 ### 🛡️ Code Similarity Review Signals
 
 Accepted submissions can be compared in a BullMQ worker, and an admin can run a contest-scoped comparison:

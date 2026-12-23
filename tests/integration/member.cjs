@@ -40,6 +40,19 @@ async function run(){
     date:rows[i].createdAt.toISOString().slice(0,10),count:i===0?2:1
   })));
   console.log('PASS home activity, isolated accounts, UTC boundaries and compact response');
+  // Exercise recovery against the disposable real database, even when async judging is off.
+  const receiptRow=await db.submission.findFirstOrThrow({where:{userId:a.id}});
+  const receiptPath='submissions/'+receiptRow.id+'/receipt';
+  await api(null,receiptPath,undefined,401);
+  const receiptChecks=await Promise.all(Array.from({length:40},(_,i)=>api(i%2?a.token:b.token,receiptPath,undefined,i%2?200:404)));
+  for(let i=1;i<receiptChecks.length;i+=2){
+    const r=receiptChecks[i].submission;
+    assert.deepEqual(Object.keys(r).sort(),['contestId','contestProblemId','createdAt','id','judgedAt','status','verdict']);
+    assert.equal(r.id,receiptRow.id);assert.equal(r.status,receiptRow.status);
+  }
+  assert.equal(await db.submission.count({where:{userId:a.id}}),rows.length);
+  console.log('PASS 40 concurrent receipt reads: owner-only, no duplicate submissions or source data');
+
   const profile=async(token,goal='Internship')=>(await api(token,'recruiter/profile',{field:'Software',goal,techStack:['Node.js']})).profile.id;
   const balance=async token=>(await api(token,'recruiter/entitlement')).coins;
   assert.equal((await api(a.token,'recruiter/entitlement')).luckyDeal.label,'Disposable provider fixture',
