@@ -191,7 +191,7 @@ export default function Home() {
           .nav-link:hover {color:var(--accent-primary)!important;background:var(--button-ghost-bg)!important}
         }
         .dc-headline span{color:var(--accent-primary)}
-        .dc-home-hero.glass-panel{position:relative;overflow:hidden;background:radial-gradient(ellipse at 0% 0%,color-mix(in srgb,var(--dc-brand-blue) 9%,transparent),transparent 52%),var(--bg-panel-solid)!important;box-shadow:var(--dc-lift)!important;border-color:var(--dc-edge)!important;backdrop-filter:none!important}
+        .dc-home-hero.glass-panel{position:relative;overflow:hidden;background:var(--bg-panel-solid)!important;box-shadow:var(--dc-lift)!important;border-color:var(--dc-edge)!important;backdrop-filter:none!important}
         .dc-home-hero:before{content:"";height:3px;position:absolute;top:0;left:0;right:0;background:var(--dc-line)}
         .dc-home-hero .hero-container{position:relative}
         .dc-home-hero .hero-left{min-width:0}
