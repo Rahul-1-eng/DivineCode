@@ -104,6 +104,35 @@ test('private Skill Passport is opt-in and displays evidence rather than a predi
   await passport.getByRole('button',{name:'View my evidence'}).click();
   await expect(passport.getByText('distinct problems solved')).toBeVisible();
   await expect(passport.getByText('graphs: revisit 2 unsolved problems.')).toBeVisible();
+  const compass=page.getByRole('region',{name:'Know what to practice next.'});
+  await expect(compass.getByRole('heading',{name:'Focus on Graphs & trees'})).toBeVisible();
+  await expect(compass.getByRole('group',{name:'Graphs & trees practice milestone'})).toContainText('Internal judge: 1/3 distinct accepted');
   expect(calls).toBe(1);
   await expect(passport.getByText(/not a certification, hiring prediction/)).toBeVisible();
+});
+
+test('learning compass personalizes guest practice, retains milestones and teaches a trace',async({page})=>{
+ await page.addInitScript(()=>Reflect.deleteProperty(Navigator.prototype,'serviceWorker'));
+ await page.clock.setFixedTime(new Date(2026,11,23,9));
+ await page.goto('/training');
+ const compass=page.getByRole('region',{name:'Know what to practice next.'});
+ await expect(compass).toBeVisible();
+ await expect(compass.getByRole('heading',{name:'Start with Implementation'})).toBeVisible();
+ await compass.getByLabel('Learning goal').selectOption('interview');
+ await compass.getByLabel('Time available').selectOption('60');
+ const payload=page.waitForRequest(r=>r.method()==='POST' && r.url().endsWith('/training/plan'));
+ await compass.getByRole('button',{name:'Build recommended set'}).click();
+ expect((await payload).postDataJSON()).toMatchObject({topic:'implementation',target:1200,size:5});
+ await expect(page.getByRole('region',{name:'Practice problems'}).getByRole('article')).toHaveCount(3);
+ await page.getByRole('region',{name:'Practice problems'}).getByRole('button',{name:'Mark done'}).first().click();
+ await expect(compass.getByRole('group',{name:'Dynamic programming practice milestone'})).toContainText('1 self-marked distinct problem');
+ await page.reload();
+ await expect(compass.getByLabel('Learning goal')).toHaveValue('interview');
+ await expect(compass.getByLabel('Time available')).toHaveValue('60');
+ await compass.getByText('Interactive concept lab · Binary search').click();
+ await compass.getByLabel('Search target').selectOption('17');
+ await compass.getByRole('button',{name:'Start search'}).click();
+ for(let i=0;i<8;i++){const b=compass.getByRole('button',{name:'Next comparison'});if(await b.isDisabled())break;await b.click();}
+ await expect(compass.getByText('The interval is empty; 17 is not in the array.')).toBeVisible();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
 });

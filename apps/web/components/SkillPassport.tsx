@@ -2,14 +2,14 @@ import {useEffect,useRef,useState} from 'react';
 import {fetchApi} from '../lib/api';
 import css from './SkillPassport.module.css';
 
-type Topic={topic:string;tried:number;solved:number};
-type Report={
+export type Topic={topic:string;tried:number;solved:number};
+export type Report={
   period:{from:string;to:string;days:number};source:string;attempts:number;acceptedAttempts:number;
   distinctProblems:number;uniqueSolved:number;untagged:number;lastAccepted:string|null;
   sampleLimit:number;truncated:boolean;topicCount:number;topics:Topic[];focus:Topic[];
 };
 
-export default function SkillPassport(){
+export default function SkillPassport({onEvidence}:{onEvidence?:(report:Report)=>void}={}){
   const [report,setReport]=useState<Report>();
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
@@ -24,7 +24,7 @@ export default function SkillPassport(){
       const result=await fetchApi('/api/v2/training/evidence',{signal:ctrl.signal,cache:'no-store'});
       if(!result||!Array.isArray(result.topics)||!Array.isArray(result.focus)||typeof result.uniqueSolved!=='number')
         throw Error('Unexpected evidence response. Check the API version.');
-      if(active.current===ctrl)setReport(result);
+      if(active.current===ctrl){setReport(result);onEvidence?.(result);}
     }catch(e:any){
       if(active.current===ctrl)setError(e.name==='AbortError'?'Evidence took too long to load. Try again.':e.message||'Evidence unavailable.');
     }finally{

@@ -370,6 +370,11 @@ export default function Home() {
                   <Link prefetch={false} href="/contests/create"><Icon name="add"/> Create a contest</Link>
                 </div>
                 <ProgressPath member={!!session}/>
+                <Link href="/training#learning-compass" prefetch={false} className="dc-daily-arena">
+                  <span className="dc-daily-badge"><Icon name="code" size={19}/></span>
+                  <span><strong>Learning Compass · Your next step</strong><small>Pick a goal, track topic milestones and build a practice set based on your progress.</small></span>
+                  <span aria-hidden="true">→</span>
+                </Link>
                 <Link href="/daily-arena" prefetch={false} className="dc-daily-arena">
                   <span className="dc-daily-badge"><Icon name="code" size={19}/></span>
                   <span><strong>New · Daily Arena</strong><small>One free algorithm puzzle. Build a streak, challenge a friend.</small></span>
