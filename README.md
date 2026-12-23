@@ -94,6 +94,14 @@ Installable progressive web app with a service worker (next-pwa).
 
 ---
 
+### 🧭 Learning Compass, Focus Studio & Engineering Studio
+
+The [training workspace](https://divine-code-web.vercel.app/training) combines a personalized topic path, opt-in judged evidence, daily Codeforces practice sets, private mistakes and spaced review. Focus Studio provides an optional local timer and explicit Trace → Attempt → Reflect stages; self-marked milestones are not verified mastery. Original interactive binary-search, BFS and dynamic-programming labs explain algorithm state changes without AI calls. Signed-in learners may explicitly save or restore their notebook using the existing account copy feature.
+
+The [Engineering Studio](https://divine-code-web.vercel.app/studio) includes short original narrated lessons, captions, transcripts and quizzes. [Daily Arena](https://divine-code-web.vercel.app/daily-arena) provides rotating practice challenges; [Community](https://divine-code-web.vercel.app/community) supports on-demand official YouTube video discovery when configured. External problems link to their official judges; no private test cases or credentials are extracted.
+
+---
+
 ## 🏗️ System Architecture
 
 See [`docs/architecture.md`](docs/architecture.md) for verified request flows, worker topology, current feature-flag defaults, scaling limits, and an interview-ready code tour. It distinguishes implemented behavior from planned work.
