@@ -30,13 +30,31 @@ export function problemHasNativeText(html: string): boolean {
   const plain=html.replace(/<[^>]*>/g,' ').replace(/&nbsp;|&#160;/gi,' ').replace(/\s+/g,' ').trim();
   return plain.length>10&&!/^(Original Problem Required|Codeforces Problem Codeforces Cloudflare protection blocked|Scraping Blocked|Description formatting failed|External Problem View statement at:)/i.test(plain)&&!/^(view|open|read) (the )?(original |external )?problem( here| statement)?[.!↗ ]*$/i.test(plain);
 }
-export type PracticeVideo = {videoId:string; title:string};
+export function videoThumbnail(id:unknown,raw?:unknown):string|undefined{
+  if(typeof id!=='string'||!videoId.test(id))return;
+  if(typeof raw==='string'&&raw.length<=512){
+    try{
+      const u=new URL(raw);
+      if(u.protocol==='https:'&&u.hostname==='i.ytimg.com'&&!u.port&&!u.username&&!u.password&&
+        new RegExp('^/vi(?:_webp)?/'+id+'/(?:default|mqdefault|hqdefault|sddefault|maxresdefault)\\.(?:jpg|webp)$').test(u.pathname))return u.origin+u.pathname;
+    }catch{}
+  }
+  return 'https://i.ytimg.com/vi/'+id+'/hqdefault.jpg';
+}
+export function videoDate(raw:unknown):string|undefined{
+  return typeof raw==='string'&&raw.length<=35&&/^\d{4}-\d{2}-\d{2}T/.test(raw)&&Number.isFinite(Date.parse(raw))?new Date(raw).toISOString().slice(0,10):undefined;
+}
+export type PracticeVideo = {videoId:string; title:string; thumbnailUrl?:string; channelTitle?:string; publishedAt?:string};
 export function normalizePracticeVideos(raw: unknown): PracticeVideo[] {
   if(!Array.isArray(raw))return [];
   const results:PracticeVideo[]=[],seen=new Set<string>();
   for(const item of raw.slice(0,30)){
     if(!item || typeof item.videoId!=='string'||!videoId.test(item.videoId)||typeof item.title!=='string'||!item.title.trim()||seen.has(item.videoId))continue;
-    seen.add(item.videoId);results.push({videoId:item.videoId,title:item.title.trim().slice(0,180)});
+    seen.add(item.videoId);
+    const thumbnailUrl=typeof item.thumbnailUrl==='string'?videoThumbnail(item.videoId,item.thumbnailUrl):undefined;
+    const channelTitle=typeof item.channelTitle==='string'&&item.channelTitle.trim()?item.channelTitle.trim().slice(0,120):undefined;
+    const publishedAt=videoDate(item.publishedAt);
+    results.push({videoId:item.videoId,title:item.title.trim().slice(0,180),...(thumbnailUrl?{thumbnailUrl}:{}),...(channelTitle?{channelTitle}:{}),...(publishedAt?{publishedAt}:{})});
     if(results.length===6)break;
   } return results;
 }

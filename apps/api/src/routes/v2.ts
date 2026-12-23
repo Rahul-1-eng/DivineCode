@@ -718,7 +718,8 @@ export function mountV2Routes(app: Express, io: Server) {
     const q=req.query.q;
     if(!videoDiscoveryKey(q))return res.status(400).json({error:'A short search query is required'});
     if(!videoSearchEnabled())return res.json({success:false,videos:[],mode:'official-link'});
-    const videos=await discoverVideos(q,officialVideoSearch);
+    const sort=req.query.sort==='recent'?'recent':'relevance';
+    const videos=await discoverVideos(q,value=>officialVideoSearch(value,sort),sort);
     res.json({success:videos.length>0,videos,mode:'youtube-data-api'});
   });
 
