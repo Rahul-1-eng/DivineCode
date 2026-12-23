@@ -1,6 +1,7 @@
 import PracticeBreak from '../components/PracticeBreak';
 import AccountCopy from '../components/AccountCopy';
 import Coach from '../components/Coach';
+import SkillPassport from '../components/SkillPassport';
 import learning from '../components/Learning.module.css';
 import { useEffect, useRef, useState } from 'react';
 import { useSession } from 'next-auth/react';
@@ -128,6 +129,7 @@ function Workspace({storage, signedIn, ids, review, preset}:{preset:string; stor
       </div>
       <Skyline hour={now.getHours()+now.getMinutes()/60} progress={total ? done/total : 0}/>
     </header>
+    {signedIn && !ids && <SkillPassport/>}
     {!ids && <Coach book={book} data={data} start={(topic,target,size)=>build({...options,topic,target,size})}/>}
     {signedIn && !ids && <AccountCopy kind="notebook" value={{choices:book.choices,entries:book.entries}} restore={copy=>{
       active.current?.abort();persist(copy);setOptions(copy.choices);setTab('Today');void load(copy.choices);

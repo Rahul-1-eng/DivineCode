@@ -84,3 +84,16 @@ test('provider failure exposes only a sanitized category and status',async()=>{
   await expect(reviewResume('candidate',generate)).rejects.toMatchObject({reason:'provider',httpStatus:429});
   expect(generate).toHaveBeenCalledTimes(1);
 });
+
+test('one transient provider outage recovers without changing the rubric prompt',async()=>{
+  const generate=jest.fn().mockRejectedValueOnce({response:{status:503}}).mockResolvedValueOnce(answer(JSON.stringify(fixture())));
+  await expect(reviewResume('candidate',generate)).resolves.toMatchObject({total:128});
+  expect(generate).toHaveBeenCalledTimes(2);
+  expect(generate.mock.calls[1][0]).toEqual(generate.mock.calls[0][0]);
+  expect(generate.mock.calls[1][1]).toBeLessThan(generate.mock.calls[0][1]);
+});
+test('persistent transient outage is bounded to two calls',async()=>{
+  const generate=jest.fn().mockRejectedValue({response:{status:503}});
+  await expect(reviewResume('candidate',generate)).rejects.toMatchObject({reason:'provider',httpStatus:503});
+  expect(generate).toHaveBeenCalledTimes(2);
+});

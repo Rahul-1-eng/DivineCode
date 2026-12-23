@@ -4,7 +4,7 @@ const jwt=require('jsonwebtoken');
 const {PrismaClient}=require('@prisma/client');
 const {jsPDF}=require('jspdf');
 if(process.env.DIVINECODE_TEST_DATABASE!=='disposable'||!['localhost','127.0.0.1'].includes(new URL(process.env.DATABASE_URL).hostname))throw Error('Only for the local test database');
-const db=new PrismaClient(),ids=[];
+const db=new PrismaClient(),ids=[],problems=[];
 const api='http://127.0.0.1:4000/api/v2';
 async function call(path,token,body,method=body?'POST':'GET'){
   const headers=token?{Authorization:'Bearer '+token}:{};
@@ -47,10 +47,32 @@ async function run(){
   assert.equal(result.total,0);
   assert.equal(result.max,130);
   assert.equal(review.headers.get('cache-control'),'private, no-store');
+  assert.equal((await call('/training/evidence',null)).status,401);
+  const p=await db.problem.create({data:{title:'Synthetic evidence',tags:['graphs','Graphs'],description:'Test only',problemCode:randomUUID()}});
+  problems.push(p.id);
+  await db.submission.createMany({data:[
+    {userId:ids[0],problemId:p.id,language:'cpp',code:'synthetic private code',status:'FINISHED',verdict:'ACCEPTED'},
+    {userId:ids[0],problemId:p.id,language:'cpp',code:'synthetic private code',status:'FINISHED',verdict:'ACCEPTED'},
+    {userId:ids[0],problemId:p.id,language:'cpp',code:'synthetic private code',status:'FINISHED',verdict:'JUDGE_ERROR'},
+    {userId:ids[0],problemId:p.id,language:'cpp',code:'synthetic private code',status:'FINISHED',verdict:'ACCEPTED',isFlagged:true},
+    {userId:ids[1],problemId:p.id,language:'cpp',code:'another account',status:'FINISHED',verdict:'WRONG_ANSWER'}
+  ]});
+  const ev=await call('/training/evidence',a);
+  const evidence=await ev.json();
+  assert.equal(ev.status,200,evidence.error);
+  assert.equal(ev.headers.get('cache-control'),'private, no-store');
+  assert.deepEqual([evidence.attempts,evidence.uniqueSolved,evidence.acceptedAttempts],[2,1,2]);
+  const other=await (await call('/training/evidence',b)).json();
+  assert.deepEqual([other.attempts,other.uniqueSolved],[1,0]);
+  assert.equal(evidence.topics.length,1);
+  assert.ok(!JSON.stringify(evidence).includes('synthetic private code'));
+  assert.ok(!JSON.stringify(evidence).includes(p.id));
+  console.log('Private skill evidence counts, exclusion rules, account isolation and no raw code passed');
   console.log('Guest separation, résumé privacy, consent, PDF extraction and structured review fixture passed');
 }
 run().catch(e=>{console.error(e);process.exitCode=1;}).finally(async()=>{
   await db.activityLog.deleteMany({where:{userId:{in:ids}}});
   await db.user.deleteMany({where:{id:{in:ids}}});
+  await db.problem.deleteMany({where:{id:{in:problems}}});
   await db.$disconnect();
 });
