@@ -177,7 +177,7 @@ export default function Home() {
       </Head>
       <AnimatedBackground />
 
-      <style>{`
+      <style dangerouslySetInnerHTML={{__html:`
         .glass-panel {
           background: var(--bg-panel) !important;
           backdrop-filter: blur(16px) saturate(180%) !important;
@@ -273,7 +273,7 @@ export default function Home() {
           .button-group a { padding: 10px 16px !important; font-size: 13px !important; }
           .feature-card { padding: 20px !important; }
         }
-      `}</style>
+      `}}/>
 
       <main style={{ minHeight: '100vh', padding: 'clamp(16px, 4vw, 32px)', fontFamily: 'Inter, Arial, sans-serif', color: 'var(--text-main)', background: 'transparent', position: 'relative', zIndex: 1 }}>
         
