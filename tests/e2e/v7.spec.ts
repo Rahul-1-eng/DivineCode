@@ -162,3 +162,30 @@ test('visual journey and overflow navigation preserve every main destination',as
   await expect(skip).toHaveAttribute('href','#dc-page-content');
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
 });
+
+test('Daily Arena is additive, accessible, private, and persists a correct guest solution',async({page,context})=>{
+  const {dailyPuzzle,utcDay}=await import('../../apps/web/lib/dailyArena');
+  const day=utcDay();
+  await page.goto('/');
+  await page.getByRole('link',{name:/New · Daily Arena/}).click();
+  await expect(page.getByRole('heading',{name:'One puzzle. One step stronger.'})).toBeVisible();
+  await page.getByRole('button',{name:/Builder/}).click();
+  const answer=page.getByRole('textbox',{name:'Your answer (integer)'});
+  await answer.fill('not-a-number');
+  await page.getByRole('button',{name:'Check answer'}).click();
+  await expect(page.getByRole('alert')).toContainText('whole number');
+  await page.getByRole('button',{name:'Need a hint?'}).click();
+  await expect(page.locator('#arena-hint')).toBeVisible();
+  await answer.fill(String(dailyPuzzle(day,'builder').answer));
+  await page.getByRole('button',{name:'Check answer'}).click();
+  await expect(page.getByText('Correct! Level solved.')).toBeVisible();
+  await expect(page.getByRole('progressbar',{name:"Today's levels solved"})).toHaveJSProperty('value',1);
+  await page.reload();await page.getByRole('button',{name:/Builder/}).click();
+  await expect(page.getByText('Correct! Level solved.')).toBeVisible();
+  await page.getByRole('button',{name:/Contender/}).click();
+  await page.getByRole('button',{name:'Reveal solution'}).click();
+  await expect(page.getByText('Solution revealed · practice only')).toBeVisible();
+  await expect(page.getByRole('progressbar',{name:"Today's levels solved"})).toHaveJSProperty('value',1);
+  await page.setViewportSize({width:390,height:844});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+});

@@ -271,11 +271,11 @@ export default function InterviewPage() {
             </div>
 
             <div style={filters}>
-              <select value={selectedTrack} onChange={(e) => setSelectedTrack(e.target.value)} style={{...input, width: 'auto', minWidth: 200, flex: '1 1 200px'}}>
+              <select aria-label="Interview topic" value={selectedTrack} onChange={(e) => setSelectedTrack(e.target.value)} style={{...input, width: 'auto', minWidth: 200, flex: '1 1 200px'}}>
                 <option value="All">All Topics</option>
                 {tracks.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
               </select>
-              <select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} style={{...input, width: 'auto', minWidth: 200, flex: '1 1 200px'}}>
+              <select aria-label="Interview progress" value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)} style={{...input, width: 'auto', minWidth: 200, flex: '1 1 200px'}}>
                 <option value="All">All Progress</option>
                 <option value="NOT_STARTED">Not Started</option>
                 <option value="WEAK">Focus: Weak / Reviewing</option>
