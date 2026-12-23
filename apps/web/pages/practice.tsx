@@ -9,6 +9,9 @@ import { useSession } from 'next-auth/react';
 import { motion, AnimatePresence } from 'framer-motion';
 import toast, { Toaster } from 'react-hot-toast';
 import { fetchApi, fetchApiWithRetry, guestDemosEnabled, phase0RecoveryEnabled } from '../lib/api';
+import ContestShortlist from '../components/ContestShortlist';
+import {appendSelection,catalogCandidate} from '../lib/contestSelection';
+import type {CatalogProblem} from '../components/ProblemCatalog';
 import ProblemCatalog from '../components/ProblemCatalog';
 import FloatingWindow from '../components/FloatingWindow';
 import ContextLoader, { ServerWakingBanner } from '../components/ContextLoader';
@@ -43,6 +46,7 @@ export default function PracticePage() {
   const [serverWaking, setServerWaking] = useState(false);
   
   // Tab State
+  const [contestSelection,setContestSelection]=useState<CatalogProblem[]>([]);
   const [activeTab, setActiveTab] = useState<'coding' | 'catalog' | 'logical' | 'community'>('coding');
   const [communityProblems, setCommunityProblems] = useState<any[]>([]);
   const [communityError, setCommunityError] = useState('');
@@ -410,7 +414,7 @@ export default function PracticePage() {
           <button onClick={() => setActiveTab('community')} style={activeTab === 'community' ? activeTabStyle : inactiveTabStyle}>🌍 Community Hub</button>
         </div>
 
-        {activeTab === 'catalog' && <section style={{ background:'var(--bg-panel)',padding:'clamp(14px,3vw,30px)',border:'1px solid var(--border-color)',borderRadius:16 }}><ProblemCatalog/><a href="/contests/create" style={{color:'var(--accent-primary)',fontWeight:600}}>Create a practice contest from suggested problems →</a></section>}
+        {activeTab === 'catalog' && <section style={{ background:'var(--bg-panel)',padding:'clamp(14px,3vw,30px)',border:'1px solid var(--border-color)',borderRadius:16 }}><ContestShortlist problems={contestSelection} onRemove={id=>setContestSelection(prev=>prev.filter(p=>p.id!==id))} onClear={()=>setContestSelection([])}/><ProblemCatalog showSolve selectedIds={contestSelection.map(p=>p.id)} onAdd={incoming=>setContestSelection(prev=>appendSelection(prev,incoming))}/><a href="/contests/create" style={{color:'var(--accent-primary)',fontWeight:600}}>Create a practice contest from suggested problems →</a></section>}
         {/* COMMUNITY HUB SECTION */}
         {activeTab === 'community' && (
           <section style={{ background: 'var(--bg-panel)', padding: 30, borderRadius: 16, border: '1px solid var(--border-color)' }}>
@@ -609,6 +613,7 @@ export default function PracticePage() {
         {activeTab === 'coding' && (
           <>
             {/* Dynamic QOTD Display */}
+            {contestSelection.length>0&&<ContestShortlist problems={contestSelection} onRemove={id=>setContestSelection(prev=>prev.filter(p=>p.id!==id))} onClear={()=>setContestSelection([])}/>}
             {dailyChallenges.length > 0 && (
               <div style={{ marginBottom: 40 }}>
                 <h2 style={{ color: 'var(--accent-primary)', margin: '0 0 16px', fontSize: 20, fontWeight: 800 }}>⚡ Dynamic Questions of the Day</h2>
@@ -666,7 +671,10 @@ export default function PracticePage() {
                       <tr><td colSpan={5} style={{ textAlign: 'center', padding: '60px 0', color: 'var(--text-muted)' }}>No problems match your filters in the database.</td></tr>
                     ) : (
                       filteredProblems.map((p, idx) => {
-                        const hasDescription = p.descriptionHtml && p.descriptionHtml.replace(/<[^>]*>/g, '').trim().length > 15;
+                        const previewText=typeof p.descriptionHtml==='string'?p.descriptionHtml.replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim():'';
+                        const hasDescription=previewText.length>15;
+                        const candidate=catalogCandidate(p);
+                        const isSelected=!!candidate&&contestSelection.some(c=>c.id===candidate.id);
                         return (
                           <motion.tr 
                             key={p.id} initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: Math.min(idx * 0.02, 0.5) }}
@@ -680,10 +688,10 @@ export default function PracticePage() {
                               <div style={{ fontWeight: 'bold', color: 'var(--text-main)', marginBottom: 8 }}>{p.title}</div>
                               <div style={{ color: 'var(--text-muted)', fontSize: 13, lineHeight: 1.5 }}>
                                 {hasDescription ? (
-                                  <div dangerouslySetInnerHTML={{ __html: p.descriptionHtml.substring(0, 120) + '...' }} />
+                                  <div>{previewText.slice(0,120)}{previewText.length>120?'…':''}</div>
                                 ) : (
-                                  <div style={{ background: 'rgba(239,68,68,0.06)', padding: '6px 12px', borderRadius: 8, border: '1px solid rgba(239,68,68,0.2)', fontSize: 13, color: 'var(--tone-danger, #f87171)', display: 'inline-block' }}>
-                                    <span>Problem text hidden. </span>
+                                  <div style={{ background: 'var(--bg-card)', padding: '6px 12px', borderRadius: 8, border: '1px solid var(--border-color)', fontSize: 13, color: 'var(--text-muted)', display: 'inline-block' }}>
+                                    <span>Statement available at source. </span>
                                     {p.originalUrl && (
                                       <a href={p.originalUrl} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} style={{ color: 'var(--accent-primary)', fontWeight: 'bold', marginLeft: 6, textDecoration: 'underline' }}>
                                         Open External Platform ↗
@@ -692,6 +700,7 @@ export default function PracticePage() {
                                   </div>
                                 )}
                               </div>
+                              {candidate&&<button type="button" aria-pressed={isSelected} disabled={!isSelected&&contestSelection.length>=26} onClick={e=>{e.stopPropagation();setContestSelection(prev=>isSelected?prev.filter(c=>c.id!==candidate.id):appendSelection(prev,[candidate]));}} style={{...pill,fontSize:12,marginTop:8,cursor:'pointer'}}>{isSelected?'Remove from shortlist':'Select for contest'}</button>}
                             </td>
                             <td style={{ padding: '16px 20px', color: 'var(--text-muted)', verticalAlign: 'top' }}>{p.platform || 'DivineCode'}</td>
                             <td style={{ padding: '16px 20px', color: getDifficultyColor(p.difficulty), fontWeight: 600, verticalAlign: 'top' }}>{p.difficulty || 'Unrated'}</td>

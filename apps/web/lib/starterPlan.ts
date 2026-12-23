@@ -4,7 +4,7 @@ export function starterPlan(topic:string,mode:string,days:number):Plan{
   const name=topic.trim().slice(0,120);
   const lesson=mode==='drona'?'Write the expected result before each step.':mode==='arjun'?'Try each exercise on your own before looking for help.':'Think about who needs this and which decision it helps them make.';
   const step=(i:number,title:string,explanation:string,steps:string[],check:string,exercise:string)=>({
-    title:'Day '+Math.ceil(days*i/4)+' · '+title,explanation,steps,check,exercise,videoSearch:name+' '+title+' beginner tutorial'
+    title:'Day '+Math.ceil(days*i/4)+' · '+title,explanation,steps,check,exercise,videoSearch:(name+' '+title+' beginner tutorial').slice(0,160)
   });
   return {
     title:'Starter workshop · '+name,

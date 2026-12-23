@@ -91,6 +91,7 @@ function Arena({storage,today,day,first}:{storage:string|null;today:string;day:s
         </div>
         <div className={css.panel}><p className={css.eyebrow}>GO FURTHER</p><h2>Turn insight into skill</h2><p>Continue with a full practice set, a coding duel or a campus club challenge.</p>
           <Link href={'/training?topic='+encodeURIComponent(puzzle.topic)} prefetch={false} className={css.next}>Practice this topic <span aria-hidden="true">→</span></Link>
+          <Link href="/contests/create" prefetch={false} className={css.next}>Build a coding round <span aria-hidden="true">→</span></Link>
           <Link href="/duel" prefetch={false} className={css.next}>Duel Arena <span aria-hidden="true">→</span></Link>
           <Link href="/clubs" prefetch={false} className={css.next}>Coding clubs <span aria-hidden="true">→</span></Link>
         </div>

@@ -1,0 +1,20 @@
+import {expect,test} from '@playwright/test';
+const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'content-type,authorization','Access-Control-Allow-Methods':'GET,POST,OPTIONS'};
+test('failed AI generation preserves current workshop and allows explicit recovery',async({page})=>{
+ let requests=0;
+ await page.addInitScript(()=>Reflect.deleteProperty(Navigator.prototype,'serviceWorker'));
+ await page.route('**/api/auth/session',r=>r.fulfill({json:{user:{id:'fixture',email:'mentor@example.invalid'},expires:'2099-01-01T00:00:00Z'}}));
+ await page.route('**/api/auth/api-token',r=>r.fulfill({json:{token:'fixture'}}));
+ await page.route('http://localhost:4000/**',r=>r.fulfill({headers,json:{}}));
+ await page.route('**/api/v2/ai/project/plan',r=>{if(r.request().method()==='OPTIONS')return r.fulfill({headers});requests++;return r.fulfill({headers,status:503,json:{error:'The AI plan could not be validated. Your topic is preserved; retry or open an offline workshop.'}});});
+ await page.goto('/project-mentor');
+ await page.getByLabel('What do you want to build or understand?').fill('Learn caches');
+ await page.getByRole('button',{name:'Use an offline workshop'}).click();
+ await expect(page.getByRole('heading',{name:'Starter workshop · Learn caches'})).toBeVisible();
+ await page.getByRole('button',{name:'Mark milestone complete'}).click();
+ await page.getByRole('button',{name:'Generate my project plan'}).click();
+ await expect(page.getByRole('alert').filter({hasText:'AI plan unavailable'})).toContainText('Your current project and progress are unchanged');
+ await expect(page.getByText('1 of 4 complete')).toBeVisible();
+ await expect(page.getByRole('button',{name:'Use an offline workshop'})).toBeEnabled();
+ expect(requests).toBe(1);
+});

@@ -1,0 +1,46 @@
+import {expect,test} from '@playwright/test';
+const problems=['2000A','2001B','2002C'].map((id,i)=>({id,title:'Practice '+(i+1),rating:1100+i*300,tags:['dp'],solvedCount:50,url:'https://codeforces.com/problemset/problem/'+id.slice(0,4)+'/'+id.slice(4)}));
+const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'content-type,authorization','Access-Control-Allow-Methods':'GET,POST,OPTIONS'};
+test.beforeEach(async({page})=>{
+ await page.addInitScript(()=>Reflect.deleteProperty(Navigator.prototype,'serviceWorker'));
+ await page.route('**/api/auth/session',r=>r.fulfill({json:{user:{id:'fixture',email:'fixture@example.invalid'},expires:'2099-01-01T00:00:00Z'}}));
+ await page.route('**/api/auth/api-token',r=>r.fulfill({json:{token:'fixture'}}));
+ await page.route('http://localhost:4000/**',r=>r.fulfill({headers,json:{}}));
+ await page.route('**/api/v2/training/plan',r=>r.fulfill({headers,json:{problems,fetchedAt:Date.now(),stale:false}}));
+ await page.route('**/api/v2/training/set?**',r=>r.fulfill({headers,json:{problems:problems.filter(p=>new URL(r.request().url()).searchParams.get('ids')?.split(',').includes(p.id))}}));
+ await page.route('**/api/v2/problems/catalog?**',r=>r.fulfill({headers,json:{problems,total:3,nextOffset:null,fetchedAt:Date.now(),stale:false}}));
+});
+test('select individual daily practice questions, import as unrated, and review ordered round',async({page})=>{
+ await page.goto('/training');
+ const rows=page.getByRole('region',{name:'Practice problems'}).getByRole('article');
+ await expect(rows).toHaveCount(3);
+ await rows.nth(2).getByRole('button',{name:'Select for contest'}).click();
+ await rows.nth(0).getByRole('button',{name:'Select for contest'}).click();
+ await page.getByRole('link',{name:'Build contest from selected'}).click();
+ const preview=page.getByRole('complementary',{name:'Import practice selection'});
+ await expect(preview).toContainText('2 of 2 selected');
+ await expect(preview).not.toContainText('2001B');
+ await page.getByRole('button',{name:'Import as unrated practice'}).click();
+ await expect(page.getByRole('checkbox',{name:'Rated contest'})).not.toBeChecked();
+ await expect(page.getByText('Selected problems (2)')).toBeVisible();
+ await page.getByRole('button',{name:'Move problem 1 down'}).click();
+ await page.getByRole('button',{name:'Review contest'}).click();
+ await expect(page.getByRole('list',{name:'Final question order'}).getByRole('listitem').first()).toContainText('2000A');
+ await expect(page.getByText('Unrated practice',{exact:false}).last()).toBeVisible();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+});
+test('catalog shortlist preserves choices across filters and lets organizer exclude an import',async({page})=>{
+ await page.goto('/practice');
+ await page.getByRole('button',{name:'Contest preparation'}).click();
+ await page.getByRole('button',{name:'Add',exact:true}).first().click();
+ await page.getByRole('combobox',{name:'Topic',exact:true}).selectOption('dp');
+ await expect(page.getByRole('button',{name:'Added',exact:true})).toBeDisabled();
+ await page.getByRole('button',{name:'Add',exact:true}).first().click();
+ await page.getByRole('link',{name:'Build contest from selected'}).click();
+ const preview=page.getByRole('complementary',{name:'Import practice selection'});
+ await expect(preview).toContainText('2 of 2 selected');
+ await preview.getByRole('checkbox').last().uncheck();
+ await page.getByRole('button',{name:'Import practice set'}).click();
+ await expect(page.getByText('Selected problems (1)')).toBeVisible();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+});

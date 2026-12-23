@@ -4,11 +4,13 @@
  * @description Page-level experience and view logic.
  */
 
-import { CSSProperties, useEffect, useState } from 'react';
+import { CSSProperties, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/router';
 import { useSession } from 'next-auth/react';
 import toast, { Toaster } from 'react-hot-toast';
 import { fetchApi } from '../../lib/api';
+import ContestRoundProfile from '../../components/ContestRoundProfile';
+import {appendSelection,orderedIds} from '../../lib/contestSelection';
 import ProblemCatalog, { CatalogProblem } from '../../components/ProblemCatalog';
 
 export default function GlobalNavigationAndMashupCreator() {
@@ -29,6 +31,7 @@ export default function GlobalNavigationAndMashupCreator() {
   const [generateAiTests, setGenerateAiTests] = useState(false);
   
   const [imageBase64, setImageBase64] = useState<string>('');
+  const [imageLoading,setImageLoading]=useState(false);
   
   const [customTitle, setCustomTitle] = useState('');
   const [customDesc, setCustomDesc] = useState('');
@@ -46,36 +49,63 @@ export default function GlobalNavigationAndMashupCreator() {
   const [loadingContext, setLoadingContext] = useState('');
 
   const [incoming,setIncoming] = useState<CatalogProblem[]>([]);
+  const [included,setIncluded] = useState<string[]>([]);
+  const [importBusy,setImportBusy] = useState(false);
+  const [importRetry,setImportRetry] = useState(0);
+  const inFlight=useRef(false);
+  const imageRequest=useRef(0);
   const [importError,setImportError] = useState('');
   useEffect(() => {
-    if (!router.isReady || !router.query.set) return;
+    if(!router.isReady)return;
+    if(!router.query.set){setIncoming([]);setIncluded([]);setImportError('');setImportBusy(false);return;}
     const controller = new AbortController();
-    setIncoming([]);
-    setImportError('');
-    fetchApi('/api/v2/training/set?ids='+encodeURIComponent(String(router.query.set)),{requireAuth:false, signal:controller.signal})
-      .then(data=>{ if(!controller.signal.aborted) setIncoming(data.problems); })
-      .catch(err=>{ if(!controller.signal.aborted) setImportError(err.status ? err.message : 'Could not open this practice set.'); });
-    return ()=>controller.abort();
-  },[router.isReady,router.query.set]);
+    const ids=orderedIds(String(router.query.set).split(','));
+    setIncoming([]);setIncluded([]);setImportError('');
+    if(!ids.length){setImportBusy(false);setImportError('Invalid set: no valid Codeforces problem IDs.');return;}
+    setImportBusy(true);
+    let active=true;
+    const timer=setTimeout(()=>{if(active){controller.abort();setImportError('Could not load this practice set in time.');setImportBusy(false);}},20000);
+    fetchApi('/api/v2/training/set?ids='+encodeURIComponent(ids.join(',')),{requireAuth:false,signal:controller.signal})
+      .then(data=>{
+        if(controller.signal.aborted)return;
+        if(!Array.isArray(data?.problems))throw Error('Unexpected practice set response.');
+        const results=appendSelection([],data.problems).filter(p=>ids.includes(p.id)).sort((a,b)=>ids.indexOf(a.id)-ids.indexOf(b.id));
+        setIncoming(results);setIncluded(results.map(p=>p.id));
+        if(results.length!==ids.length)setImportError('Some requested problems could not be found. Review the available ones before importing.');
+      })
+      .catch(err=>{if(active&&!controller.signal.aborted)setImportError(err?.name==='AbortError'?'Could not load this practice set in time.':'Could not open this practice set.');})
+      .finally(()=>{clearTimeout(timer);if(!controller.signal.aborted)setImportBusy(false);});
+    return ()=>{active=false;clearTimeout(timer);controller.abort();};
+  },[router.isReady,router.query.set,importRetry]);
 
   function addCatalogProblems(problems: CatalogProblem[]) {
-    const unique = problems.filter(p => !compiledProblems.some(existing => existing.catalogId === p.id || existing.url === p.url));
-    const accepted = unique.slice(0, Math.max(0, 26 - compiledProblems.length));
-    if (!accepted.length) return toast.error('Problem already added or contest set is full (26 problems).');
-    setCompiledProblems(prev => [...prev, ...accepted.map(p => ({ type:'URL', url:p.url, catalogId:p.id, displayTitle:p.id + ' · ' + p.title, title:p.title, rating:p.rating, generateAiTests:false }))]);
-    toast.success('Added ' + accepted.length + (accepted.length === 1 ? ' problem' : ' problems'));
+    const unique=appendSelection([],problems).filter(p=>!compiledProblems.some(existing=>existing.catalogId===p.id||existing.url===p.url));
+    const accepted=unique.slice(0,Math.max(0,26-compiledProblems.length));
+    if(!accepted.length){toast.error('Problem already added or contest set is full (26 problems).');return false;}
+    setCompiledProblems(prev=>[...prev,...accepted.filter(p=>!prev.some(existing=>existing.catalogId===p.id||existing.url===p.url)).slice(0,Math.max(0,26-prev.length)).map(p=>({type:'URL',url:p.url,catalogId:p.id,displayTitle:p.id+' · '+p.title,title:p.title,rating:p.rating,generateAiTests:false}))]);
+    toast.success('Added '+accepted.length+(accepted.length===1?' problem':' problems'));
+    return true;
+  }
+
+  function importPractice(unrated:boolean){
+    if(!addCatalogProblems(incoming.filter(p=>included.includes(p.id))))return;
+    if(unrated)setIsRated(false);
+    setIncoming([]);setIncluded([]);setStep(2);
   }
 
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      const reader = new FileReader();
-      reader.onloadend = () => setImageBase64(reader.result as string);
-      reader.readAsDataURL(file);
+    const file=e.target.files?.[0];e.target.value='';
+    if(!file)return;
+    if(!['image/jpeg','image/png','image/webp','image/gif'].includes(file.type)||file.size>2*1024*1024){
+      toast.error('Choose a PNG, JPEG, WebP or GIF up to 2 MB.');return;
     }
+    const request=++imageRequest.current;setImageLoading(true);
+    const reader=new FileReader();reader.onload=()=>{if(imageRequest.current===request){if(typeof reader.result==='string')setImageBase64(reader.result);setImageLoading(false);}};
+    reader.onerror=()=>{if(imageRequest.current===request){setImageLoading(false);toast.error('Could not open that image.');}};reader.readAsDataURL(file);
   };
 
   function queueProblem() {
+    if(activeTab==='CUSTOM'&&imageLoading)return toast.error('Wait for the illustration to finish loading.');
     if (compiledProblems.length >= 26) return toast.error('A contest can contain at most 26 problems.');
     let payload: any = { type: activeTab };
     
@@ -129,7 +159,7 @@ export default function GlobalNavigationAndMashupCreator() {
     }
     
     setCompiledProblems([...compiledProblems, payload]);
-    setUrlProblem(''); setImageBase64(''); setCustomTitle(''); setCustomDesc(''); setCustomTimeLimit(0);
+    setUrlProblem(''); imageRequest.current++;setImageLoading(false);setImageBase64(''); setCustomTitle(''); setCustomDesc(''); setCustomTimeLimit(0);
     setCustomCases([{ input: '', expectedOutput: '', isPublic: true }]);
     setMcqPrompt(''); setMcqCorrect([]); setMcqOptions(['', '']);
     toast.success("Problem appended to contest batch queue!");
@@ -162,6 +192,7 @@ export default function GlobalNavigationAndMashupCreator() {
     if (p.type === 'CUSTOM') {
       setCustomTitle(p.customData.title);
       setCustomDesc(p.customData.description);
+      imageRequest.current++;setImageLoading(false);setImageBase64(p.customData.imageUrl||'');
       setCustomTimeLimit(p.customData.time || 0);
       setGenerateAiTests(p.customData.generateAiTests);
       setCustomCases(p.customData.testcases.length ? p.customData.testcases : [{ input: '', expectedOutput: '', isPublic: true }]);
@@ -176,12 +207,13 @@ export default function GlobalNavigationAndMashupCreator() {
   };
 
   async function createContest() {
+    if(inFlight.current)return;
     if (!session?.user?.email) return toast.error("Session still loading or you are not logged in.");
     if (compiledProblems.length === 0) return toast.error("Add at least one problem.");
     if (!title.trim() || !Number.isInteger(duration) || duration < 10 || duration > 1440 || (startTimeStr && Number.isNaN(Date.parse(startTimeStr)))) return toast.error("Enter a contest title, valid start time and duration of 10–1440 minutes.");
     const allCatalog = compiledProblems.every(p => p.catalogId);
     
-    setIsCreating(true);
+    inFlight.current=true;setIsCreating(true);
     setLoadingContext('Creating contest shell...');
 
     try {
@@ -227,7 +259,7 @@ export default function GlobalNavigationAndMashupCreator() {
       router.push(`/contests/${contest.id}`);
     } catch (err: any) {
       toast.error(err.message || "Could not create contest shell.");
-      setIsCreating(false);
+      inFlight.current=false;setIsCreating(false);
     } 
   }
 
@@ -260,9 +292,9 @@ export default function GlobalNavigationAndMashupCreator() {
           
           <div style={{ display: 'flex', borderBottom: '1px solid var(--border-color)', background: 'var(--bg-panel-solid)', flexWrap: 'wrap' }}>
             {[1, 2, 3].map(num => (
-              <div key={num} onClick={() => setStep(num)} style={{ flex: '1 1 auto', padding: 20, textAlign: 'center', cursor: 'pointer', borderBottom: step === num ? '3px solid var(--accent-primary)' : '3px solid transparent', color: step === num ? 'var(--accent-primary)' : 'var(--text-muted)', fontWeight: 'bold', transition: '0.3s' }}>
+              <button type="button" key={num} aria-current={step===num?'step':undefined} onClick={() => setStep(num)} style={{border:'none',background:'transparent', flex: '1 1 auto', padding: 20, textAlign: 'center', cursor: 'pointer', borderBottom: step === num ? '3px solid var(--accent-primary)' : '3px solid transparent', color: step === num ? 'var(--accent-primary)' : 'var(--text-muted)', fontWeight: 'bold', transition: '0.3s' }}>
                 Step {num}: {num === 1 ? 'Contest Details' : num === 2 ? 'Select Problems' : 'Review & Launch'}
-              </div>
+              </button>
             ))}
           </div>
 
@@ -276,12 +308,19 @@ export default function GlobalNavigationAndMashupCreator() {
                 ? 'Member-hosted rounds affect community Elo. Admins and problem setters host official rated rounds. You need an opponent for your rating to change.'
                 : 'Practice only. This contest will not affect Elo.'}</p>
             </div>
-            {importError && <p role="alert">{importError} <a href="/training" style={{color:'var(--accent-primary)'}}>Back to practice</a></p>}
-            {incoming.length>0 && <aside style={{border:'1px solid var(--border-color)',padding:16,borderRadius:12,marginBottom:22}}>
-              <strong>Practice set · {incoming.length} problems</strong>
-              <p style={{color:'var(--text-muted)',overflowWrap:'anywhere'}}>{incoming.map(p=>p.id).join(' · ')}</p>
-              <button type="button" style={actNav} onClick={()=>{addCatalogProblems(incoming);setIncoming([]);setStep(2);}}>Import practice set</button>
-              <button type="button" style={pasNav} onClick={()=>setIncoming([])}>Dismiss</button>
+            {importBusy&&<p role="status">Loading selected practice questions…</p>}
+            {importError&&<p role="alert">{importError} <button type="button" style={pasNav} onClick={()=>setImportRetry(n=>n+1)}>Retry import</button> <a href="/training" style={{color:'var(--accent-primary)'}}>Back to practice</a></p>}
+            {incoming.length>0&&<aside aria-label="Import practice selection" style={{border:'1px solid var(--border-color)',background:'var(--bg-panel-solid)',padding:16,borderRadius:16,marginBottom:22}}>
+              <strong>Practice set · {included.length} of {incoming.length} selected</strong>
+              <p style={{color:'var(--text-muted)'}}>Review the lineup, then import it. Use unrated practice for rehearsals; keep your current setting for a rated round.</p>
+              <div style={{display:'grid',gap:8,margin:'12px 0',maxHeight:260,overflow:'auto'}}>{incoming.map(p=><label key={p.id} style={{display:'flex',alignItems:'center',gap:10,padding:'8px 10px',border:'1px solid var(--border-color)',borderRadius:8,overflowWrap:'anywhere'}}>
+                <input type="checkbox" checked={included.includes(p.id)} onChange={()=>setIncluded(prev=>prev.includes(p.id)?prev.filter(id=>id!==p.id):[...prev,p.id])}/><span style={{flex:1}}>{p.id} · {p.title}</span><small>{p.rating}</small>
+              </label>)}</div>
+              <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
+                <button type="button" style={ghostBtn} disabled={!included.length} onClick={()=>importPractice(false)}>Import practice set</button>
+                <button type="button" style={actNav} disabled={!included.length} onClick={()=>importPractice(true)}>Import as unrated practice</button>
+                <button type="button" style={pasNav} onClick={()=>{setIncoming([]);setIncluded([]);}}>Dismiss</button>
+              </div>
             </aside>}
             {/* Render the selected step immediately. Entrance motion is purely visual; it must never block navigation. */}
             <style jsx>{`
@@ -293,6 +332,8 @@ export default function GlobalNavigationAndMashupCreator() {
               {step === 1 && (
                 <div className="dc-contest-step" key="step1">
                   <h2 style={{ color: 'var(--text-main)', marginTop: 0 }}>Contest details</h2>
+                  <p style={{color:'var(--text-muted)',lineHeight:1.6}}>Choose your round format. Start with a duration preset or customize it yourself.</p>
+                  <div role="group" aria-label="Round duration presets" style={{display:'flex',gap:8,flexWrap:'wrap',marginBottom:20}}>{[30,60,90,120,180].map(m=><button type="button" key={m} aria-pressed={duration===m} style={duration===m?actNav:ghostBtn} onClick={()=>setDuration(m)}>{m} min</button>)}</div>
                   <div style={{ display: 'flex', gap: 10, marginBottom: 25, background: 'var(--bg-panel-solid)', padding: 10, borderRadius: 8, flexWrap: 'wrap' }}>
                     <button onClick={() => setContestMode('SOLO')} style={{ flex: 1, padding: 10, borderRadius: 6, fontWeight: 'bold', border: 'none', cursor: 'pointer', background: contestMode === 'SOLO' ? 'var(--accent-primary)' : 'transparent', color: contestMode === 'SOLO' ? 'var(--on-accent, #000)' : 'var(--text-muted)' }}>👤 Solo Standings</button>
                     <button onClick={() => setContestMode('GROUP')} style={{ flex: 1, padding: 10, borderRadius: 6, fontWeight: 'bold', border: 'none', cursor: 'pointer', background: contestMode === 'GROUP' ? 'var(--accent-primary)' : 'transparent', color: contestMode === 'GROUP' ? 'var(--on-accent, #000)' : 'var(--text-muted)' }}>👥 Team Mode</button>
@@ -340,7 +381,9 @@ export default function GlobalNavigationAndMashupCreator() {
                          </div>
                          <div>
                            <label style={{ fontSize: 13, color: 'var(--text-muted)', fontWeight: 'bold' }}>Optional Image Attachment</label>
-                           <input type="file" accept="image/*" onChange={handleImageUpload} style={{ display: 'block', marginTop: 5, color: 'var(--text-main)' }} />
+                           <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={handleImageUpload} style={{ display: 'block', marginTop: 5, color: 'var(--text-main)' }} />
+                           <p style={{fontSize:12,color:'var(--text-muted)'}}>Optional diagram or relevant statement image (up to 2 MB). Only upload images you have permission to use.</p>
+                           {imageLoading&&<p role="status">Loading illustration…</p>}{imageBase64&&<div><img src={imageBase64} alt="Selected problem illustration preview" style={{display:'block',maxWidth:'100%',maxHeight:180,objectFit:'contain',borderRadius:8}}/><button type="button" style={ghostBtn} onClick={()=>{imageRequest.current++;setImageLoading(false);setImageBase64('');}}>Remove image</button></div>}
                          </div>
                          <div>
                            <label style={{ fontSize: 13, color: 'var(--text-muted)', fontWeight: 'bold' }}>Time Limit (Seconds, 0 for infinite)</label>
@@ -395,21 +438,22 @@ export default function GlobalNavigationAndMashupCreator() {
                        </div>
                      )}
 
-                     {activeTab !== 'CATALOG' && <button onClick={queueProblem} style={{ ...primaryBtn, width: '100%', marginTop: 25 }}>Add problem</button>}
+                     {activeTab !== 'CATALOG' && <button disabled={activeTab==='CUSTOM'&&imageLoading} onClick={queueProblem} style={{ ...primaryBtn, width: '100%', marginTop: 25 }}>Add problem</button>}
                      <button onClick={() => setStep(1)} style={{ ...ghostBtn, width: '100%', marginTop: 15, color: 'var(--text-muted)', borderColor: 'var(--border-color)' }}>← Back to Details</button>
                   </div>
 
                   <div style={{ flex: '1 1 280px', minWidth: 0, background: 'var(--bg-panel-solid)', padding: 20, borderRadius: 12, border: '1px solid var(--border-color)' }}>
                     <h3 style={{ color: 'var(--accent-primary)', marginTop: 0 }}>Selected problems ({compiledProblems.length})</h3>
+                    <ContestRoundProfile problems={compiledProblems} duration={duration}/>
                     {compiledProblems.length === 0 && <p style={{ color: 'var(--text-muted)', fontSize: 14 }}>No problems added yet.</p>}
                     {compiledProblems.map((p, i) => (
                       <div key={i} style={{ padding: 10, background: 'var(--bg-card)', borderRadius: 6, margin: '8px 0', border: '1px solid var(--border-color)' }}>
                         <span style={{ fontWeight: 'bold', color: 'var(--text-main)', overflowWrap:'anywhere' }}>{i + 1}. {p.displayTitle}</span>{p.rating && <div style={{fontSize:12,color:'var(--text-muted)',marginTop:4}}>Codeforces · {p.rating} rating</div>}
                         <div style={{ display: 'flex', gap: 5, justifyContent: 'flex-end', marginTop: 10 }}>
-                          <button onClick={() => moveProblem(i, 'UP')} disabled={i === 0} style={iconBtn}>↑</button>
-                          <button onClick={() => moveProblem(i, 'DOWN')} disabled={i === compiledProblems.length - 1} style={iconBtn}>↓</button>
+                          <button aria-label={'Move problem '+(i+1)+' up'} onClick={() => moveProblem(i, 'UP')} disabled={i === 0} style={iconBtn}>↑</button>
+                          <button aria-label={'Move problem '+(i+1)+' down'} onClick={() => moveProblem(i, 'DOWN')} disabled={i === compiledProblems.length - 1} style={iconBtn}>↓</button>
                           {!p.catalogId && <button onClick={() => editProblem(i)} style={{...iconBtn, color: 'var(--accent-primary)', borderColor: 'var(--accent-primary)'}}>Edit</button>}
-                          <button onClick={() => removeProblem(i)} style={{...iconBtn, color: 'var(--tone-danger, #f87171)', borderColor: '#f87171'}}>✕</button>
+                          <button aria-label={'Remove problem '+(i+1)} onClick={() => removeProblem(i)} style={{...iconBtn, color: 'var(--tone-danger, #f87171)', borderColor: '#f87171'}}>✕</button>
                         </div>
                       </div>
                     ))}
@@ -427,11 +471,14 @@ export default function GlobalNavigationAndMashupCreator() {
                     <p style={{ margin: '8px 0', color: 'var(--text-main)' }}><strong style={{ color: 'var(--text-muted)' }}>Mode:</strong> {contestMode}</p>
                     <p style={{ margin: '8px 0', color: 'var(--text-main)' }}><strong style={{ color: 'var(--text-muted)' }}>Duration:</strong> {duration} mins</p>
                     <p style={{ margin: '8px 0', color: 'var(--text-main)' }}><strong style={{ color: 'var(--text-muted)' }}>Total Problems:</strong> {compiledProblems.length}</p>
+                    <p><strong>Scoring:</strong> {isRated?'Rated':'Unrated practice'}</p>
+                    <ContestRoundProfile problems={compiledProblems} duration={duration}/>
+                    <ol aria-label="Final question order" style={{paddingLeft:22,textAlign:'left',overflowWrap:'anywhere'}}>{compiledProblems.map((p,i)=><li key={i} style={{margin:'8px 0'}}>{p.displayTitle} {p.rating?'· '+p.rating:''}</li>)}</ol>
                   </div>
                   <br/>
                   <div style={{ display: 'flex', gap: 15, justifyContent: 'center', flexWrap: 'wrap' }}>
                     <button onClick={() => setStep(2)} style={{ ...ghostBtn }}>← Go Back</button>
-                    <button onClick={createContest} style={{ background: '#10b981', color: '#fff', padding: '12px 30px', borderRadius: 8, fontWeight: 'bold', border: 'none', cursor: 'pointer', fontSize: 16 }}>Create contest</button>
+                    <button disabled={isCreating||!compiledProblems.length} onClick={createContest} style={{ background: '#10b981', color: '#fff', padding: '12px 30px', borderRadius: 8, fontWeight: 'bold', border: 'none', cursor: 'pointer', fontSize: 16 }}>Create contest</button>
                   </div>
                 </div>
               )}
