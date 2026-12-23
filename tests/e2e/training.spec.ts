@@ -136,3 +136,31 @@ test('learning compass personalizes guest practice, retains milestones and teach
  await expect(compass.getByText('The interval is empty; 17 is not in the array.')).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
 });
+
+test('focus studio remembers manual stages and visual graph/DP labs work',async({page})=>{
+ await page.addInitScript(()=>Reflect.deleteProperty(Navigator.prototype,'serviceWorker'));
+ await page.clock.setFixedTime(new Date(2026,11,23,9));
+ await page.goto('/training');
+ const focus=page.getByRole('region',{name:'Make this session count.'});
+ await expect(focus.getByRole('timer')).toHaveText('5:00');
+ await focus.getByRole('button',{name:'Start timer'}).click();
+ await expect(focus.getByRole('button',{name:'Pause timer'})).toBeVisible();
+ await focus.getByRole('button',{name:'Pause timer'}).click();
+ await focus.getByRole('button',{name:'Mark stage complete'}).click();
+ await expect(focus.getByRole('timer')).toHaveText('20:00');
+ await page.reload();
+ await expect(focus.getByRole('timer')).toHaveText('20:00');
+ await focus.getByRole('button',{name:'Mark stage complete'}).click();
+ await focus.getByRole('button',{name:'Finish session'}).click();
+ await expect(focus.getByRole('timer')).toHaveText('Done');
+ await focus.getByRole('button',{name:'Start another session'}).click();
+ await expect(focus.getByRole('timer')).toHaveText('5:00');
+ const labs=page.getByRole('region',{name:'See the algorithm, not just the code.'});
+ await labs.getByText('Graph traversal · Breadth-first search').click();
+ for(let i=0;i<6;i++)await labs.getByRole('button',{name:'Visit next node'}).click();
+ await expect(labs.getByText(/Queue empty; traversal finished/)).toBeVisible();
+ await labs.getByText('Dynamic programming · Climbing stairs').click();
+ for(let i=0;i<6;i++)await labs.getByRole('button',{name:'Compute next state'}).click();
+ await expect(labs.getByText(/13 ways to reach stair 6/)).toBeVisible();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+});

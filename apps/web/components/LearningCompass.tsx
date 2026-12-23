@@ -2,6 +2,7 @@ import {useMemo,useState} from 'react';
 import type {Notebook,SetData} from '../lib/training';
 import {binarySearchStep,chooseRecommendation,GOALS,Goal,Minutes,readPreferences,SEARCH_ARRAY,SearchStep,studySession,topicProgress,EvidenceTopic} from '../lib/learningCompass';
 import css from './LearningCompass.module.css';
+import {FocusSession,AlgorithmLabs} from './FocusStudio';
 const drills:Record<string,string>={'two pointers':'window','binary search':'search','data structures':'prefix','graphs':'graph','dp':'dp'};
 
 export default function LearningCompass({book,data,evidence,storage,today,signedIn,busy,start,review}:{book:Notebook;data?:SetData;evidence?:EvidenceTopic[];storage:string;today:string;signedIn:boolean;busy:boolean;start:(topic:string,target:number,size:number)=>void;review:()=>void}){
@@ -24,6 +25,7 @@ export default function LearningCompass({book,data,evidence,storage,today,signed
    <p className={css.fine}>Target rating {target}. Pick one problem if your session is short; the set offers choices.</p>
    {next.kind==='review'?<button className={css.primary} onClick={review}>Open due reviews</button>:<button className={css.primary} disabled={busy||!next.topic} onClick={()=>next.topic&&start(next.topic.topic.id,target,minutes.size)}>Build recommended set</button>}</div>
    <div className={css.tip}><span>SESSION CHECKPOINT</span><strong>{next.topic?.topic.exercise||'Re-solve one due question without reading your old solution.'}</strong><p>Mark a problem done only after attempting it. Schedule a review when you need a hint or struggle.</p></div></section>
+  <FocusSession minutes={prefs.minutes} storage={storage} book={book} today={today} review={review}/>
   <div className={css.evidence}><span>Evidence is separate from your checkmarks.</span>{signedIn?<a href="#skill-passport">{evidence?'Refresh private skill evidence':'Load private skill evidence'}</a>:<a href="/signin">Sign in for judged evidence</a>}</div>
   <div className={css.cards} aria-label="Topic roadmap">{progress.map((p,i)=><div role="group" aria-label={p.topic.title+' practice milestone'} key={p.topic.id} className={css.node} data-next={next.topic?.topic.id===p.topic.id} data-done={p.completed>=3}>
     <div className={css.nodeHead}><span className={css.number}>{String(i+1).padStart(2,'0')}</span><div><h3>{p.topic.title}</h3><small>{p.completed>=3?'Milestone marked complete':p.completed?'In progress':'Not started'}</small></div></div>
@@ -34,6 +36,7 @@ export default function LearningCompass({book,data,evidence,storage,today,signed
   </div>)}</div>
   <p className={css.fine}>Milestones are personal notebook checkmarks, not verified mastery or a rating. Judged counts are bounded recent samples; topics can overlap and are never added into a combined score. Preferences and notebook checkmarks are scoped to this browser/account.</p>
   <BinarySearchLab/>
+  <AlgorithmLabs/>
  </section>;
 }
 
