@@ -1,5 +1,6 @@
 import {getApiBaseUrlForClient} from '../../../../lib/api';
 import { getApiSocketToken, keepSocketAuthFresh } from '../../../../lib/api';
+import { chatScope, useContestChat } from '../../../../lib/contestChat';
 /**
  * @file [problemId].tsx
  * @author Rahul Kumar Sahoo
@@ -95,9 +96,10 @@ export default function ContestProblemWorkspace() {
   const peersRef = useRef<{ [socketId: string]: RTCPeerConnection }>({});
   
   const [isChatOpen, setIsChatOpen] = useState(false);
-  const [chatInput, setChatInput] = useState('');
-  const [messages, setMessages] = useState<any[]>([]);
   const [voiceStatus, setVoiceStatus] = useState('disconnected');
+  const scope=chatScope(session?.user?.email || undefined,id,contest?.viewerMember?.teamId,!!contest?.viewerMember?.isOfficial&&contest?.id===id);
+  const chat=useContestChat(scope,id,contest?.viewerMember?.teamId);
+
 
   const audioRef = useRef<HTMLAudioElement | null>(null);
   
@@ -120,7 +122,6 @@ export default function ContestProblemWorkspace() {
         const cData = data.data || data;
         setContest(cData);
         setIsLoading(false);
-        setMessages([]);
         setSelectedOptions([]);
       })
       .catch(() => {
@@ -292,27 +293,10 @@ export default function ContestProblemWorkspace() {
       const socket = socketRef.current;
       
       const stopAuthRefresh = keepSocketAuthFresh(socket);
-      socket.on('connect', () => {
-        socket.emit('joinContest', id); 
-        const chatRoomId = contest?.viewerMember?.teamId || `contest_global_${id}`;
-        socket.emit('joinTeam', chatRoomId);
-      });
-
-      socket.on('connect_error', (error: any) => {
-        toast.error('Chat connection failed. Will retry...', { duration: 3000 });
-      });
-
-      socket.on('teamMessage', (incomingMessage: any) => {
-        if (!incomingMessage || !incomingMessage.id) return;
-        setMessages((prev) => {
-          const isDuplicate = prev.some(m => m.id === incomingMessage.id);
-          if (isDuplicate) return prev;
-          return [...prev, incomingMessage];
-        });
-      });
+      const stopChat=chat.connect(socket);
 
       socket.on('team_problem_solved', (data: any) => {
-        if (data?.userId !== (session.user?.name || session.user?.email)) {
+        if (data?.solverId !== contest?.viewerMember?.userId) {
           toast.success(`🎉 A teammate just solved a problem!`, { duration: 5000, icon: '🚀' });
           playSuccessSound();
         }
@@ -394,7 +378,7 @@ export default function ContestProblemWorkspace() {
       });
 
       return () => { 
-        try { stopAuthRefresh(); socket.disconnect(); } catch (e) { }
+        try { stopAuthRefresh(); stopChat(); socket.disconnect(); } catch (e) { }
         socketRef.current = null; 
         if (localStreamRef.current) {
           localStreamRef.current.getTracks().forEach(track => track.stop());
@@ -408,30 +392,11 @@ export default function ContestProblemWorkspace() {
     } catch (err) {
       toast.error('Failed to initialize chat');
     }
-  }, [id, session?.user?.email, contest?.viewerMember?.teamId, contest?.viewerMember]);
+  }, [id, session?.user?.email, scope]);
 
-  useEffect(() => { messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages, isChatOpen]);
+  useEffect(() => { messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [chat.messages, isChatOpen]);
 
-  const handleSendMessage = () => {
-    if (!chatInput.trim()) return;
-    if (!socketRef.current) {
-      toast.error("Chat not connected. Please wait...");
-      return;
-    }
-    try {
-      const senderIdentifier = contest?.viewerMember?.userId || session?.user?.email || 'Anonymous';
-      
-      socketRef.current.emit('sendTeamMessage', {
-        contestId: id, 
-        teamId: contest?.viewerMember?.teamId || '', 
-        senderId: senderIdentifier,
-        content: chatInput.trim()
-      });
-      setChatInput('');
-    } catch (err) {
-      toast.error('Failed to send message');
-    }
-  };
+  const handleSendMessage = () => chat.send(socketRef.current);
 
   const handleAiDebug = async () => {
     if (code.trim() === '' || code.trim() === '// Write your solution here...') {
@@ -1044,8 +1009,9 @@ export default function ContestProblemWorkspace() {
           <motion.div initial={{ opacity: 0, scale: 0.9, y: 20 }} animate={{ opacity: 1, scale: 1, y: 0 }} style={{ width: 'clamp(280px, 90vw, 340px)', height: 'clamp(300px, 80vh, 480px)', background: 'var(--bg-panel-solid)', border: '1px solid var(--accent-primary)', borderRadius: 16, display: 'flex', flexDirection: 'column', overflow: 'hidden', boxShadow: 'var(--light-shadow, 0 10px 25px rgba(0,0,0,0.5))' }}>
             
             <div style={{ background: 'var(--bg-panel)', padding: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border-color)' }}>
-              <strong style={{ color: 'var(--accent-primary)' }}>{contest?.viewerMember?.teamId ? 'Team Chat' : 'Global Chat'}</strong>
+              <strong style={{ color: 'var(--accent-primary)' }}>{chat.mode==='team'?'Team Chat':'Global Chat'}</strong>
               <div style={{ display: 'flex', gap: 8 }}>
+                {contest?.viewerMember?.teamId&&<button onClick={()=>chat.setMode(chat.mode==='team'?'global':'team')} aria-label={chat.mode==='team'?'Switch to global chat':'Switch to team chat'}>{chat.mode==='team'?'Global':'Team'}</button>}
                 {contest?.viewerMember?.teamId && (
                   <button onClick={toggleVoice} style={{ background: voiceStatus === 'connected' ? 'rgba(74,222,128,0.2)' : 'var(--bg-card)', color: voiceStatus === 'connected' ? 'var(--tone-positive, #4ade80)' : 'var(--text-main)', border: `1px solid ${voiceStatus === 'connected' ? '#4ade80' : 'transparent'}`, borderRadius: 6, padding: '4px 8px', fontSize: 12, cursor: 'pointer' }}>
                     {voiceStatus === 'connected' ? '🟢 Voice On' : voiceStatus === 'connecting' ? '⏳ Connecting...' : '🎤 Join Voice'}
@@ -1055,13 +1021,14 @@ export default function ContestProblemWorkspace() {
               </div>
             </div>
             <div style={{ flex: 1, padding: 12, overflowY: 'auto', color: 'var(--text-muted)', fontSize: 14 }}>
-              {messages.length === 0 ? (
+              <p role="status" style={{margin:'0 0 8px',fontSize:12}}>{chat.status}</p>
+              {chat.messages.length === 0 ? (
                 <p style={{ textAlign: 'center', marginTop: '40%', color: 'var(--text-muted)' }}>No messages yet. Say hi! 👋</p>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  {messages.map((msg: any) => {
+                  {chat.messages.map(msg => {
                     if (!msg || !msg.id) return null;
-                    const username = msg.sender?.username || msg.sender?.name || msg.senderId || 'Participant';
+                    const username = msg.senderName;
                     const timestamp = new Date(msg.createdAt || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
                     const isMe = msg.senderId === (contest?.viewerMember?.userId || session?.user?.email);
                     return (
@@ -1078,9 +1045,10 @@ export default function ContestProblemWorkspace() {
                 </div>
               )}
             </div>
+            {chat.ready&&chat.error&&<p role="alert" style={{margin:8,color:'var(--tone-danger)'}}>{chat.error}</p>}
             <div style={{ padding: 12, borderTop: '1px solid var(--border-color)', display: 'flex', gap: 8, background: 'var(--bg-panel)' }}>
-              <input value={chatInput} onChange={e => setChatInput(e.target.value)} onKeyDown={e => e.key === 'Enter' && handleSendMessage()} placeholder="Type a message..." style={{ width: '100%', padding: '8px 10px', borderRadius: 6, background: 'var(--bg-card)', color: 'var(--text-main)', border: '1px solid var(--border-color)', outline: 'none' }} />
-              <button onClick={handleSendMessage} style={{ background: 'var(--accent-primary)', color: 'var(--on-accent, #000)', border: 'none', padding: '8px 14px', borderRadius: 6, cursor: 'pointer', fontWeight: 'bold' }}>Send</button>
+              <input aria-label="Contest chat message" disabled={!scope} maxLength={2000} value={chat.draft} onChange={e => chat.setDraft(e.target.value)} onKeyDown={e => e.key === 'Enter' && handleSendMessage()} placeholder="Type a message..." style={{ width: '100%', padding: '8px 10px', borderRadius: 6, background: 'var(--bg-card)', color: 'var(--text-main)', border: '1px solid var(--border-color)', outline: 'none' }} />
+              <button disabled={!chat.ready||chat.sending||!chat.draft.trim()} onClick={handleSendMessage} style={{ background: 'var(--accent-primary)', color: 'var(--on-accent, #000)', border: 'none', padding: '8px 14px', borderRadius: 6, cursor: 'pointer', fontWeight: 'bold' }}>Send</button>
             </div>
           </motion.div>
         ) : (

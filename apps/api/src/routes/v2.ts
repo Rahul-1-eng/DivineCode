@@ -16,6 +16,8 @@ import { isJudgeSubmissionInFlight, isJudgeSubmissionTerminal } from '../queues/
 import { consumeSubmissionQuota, SubmissionRateLimitError } from '../modules/judge/submissionRateLimit';
 import { getSharedRedisConnection } from '../queues/redis';
 import { canManageContest, sanitizeContestForViewer, viewerFromRequest } from '../modules/contests/contestRules';
+import { revokeContestChat } from '../modules/contests/contestSocketService';
+import { discoverVideos, videoDiscoveryKey } from '../modules/problems/videoDiscoveryCache';
 import { recruiterRouter } from './recruiterRoutes';
 import { randomUUID } from 'crypto';
 import { 
@@ -612,6 +614,7 @@ export function mountV2Routes(app: Express, io: Server) {
 
     if (participant) {
         await prisma.contestParticipant.delete({ where: { id: participant.id } });
+        revokeContestChat(req.app.get('io'),viewer.userId,contestId,participant.teamId);
         await recomputeContestStandings(contestId);
     }
     
@@ -691,21 +694,13 @@ export function mountV2Routes(app: Express, io: Server) {
     res.status(200).json({ success: true, url: imageUrl });
   }));
 
-  router.get('/proxy/problem', async (req, res) => {
-    const url = req.query.url as string;
-    if (!url) return res.status(400).json({ error: 'URL required' });
-    let safeUrl: string;
-    try { safeUrl = validateExternalProblemUrl(url); } catch { return res.status(400).json({ error: 'Unsupported coding platform URL' }); }
-    try {
-      const { data } = await axios.get(safeUrl, { ...externalFetchOptions,
-        headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko)' }, 
-        timeout: 5000 
-      });
-      res.json({ success: true, html: safeProblemHtml(data) });
-    } catch (e) {
-      console.warn(`[Proxy] Scrape failed for ${url}, sending fallback.`);
-      res.json({ requiresRedirect: true, url: safeUrl });
-    }
+  router.get('/proxy/problem', rateLimit({windowMs:60_000,limit:20,standardHeaders:true,legacyHeaders:false}), async (req, res) => {
+    const url = req.query.url;
+    if (typeof url !== 'string') return res.status(400).json({error:'URL required'});
+    try { validateExternalProblemUrl(url); } catch { return res.status(400).json({error:'Unsupported coding platform URL'}); }
+    const result=await scrapeProblemFromUrl(url);
+    if(result.requiresRedirect)return res.json({requiresRedirect:true,url:result.originalUrl,testcases:[]});
+    return res.json({success:true,title:result.title,html:result.descriptionHtml,testcases:result.testcases,url:result.originalUrl});
   });
 
   // Deploy debugging: reports whether THIS server can log into Gmail SMTP.
@@ -719,33 +714,28 @@ export function mountV2Routes(app: Express, io: Server) {
   // Resolves the top embeddable YouTube videos for a query by scraping the
   // public search page (no API key). Powers in-screen video solutions in the
   // workspace instead of bouncing users out to youtube.com.
-  router.get('/proxy/youtube-search', async (req, res) => {
-    const q = String(req.query.q || '').trim();
-    if (!q) return res.status(400).json({ error: 'Query required' });
-    try {
-      const { data } = await axios.get(`https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`, {
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko)',
-          'Accept-Language': 'en'
-        },
-        timeout: 8000
+  router.get('/proxy/youtube-search', rateLimit({windowMs:60_000,limit:20,standardHeaders:true,legacyHeaders:false}), async (req, res) => {
+    const q=req.query.q;
+    if(!videoDiscoveryKey(q))return res.status(400).json({error:'A short search query is required'});
+    const videos=await discoverVideos(q,async(query)=>{
+      // Existing best-effort public search. No credentials or bypass attempts;
+      // empty/blocked results lead to the official search link.
+      const {data}=await axios.get(`https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`,{
+        headers:{'User-Agent':'Mozilla/5.0 (compatible; DivineCode video discovery)','Accept-Language':'en'},
+        timeout:8000,maxRedirects:0,maxContentLength:2*1024*1024
       });
-      const videos: { videoId: string; title: string }[] = [];
-      const seen = new Set<string>();
-      const re = /"videoRenderer":\{"videoId":"([\w-]{11})".{0,1200}?"title":\{"runs":\[\{"text":"((?:[^"\\]|\\.)*)"/g;
-      let m: RegExpExecArray | null;
-      while ((m = re.exec(data)) && videos.length < 6) {
-        if (seen.has(m[1])) continue;
-        seen.add(m[1]);
-        let title = m[2];
-        try { title = JSON.parse(`"${m[2]}"`); } catch { /* keep escaped form */ }
-        videos.push({ videoId: m[1], title });
+      if(typeof data!=='string')return [];
+      const results:{videoId:string;title:string}[]=[], seen=new Set<string>();
+      const re=/"videoRenderer":\{"videoId":"([\w-]{11})".{0,1200}?"title":\{"runs":\[\{"text":"((?:[^"\\]|\\.)*)"/g;
+      let m:RegExpExecArray|null;
+      while((m=re.exec(data))&&results.length<6){
+        if(seen.has(m[1]))continue;seen.add(m[1]);
+        let title=m[2];try{title=JSON.parse(`"${m[2]}"`);}catch{}
+        results.push({videoId:m[1],title});
       }
-      res.json({ success: videos.length > 0, videos });
-    } catch (e) {
-      console.warn(`[Proxy] YouTube search failed for "${q}".`);
-      res.json({ success: false, videos: [] });
-    }
+      return results;
+    });
+    res.json({success:videos.length>0,videos});
   });
 
   router.get('/problems/catalog', rateLimit({ windowMs: 60_000, limit: 40, standardHeaders: true, legacyHeaders: false }), asyncRoute(async (req, res) => {
@@ -953,6 +943,7 @@ export function mountV2Routes(app: Express, io: Server) {
       let scrapedHtml = `<div style="text-align:center;"><a href="${url}">View Problem Here</a></div>`;
       let platform = 'OTHER';
       let scrapedTestcases: any[] = [];
+      let hasNativeStatement=false;
 
       try {
         const data = await scrapeProblemFromUrl(url);
@@ -961,10 +952,11 @@ export function mountV2Routes(app: Express, io: Server) {
           scrapedHtml = data.descriptionHtml;
           platform = data.platform || 'OTHER';
           scrapedTestcases = data.testcases || [];
+          hasNativeStatement=!!data.success&&!data.requiresRedirect&&!!data.descriptionHtml;
         }
       } catch (err) {}
 
-      if (generateAiTests && scrapedHtml.length > 50) {
+      if (generateAiTests && hasNativeStatement && scrapedHtml.length > 50) {
          const aiCases = await generateToughTestCases(scrapedHtml);
          if (aiCases && aiCases.length > 0) {
              const formattedAiCases = aiCases.map((c: any) => ({ ...c, isPublic: false }));
@@ -1202,7 +1194,9 @@ export function mountV2Routes(app: Express, io: Server) {
   router.get('/problems/:id/redirect', asyncRoute(async (req, res) => {
     const problem = await prisma.contestProblem.findUnique({
       where: { id: req.params.id },
-      include: { problem: true, interviewQuestion: true }
+      include: { problem: { include: { testcases: { where: { isPublic: true, type: 'SAMPLE' }, orderBy: {order:'asc'}, take: 30 } } },
+        interviewQuestion: true,
+        contest: { select: { createdById:true,status:true,startTime:true,endTime:true,participants:{select:{userId:true,isOfficial:true}} } } }
     });
 
     if (!problem) {
@@ -1230,6 +1224,8 @@ export function mountV2Routes(app: Express, io: Server) {
       });
 
       if (baseProblem) {
+        const viewer=viewerFromRequest(req);
+        if(baseProblem.visibility!=='PUBLIC'&&viewer.userId!==baseProblem.authorId)return res.status(404).json({error:'Problem not found'});
         return res.json({
           id: baseProblem.id,
           title: baseProblem.title,
@@ -1246,6 +1242,13 @@ export function mountV2Routes(app: Express, io: Server) {
       return res.status(404).json({ error: 'Problem not found' });
     }
 
+    const viewer=viewerFromRequest(req), owner=!!viewer.userId&&viewer.userId===problem.contest.createdById;
+    const now=Date.now(), contest=problem.contest;
+    const ended=contest.status==='ENDED'||(contest.status!=='DRAFT'&&contest.status!=='CANCELLED'&&now>=contest.endTime.getTime());
+    const started=now>=contest.startTime.getTime()&&['RUNNING','FROZEN','SCHEDULED'].includes(contest.status);
+    const joined=!!viewer.userId&&contest.participants.some(p=>p.userId===viewer.userId&&p.isOfficial);
+    if(!owner&&(!ended&&(!started||!joined||problem.isLocked)))return res.status(403).json({error:'Contest problem is not available until you have access.'});
+    const attachedSamples=publicTestcases(problem.customTestCases);
     const response: any = {
       id: problem.id,
       title: problem.titleSnapshot,
@@ -1253,8 +1256,8 @@ export function mountV2Routes(app: Express, io: Server) {
       isMCQ: problem.isMCQ,
       platform: problem.platform,
       externalUrl: problem.externalUrl || null,
-      customDescription: safeProblemHtml(problem.customDescription),
-      customTestCases: publicTestcases(problem.customTestCases)
+      customDescription: safeProblemHtml(problem.customDescription || problem.problem?.description),
+      customTestCases: attachedSamples.length?attachedSamples:publicTestcases(problem.problem?.testcases)
     };
 
     if (problem.isMCQ && problem.interviewQuestion) {
@@ -1268,15 +1271,10 @@ export function mountV2Routes(app: Express, io: Server) {
     }
 
     if (problem.externalUrl && !problem.isMCQ) {
-      response.redirectUrl = problem.externalUrl;
-      response.requiresRedirect = true;
-      try {
-        const { status } = await axios.head(validateExternalProblemUrl(problem.externalUrl), externalFetchOptions);
-        response.isAccessible = status >= 200 && status < 400;
-      } catch (err) {
-        response.isAccessible = false;
-        response.error = 'External problem URL is not accessible. Will redirect anyway.';
-      }
+      // A server-side HEAD request cannot establish browser/account access.
+      // The user opens the official site in their own browser, with no proxy.
+      try { response.redirectUrl=validateExternalProblemUrl(problem.externalUrl);response.requiresRedirect=true; }
+      catch { response.externalUrl=null;response.redirectUrl=null;response.requiresRedirect=false; }
     }
 
     res.json(response);

@@ -1,6 +1,7 @@
 import {getApiBaseUrlForClient} from '../../lib/api';
 import LiveRating from '../../components/LiveRating';
 import { getApiSocketToken, keepSocketAuthFresh } from '../../lib/api';
+import { chatScope, useContestChat } from '../../lib/contestChat';
 /**
  * @file [id].tsx
  * @author Rahul Kumar Sahoo
@@ -173,12 +174,9 @@ export default function ContestRoomPage() {
   const [isRecommending, setIsRecommending] = useState(false);
   const [generatingTcFor, setGeneratingTcFor] = useState<string | null>(null);
   const [isChatOpen, setIsChatOpen] = useState(false);
-  const [chatInput, setChatInput] = useState('');
-  const [messages, setMessages] = useState<any[]>([]);
   const [updatingScoreboardFreeze, setUpdatingScoreboardFreeze] = useState(false);
   
   const [voiceStatus, setVoiceStatus] = useState('disconnected');
-  const [lobbyMessages, setLobbyMessages] = useState<any[]>([]);
   const [announcements, setAnnouncements] = useState<any[]>([]);
   const [clarifications, setClarifications] = useState<any[]>([]);
   const [loadingAnnouncements, setLoadingAnnouncements] = useState(false);
@@ -194,6 +192,9 @@ export default function ContestRoomPage() {
 
   const isOwner = Boolean(contest?.canManage);
   const viewerMember = contest?.viewerMember || null;
+  const scope = chatScope(session?.user?.email || undefined, id, viewerMember?.teamId, !!viewerMember?.isOfficial && contest?.id===id);
+  const chat = useContestChat(scope,id,viewerMember?.teamId);
+
   const canSeeProblemMeta = Boolean(contest?.visibility?.canSeeProblemMeta);
   const availableTeams = contest?.teams || [];
   const isPendingViewer = Boolean(viewerMember && viewerMember.isOfficial === false);
@@ -264,22 +265,7 @@ export default function ContestRoomPage() {
     }
   }
 
-  useEffect(() => {
-    if (id) {
-      const savedTeam = localStorage.getItem(`team_chat_${id}`);
-      const savedLobby = localStorage.getItem(`lobby_chat_${id}`);
-      if (savedTeam) setMessages(JSON.parse(savedTeam));
-      if (savedLobby) setLobbyMessages(JSON.parse(savedLobby));
-    }
-  }, [id]);
 
-  useEffect(() => {
-    if (id && messages.length > 0) localStorage.setItem(`team_chat_${id}`, JSON.stringify(messages));
-  }, [messages, id]);
-
-  useEffect(() => {
-    if (id && lobbyMessages.length > 0) localStorage.setItem(`lobby_chat_${id}`, JSON.stringify(lobbyMessages));
-  }, [lobbyMessages, id]);
 
   function formatCountdown(ms: number) {
     if (ms <= 0) return '00:00:00';
@@ -604,25 +590,7 @@ export default function ContestRoomPage() {
     }
   }
 
-  const handleSendMessage = () => {
-    if (!chatInput.trim() || !socketRef.current) return;
-    
-    if (contest?.viewerMember?.teamId) {
-      socketRef.current.emit('sendTeamMessage', {
-        contestId: id, 
-        teamId: contest.viewerMember.teamId, 
-        senderId: contest.viewerMember.userId || session?.user?.email, 
-        content: chatInput.trim()
-      });
-    } else {
-      socketRef.current.emit('sendLobbyMessage', { 
-        contestId: id, 
-        sender: session?.user?.name || 'Guest', 
-        text: chatInput.trim()
-      });
-    }
-    setChatInput('');
-  };
+  const handleSendMessage = () => chat.send(socketRef.current);
 
   const cleanupAudioElement = (peerId: string) => {
     const audio = document.getElementById(`audio-${peerId}`) as HTMLAudioElement;
@@ -684,6 +652,7 @@ export default function ContestRoomPage() {
       const socket = socketRef.current;
       
       const stopAuthRefresh = keepSocketAuthFresh(socket);
+      const stopChat = chat.connect(socket);
       let refreshTimer: ReturnType<typeof setTimeout> | undefined;
       function requestStandings(){
         if(refreshTimer) return;
@@ -696,11 +665,8 @@ export default function ContestRoomPage() {
       }
       socket.on('connect', () => {
         requestStandings();
-        socket.emit('joinContest', id); 
-        if (contest.viewerMember?.teamId) socket.emit('joinTeam', contest.viewerMember.teamId);
       });
 
-      socket.on('lobbyMessage', (msg) => { setLobbyMessages(prev => [...prev, msg]); });
       socket.on('standings:update',requestStandings);
       
       socket.on('submission:judged', (sub) => { 
@@ -708,15 +674,10 @@ export default function ContestRoomPage() {
         if (sub.verdict === 'ACCEPTED' && sub.userId === (session?.user?.name || session?.user?.email)) playSuccessSound();
       });
 
-      socket.on('teamMessage', (incomingMessage) => {
-        setMessages((prev) => {
-          if (prev.some(m => m.id === incomingMessage.id)) return prev;
-          return [...prev, incomingMessage];
-        });
-      });
+
 
       socket.on('team_problem_solved', (data) => {
-        if (data.userId !== (session.user?.name || session.user?.email)) {
+        if (data?.solverId !== contest?.viewerMember?.userId) {
           toast.success(`🎉 A teammate just solved a problem!`, { duration: 5000, icon: '🚀' }); playSuccessSound();
         }
         loadSubmissions();
@@ -826,18 +787,18 @@ export default function ContestRoomPage() {
       });
 
       return () => { 
-        clearTimeout(refreshTimer); stopAuthRefresh(); socket.disconnect(); socketRef.current = null;
+        clearTimeout(refreshTimer); stopAuthRefresh(); stopChat(); socket.disconnect(); socketRef.current = null;
         if (localStreamRef.current) localStreamRef.current.getTracks().forEach(track => track.stop());
         Object.keys(peersRef.current).forEach(peerId => {
           peersRef.current[peerId].close();
           cleanupAudioElement(peerId);
         });
       };
-  }, [id, session, isFinal, !!contest, contest?.viewerMember?.teamId]);
+  }, [id, session?.user?.email, isFinal, !!contest, scope]);
   
   useEffect(() => { 
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }); 
-  }, [messages, lobbyMessages, isChatOpen]);
+  }, [chat.messages, isChatOpen]);
   
  
   
@@ -1721,11 +1682,12 @@ export default function ContestRoomPage() {
       {!isFinal && (
         <div style={{ position: 'fixed', bottom: 24, right: 24, zIndex: 999 }}>
           {isChatOpen ? (
-            <motion.div initial={{ opacity: 0, scale: 0.9, y: 20 }} animate={{ opacity: 1, scale: 1, y: 0 }} style={{ width: 320, height: 400, background: 'var(--bg-panel-solid)', border: '1px solid #6366f1', borderRadius: 16, display: 'flex', flexDirection: 'column', overflow: 'hidden', boxShadow: 'var(--light-shadow, 0 10px 25px rgba(0,0,0,0.5))' }}>
+            <motion.div initial={{ opacity: 0, scale: 0.9, y: 20 }} animate={{ opacity: 1, scale: 1, y: 0 }} style={{ width: 'min(320px, calc(100vw - 48px))', height: 'min(400px, calc(100dvh - 72px))', background: 'var(--bg-panel-solid)', border: '1px solid #6366f1', borderRadius: 16, display: 'flex', flexDirection: 'column', overflow: 'hidden', boxShadow: 'var(--light-shadow, 0 10px 25px rgba(0,0,0,0.5))' }}>
               
               <div style={{ background: 'var(--bg-panel)', padding: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border-color)' }}>
-                <strong style={{ color: 'var(--tone-violet, #a5b4fc)' }}>{contest?.viewerMember?.teamId ? 'Team Chat' : 'Global Contest Chat'}</strong>
+                <strong style={{ color: 'var(--tone-violet, #a5b4fc)' }}>{chat.mode==='team' ? 'Team Chat' : 'Global Contest Chat'}</strong>
                 <div style={{ display: 'flex', gap: 8 }}>
+                  {viewerMember?.teamId && <button onClick={()=>chat.setMode(chat.mode==='team'?'global':'team')} aria-label={chat.mode==='team'?'Switch to global chat':'Switch to team chat'} style={{...smallInput,margin:0,padding:'4px 6px',width:'auto'}}>{chat.mode==='team'?'Global':'Team'}</button>}
                   {contest?.viewerMember?.teamId && (
                     <button onClick={toggleVoice} style={{ background: voiceStatus === 'connected' ? 'rgba(74,222,128,0.2)' : 'var(--bg-card)', color: voiceStatus === 'connected' ? 'var(--tone-positive, #4ade80)' : 'var(--text-main)', border: `1px solid ${voiceStatus === 'connected' ? '#4ade80' : 'transparent'}`, borderRadius: 6, padding: '4px 8px', fontSize: 12, cursor: 'pointer' }}>
                       {voiceStatus === 'connected' ? '🟢 Voice On' : voiceStatus === 'connecting' ? '⏳ Connecting...' : '🎤 Join Voice'}
@@ -1736,35 +1698,21 @@ export default function ContestRoomPage() {
               </div>
 
               <div style={{ flex: 1, padding: 12, overflowY: 'auto', color: 'var(--text-muted)', fontSize: 14 }}>
-                {viewerMember?.teamId ? (
-                  messages.length === 0 ? <p style={{ textAlign: 'center', marginTop: '40%' }}>No messages yet. Say hi!</p> : (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                      {messages.map(msg => (
-                        <motion.div initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} key={msg.id} style={{ background: 'var(--bg-card)', padding: '8px 12px', borderRadius: 8 }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4, fontSize: 12 }}><strong style={{ color: 'var(--accent-primary)' }}>{msg.sender?.username || 'Teammate'}</strong><span style={{ color: 'var(--text-muted)' }}>{new Date(msg.createdAt || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span></div>
-                          <div style={{ color: 'var(--text-main)', wordBreak: 'break-word' }}>{msg.content}</div>
-                        </motion.div>
-                      ))}
-                      <div ref={messagesEndRef} />
-                    </div>
-                  )
-                ) : (
-                  lobbyMessages.length === 0 ? <p style={{ textAlign: 'center', marginTop: '40%' }}>No global messages yet.</p> : (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                      {lobbyMessages.map((msg, i) => (
-                        <motion.div initial={{ opacity: 0, x: -10 }} animate={{ opacity: 1, x: 0 }} key={i} style={{ background: 'var(--bg-card)', padding: '8px 12px', borderRadius: 8 }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 4, fontSize: 12 }}><strong style={{ color: 'var(--tone-violet, #a5b4fc)' }}>{msg.sender}</strong></div>
-                          <div style={{ color: 'var(--text-main)', wordBreak: 'break-word' }}>{msg.text}</div>
-                        </motion.div>
-                      ))}
-                      <div ref={messagesEndRef} />
-                    </div>
-                  )
-                )}
+                <p role="status" style={{margin:'0 0 8px',fontSize:12}}>{chat.status}</p>
+                {chat.messages.length===0 ? <p style={{textAlign:'center'}}>No messages yet.</p> :
+                  <div style={{display:'flex',flexDirection:'column',gap:8}}>
+                    {chat.messages.map(msg=><div key={msg.id} style={{background:'var(--bg-card)',padding:'8px 12px',borderRadius:8}}>
+                      <div style={{display:'flex',justifyContent:'space-between',marginBottom:4,fontSize:12}}><strong style={{color:'var(--accent-primary)'}}>{msg.senderId===viewerMember?.userId?'You':msg.senderName}</strong>{msg.createdAt&&<span>{new Date(msg.createdAt).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}</span>}</div>
+                      <div style={{color:'var(--text-main)',wordBreak:'break-word'}}>{msg.content}</div>
+                    </div>)}
+                    <div ref={messagesEndRef}/>
+                  </div>}
+                {chat.ready&&chat.error&&<p role="alert" style={{color:'var(--tone-danger)'}}>{chat.error}</p>}
+
               </div>
               <div style={{ padding: 12, borderTop: '1px solid var(--border-color)', display: 'flex', gap: 8 }}>
-                <input value={chatInput} onChange={e => setChatInput(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') handleSendMessage(); }} placeholder="Type a message..." style={{ ...smallInput, margin: 0, flex: 1 }} />
-                <button onClick={handleSendMessage} style={{ ...primaryButton, width: 'auto', margin: 0 }}>Send</button>
+                <input aria-label="Contest chat message" maxLength={2000} disabled={!scope} value={chat.draft} onChange={e => chat.setDraft(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') handleSendMessage(); }} placeholder="Type a message..." style={{ ...smallInput, margin: 0, flex: 1 }} />
+                <button disabled={!chat.ready||chat.sending||!chat.draft.trim()} onClick={handleSendMessage} style={{ ...primaryButton, width: 'auto', margin: 0 }}>{chat.sending?'Sending…':'Send'}</button>
               </div>
             </motion.div>
           ) : (

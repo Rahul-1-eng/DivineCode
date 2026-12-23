@@ -359,7 +359,8 @@ export async function createContestV2(input: CreateContestInput) {
               input: tc.input || '', 
               expectedOutput: tc.expectedOutput || '', 
               order: idx + 1, 
-              type: tc.isHidden ? 'HIDDEN' : 'SAMPLE' 
+              type: tc.isHidden || tc.isPublic===false || tc.type==='HIDDEN' ? 'HIDDEN' : 'SAMPLE',
+              isPublic: !(tc.isHidden || tc.isPublic===false || tc.type==='HIDDEN')
           }))
         });
       }
@@ -568,9 +569,9 @@ export async function addContestProblemV2(contestId: string, problem: ProblemInp
       enrichedProblem.platform = scraped.platform; 
       finalDescription = scraped.descriptionHtml;
       
-      if (problem.mcqData?.generateAiTests || (problem as any).generateAiTests) {
+      if (scraped.success && !scraped.requiresRedirect && scraped.descriptionHtml && (problem.mcqData?.generateAiTests || (problem as any).generateAiTests)) {
          const aiGeneratedCases = await generateToughTestCases(scraped.descriptionHtml);
-         scrapedTestcases = [...(scraped.testcases || []), ...aiGeneratedCases];
+         scrapedTestcases = [...(scraped.testcases || []), ...aiGeneratedCases.map((c:any)=>({...c,isHidden:true,isPublic:false}))];
       } else {
          scrapedTestcases = [...(scraped.testcases || [])];
       }
@@ -615,7 +616,8 @@ export async function addContestProblemV2(contestId: string, problem: ProblemInp
                 input: tc.input || '', 
                 expectedOutput: tc.expectedOutput || '', 
                 order: idx + 1, 
-                type: tc.isHidden ? 'HIDDEN' : 'SAMPLE' 
+                type: tc.isHidden || tc.isPublic===false || tc.type==='HIDDEN' ? 'HIDDEN' : 'SAMPLE',
+                isPublic: !(tc.isHidden || tc.isPublic===false || tc.type==='HIDDEN')
             })) 
         });
     }
@@ -760,7 +762,7 @@ export async function approveParticipant(contestId: string, participantId: strin
   if (!contest) throw new Error('Contest not found');
 
   const targetParticipant = await prisma.contestParticipant.findUnique({ where: { id: participantId } });
-  if (!targetParticipant) throw new Error('Target player request not found');
+  if (!targetParticipant || targetParticipant.contestId !== contestId) throw new Error('Target player request not found');
 
   const isContestOwner = contest.createdById === actorId;
   

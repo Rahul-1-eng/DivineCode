@@ -13,7 +13,9 @@ import dynamic from 'next/dynamic';
 import { io, Socket } from 'socket.io-client';
 import { useTheme } from 'next-themes';
 import VoiceInterviewer from '../../components/VoiceInterviewer';
-import { fetchApi } from '../../lib/api'; 
+import { fetchApi } from '../../lib/api';
+import PracticeVideoPanel from '../../components/PracticeVideoPanel';
+import {safeProblemSource,problemHasNativeText,comparePracticeOutput,practiceNoteKey,parsePracticeNotes} from '../../lib/practiceResources';
 
 const Editor = dynamic(() => import('../../lib/monaco'), { ssr: false, loading: () => <div style={{padding: 20, color: 'var(--text-muted)'}}>Provisioning Editor Environment...</div> });
 const API_BASE_URL = getApiBaseUrlForClient();
@@ -28,6 +30,7 @@ interface Problem {
   description?: string;
   content?: string;
   originalUrl?: string;
+  platform?: string;
   testcases?: string | { input?: string; stdin?: string; expectedOutput?: string; output?: string }[];
   error?: boolean;
 }
@@ -46,23 +49,14 @@ interface ChatPost {
   timestamp: string;
 }
 
-// Pulls the video id out of any youtube link format (watch/shorts/youtu.be/embed).
-// Returns null when there is no real id. Don't render an iframe without one:
-// search-based embeds are dead on YouTube's side and just show an error player.
-const getYouTubeEmbedUrl = (url?: string | null) => {
-    if (!url || typeof url !== 'string') return null;
-    const regex = /(?:youtube\.com\/(?:[^\/]+\/.+\/|(?:v|e(?:mbed)?)\/|shorts\/|.*[?&]v=)|youtu\.be\/)([^"&?\/\s]{11})/i;
-    const match = url.match(regex);
-    return match && match[1] ? `https://www.youtube.com/embed/${match[1]}` : null;
-};
-
 export default function ProblemWorkspace() {
   const router = useRouter();
   const { id } = router.query;
-  const { data: session } = useSession();
+  const { data: session,status } = useSession();
   const { resolvedTheme } = useTheme();
 
   const [problem, setProblem] = useState<Problem | null>(null);
+  const [loadedRoute,setLoadedRoute] = useState<string>();
   const [code, setCode] = useState('// Competitive Programming Workspace Initialized\n');
   const [language, setLanguage] = useState('cpp');
   const [problemLoadError, setProblemLoadError] = useState('');
@@ -82,15 +76,10 @@ export default function ProblemWorkspace() {
   const [socket, setSocket] = useState<Socket | null>(null);
 
   const [customInput, setCustomInput] = useState('');
+  const [expectedOutput,setExpectedOutput]=useState('');
+  const [copyNotice,setCopyNotice]=useState('');
+  const [customMatch,setCustomMatch]=useState<boolean|null>(null);
   const [isTerminalMode, setIsTerminalMode] = useState(false);
-
-  // In-screen solution videos: when no editorial video is linked, the backend
-  // finds real matching YouTube videos so playback happens in this panel
-  // instead of bouncing the user out to youtube.com.
-  const [videoResults, setVideoResults] = useState<{ videoId: string; title: string }[]>([]);
-  const [activeVideoId, setActiveVideoId] = useState<string | null>(null);
-  const [videoSearching, setVideoSearching] = useState(false);
-  const [videoSearched, setVideoSearched] = useState(false);
 
   // Ready-to-go snippets prioritizing competitive programming setups
   const battleKits = [
@@ -107,19 +96,17 @@ export default function ProblemWorkspace() {
     } catch (e) {}
   };
 
-  useEffect(() => {
-    if (id) {
-      const saved = localStorage.getItem(`chat_${id}`);
-      if (saved) setPosts(JSON.parse(saved));
-      else setPosts([{ author: 'System_Admin', message: 'If executing in O(N), ensure the sparse initialization bounds are checked properly to avoid segmentation faults.', timestamp: '1 hour ago' }]);
-    }
-  }, [id]);
-
-  useEffect(() => {
-    if (id && posts.length > 0) {
-      localStorage.setItem(`chat_${id}`, JSON.stringify(posts));
-    }
-  }, [posts, id]);
+  const noteKey=practiceNoteKey(typeof id==='string'?id:undefined,status,(session?.user as {id?:string}|undefined)?.id);
+  const [loadedNoteKey,setLoadedNoteKey]=useState<string|null>(null);
+  useEffect(()=>{
+    setPosts([]);setDiscussionInput('');
+    if(!noteKey){setLoadedNoteKey(null);return;}
+    try{setPosts(parsePracticeNotes(localStorage.getItem(noteKey)));}catch{setPosts([]);}
+    setLoadedNoteKey(noteKey);
+  },[noteKey]);
+  useEffect(()=>{
+    if(noteKey&&loadedNoteKey===noteKey)try{localStorage.setItem(noteKey,JSON.stringify(posts.slice(-100)));}catch{}
+  },[noteKey,loadedNoteKey,posts]);
 
   useEffect(() => {
     if (!id) return;
@@ -134,9 +121,13 @@ export default function ProblemWorkspace() {
       setCode(newCode);
     });
 
-    // Hydrate problem constraints natively from the API
-    fetchApi(`/api/v2/problems/${id}/redirect`)
+    // Cancel stale metadata when navigation leaves this workspace.
+    const ctrl = new AbortController(); let active = true;
+    const routeId=String(id);
+    setOutputs([]);setCustomMatch(null);setCustomInput('');setExpectedOutput('');setCopyNotice('');
+    fetchApi(`/api/v2/problems/${encodeURIComponent(routeId)}/redirect`,{signal:ctrl.signal})
       .then(data => {
+        if(!active)return;
         if (data && data.title) {
           const rawTestcases = data.customTestCases || data.testcases || [];
           let parsedTestcases: any[] = [];
@@ -167,13 +158,17 @@ export default function ProblemWorkspace() {
             description: realDescription,
             content: realDescription,
             testcases: rawTestcases,
-            originalUrl: data.externalUrl,
+            originalUrl: safeProblemSource(data.redirectUrl) || safeProblemSource(data.externalUrl),
+            platform: data.platform,
           });
+          setLoadedRoute(routeId);
         } else {
           throw new Error('Invalid schema mapping returned from API');
         }
       })
       .catch((err) => {
+        if(!active || ctrl.signal.aborted)return;
+        setLoadedRoute(routeId);
         console.error('[ProblemWorkspace] Fetch error:', err);
         setProblemLoadError(err.message || 'Unable to load this practice problem.');
         setProblem({ 
@@ -184,44 +179,24 @@ export default function ProblemWorkspace() {
       });
 
     // Extremely important: Detach socket listener on unmount to prevent rapid memory leaks
-    return () => { 
+    return () => {
+      active=false; ctrl.abort();
       newSocket.off('remote-code-update');
       stopAuthRefresh(); newSocket.disconnect();
     };
   }, [id, session]);
 
-  useEffect(() => {
-    if (workspaceTab !== 'video' || !problem || problem.error) return;
-    if (getYouTubeEmbedUrl(problem.videoUrl)) return;
-    if (videoSearched || videoSearching) return;
-
-    setVideoSearching(true);
-    fetchApi(`/api/v2/proxy/youtube-search?q=${encodeURIComponent(`${problem.title} algorithm solution explanation`)}`, { requireAuth: false })
-      .then(res => {
-        const vids = Array.isArray(res?.videos) ? res.videos : [];
-        setVideoResults(vids);
-        if (vids.length > 0) setActiveVideoId(vids[0].videoId);
-      })
-      .catch(() => setVideoResults([]))
-      .finally(() => { setVideoSearching(false); setVideoSearched(true); });
-  }, [workspaceTab, problem, videoSearched, videoSearching]);
-
-  const sampleData = useMemo(() => {
-    if (!problem || !problem.testcases) return { input: '', output: '' };
-    try {
-      const parsed = typeof problem.testcases === 'string' ? JSON.parse(problem.testcases) : problem.testcases;
-      if (Array.isArray(parsed) && parsed.length > 0) {
-        return { input: parsed[0].input || parsed[0].stdin || '', output: parsed[0].expectedOutput || parsed[0].output || '' };
-      }
-    } catch (e) {
-      console.error("Testcase string buffer failed to deserialize:", e);
-    }
-    return { input: '', output: '' };
-  }, [problem]);
+  const publicSamples=useMemo(()=>{
+    if(!problem?.testcases)return [];
+    try{const list=typeof problem.testcases==='string'?JSON.parse(problem.testcases):problem.testcases;
+      return Array.isArray(list)?list.filter(tc=>tc&&typeof tc==='object'&&tc.isPublic!==false&&tc.type!=='HIDDEN').slice(0,30).map(tc=>({input:tc.input??tc.stdin??'',output:tc.expectedOutput??tc.output??''})):[];}
+    catch{return [];}
+  },[problem]);
 
   async function runCode() {
     if (!problem || problem.error) return;
     setRunning(true);
+    setCustomMatch(null);
     setConsoleTab('output');
     
     try {
@@ -238,6 +213,7 @@ export default function ProblemWorkspace() {
           })
         });
         
+        if(expectedOutput.trim()&&['EXECUTED','ACCEPTED'].includes(data.verdict)&&typeof data.stdout==='string')setCustomMatch(comparePracticeOutput(data.stdout,expectedOutput));
         setOutputs([{
           verdict: data.verdict,
           stdout: data.stdout,
@@ -256,6 +232,7 @@ export default function ProblemWorkspace() {
         });
         
         setOutputs(data.results || []);
+        if(data.truncated) setCopyNotice('The first '+data.results.length+' public samples ran. Use the official judge for complete validation.');
         
         const allAccepted = data.results?.length > 0 && data.results.every((r: ExecutionResult) => r.verdict === 'ACCEPTED');
         if (allAccepted) {
@@ -291,7 +268,7 @@ export default function ProblemWorkspace() {
 
   const submitComment = () => {
     if (!discussionInput.trim()) return;
-    setPosts(prev => [...prev, { author: session?.user?.name || 'Anonymous', message: discussionInput.trim(), timestamp: 'Just now' }]);
+    setPosts(prev => [...prev.slice(-99), { author: 'You', message: discussionInput.trim().slice(0,2000), timestamp: new Date().toLocaleString() }]);
     setDiscussionInput('');
   };
 
@@ -301,7 +278,7 @@ export default function ProblemWorkspace() {
     if (socket) socket.emit('local-code-update', { roomId: id, code: val });
   };
 
-  if (!problem) return (
+  if (!problem || loadedRoute!==String(id)) return (
     <main style={{ padding: 40, background: 'var(--bg-main)', color: 'var(--text-main)', height: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
       <div style={{ width: 50, height: 50, borderTop: '3px solid var(--accent-primary)', borderRadius: '50%', animation: 'spin 1s linear infinite' }}/>
       <style>{`@keyframes spin { 100% { transform: rotate(360deg); } }`}</style>
@@ -311,7 +288,7 @@ export default function ProblemWorkspace() {
   // Every value here is a valid Monaco language id, so no remapping needed.
   const monacoLanguage = language;
   const problemDescriptionHtml = problem.descriptionHtml || problem.description || problem.content || '';
-  const hasDescription = problemDescriptionHtml && problemDescriptionHtml.replace(/<[^>]*>/g, '').trim().length > 10;
+  const hasDescription = problemHasNativeText(problemDescriptionHtml);
   const editorTheme = resolvedTheme === 'light' ? 'light' : 'vs-dark';
 
   return (
@@ -337,6 +314,14 @@ export default function ProblemWorkspace() {
           display: flex;
           flex-direction: column;
         }
+        .practice-resource-card {background:var(--bg-card);border:1px solid var(--border-color);border-radius:16px;padding:18px;color:var(--text-main);line-height:1.55;margin:14px 0;min-width:0;overflow-wrap:anywhere}
+        .practice-statement img{max-width:100%;height:auto;display:block;margin:12px auto}
+        .practice-resource-card p {color:var(--text-muted);font-size:14px}
+        .practice-resource-action,.practice-resource-option {display:inline-flex;align-items:center;justify-content:center;min-height:44px;box-sizing:border-box;padding:10px 14px;border-radius:10px;font:inherit;font-weight:650;cursor:pointer;text-decoration:none}
+        .practice-resource-action {background:var(--accent-primary);color:var(--on-accent,#062433)!important;border:1px solid transparent}
+        .practice-resource-option {background:var(--bg-panel-solid);color:var(--text-main);border:1px solid var(--border-color);text-align:left}
+        .practice-resource-option[aria-pressed=true] {border-color:var(--accent-primary);color:var(--accent-primary)}
+        @media(prefers-reduced-motion:no-preference){.practice-resource-action,.practice-resource-option{transition:border-color .18s,transform .18s}.practice-resource-action:hover,.practice-resource-option:hover{transform:translateY(-1px);border-color:var(--accent-primary)}}
         .mobile-scroll-x {
           display: flex;
           overflow-x: auto;
@@ -375,7 +360,7 @@ export default function ProblemWorkspace() {
         
         <div className="mobile-scroll-x" style={{ background: 'var(--bg-main)', borderBottom: '1px solid var(--border-color)' }}>
           {[['problem', 'Problem Details'], ['video', '🎬 Video Solution'], ['discuss', '💬 Discussion Threads'], ['voice', '🎙️ Voice AI']].map(([tId, title]) => (
-            <button key={tId} onClick={() => setWorkspaceTab(tId as any)} style={{ flex: '1 0 auto', padding: 14, background: workspaceTab === tId ? 'var(--bg-panel-solid)' : 'transparent', color: workspaceTab === tId ? 'var(--accent-primary)' : 'var(--text-muted)', border: 'none', cursor: 'pointer', fontWeight: 700, fontSize: 13, letterSpacing: 0.5 }}>{title}</button>
+            <button key={tId} onClick={() => setWorkspaceTab(tId as any)} aria-pressed={workspaceTab===tId} style={{ flex: '1 0 auto', padding: 14, background: workspaceTab === tId ? 'var(--bg-panel-solid)' : 'transparent', color: workspaceTab === tId ? 'var(--accent-primary)' : 'var(--text-muted)', border: 'none', cursor: 'pointer', fontWeight: 700, fontSize: 13, letterSpacing: 0.5 }}>{title}</button>
           ))}
         </div>
 
@@ -391,27 +376,13 @@ export default function ProblemWorkspace() {
               {!problem.error && <div style={{ color: 'var(--accent-primary)', fontSize: 13, marginBottom: 20 }}>Complexity Floor: {problem.difficulty || problem.rating || 'Unrated'}</div>}
               
               {hasDescription ? (
-                <div style={{ color: 'var(--text-main)', lineHeight: 1.6 }} dangerouslySetInnerHTML={{ __html: problemDescriptionHtml }} />
+                <><div className="practice-statement" style={{ color: 'var(--text-main)', lineHeight: 1.6 }} dangerouslySetInnerHTML={{ __html: problemDescriptionHtml }} />{problem.originalUrl&&<p><a href={problem.originalUrl} target="_blank" rel="noopener noreferrer" style={{color:'var(--accent-primary)'}}>Open original problem ↗</a></p>}</>
               ) : problem.originalUrl ? (
-                // The description panel itself becomes the window onto the
-                // original site — no bouncing out to an external tab. The link
-                // stays as fallback for sites that refuse to be embedded.
-                <div style={{ marginTop: 12 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 12, padding: '10px 14px', borderRadius: 10, background: 'var(--accent-glow)', border: '1px solid var(--accent-primary)' }}>
-                    <span style={{ color: 'var(--text-main)', fontSize: 13, lineHeight: 1.5 }}>
-                      This problem couldn't be extracted natively, so the original page is loaded below. If it stays blank, the site blocks embedding — use the button.
-                    </span>
-                    <a href={problem.originalUrl} target="_blank" rel="noreferrer" style={{ background: 'var(--accent-primary)', color: 'var(--on-accent, #000)', padding: '8px 16px', borderRadius: 8, textDecoration: 'none', fontWeight: 'bold', whiteSpace: 'nowrap', flexShrink: 0 }}>
-                      View Original Problem ↗
-                    </a>
-                  </div>
-                  <iframe
-                    src={problem.originalUrl}
-                    title="Original problem statement"
-                    sandbox="allow-scripts allow-same-origin allow-popups allow-forms"
-                    style={{ width: '100%', height: '62vh', border: '1px solid var(--border-color)', borderRadius: 12, background: '#fff' }}
-                  />
-                </div>
+                <section className="practice-resource-card" aria-label="Original problem resource">
+                  <strong style={{color:'var(--accent-primary)',fontSize:15}}>Native statement unavailable</strong>
+                  <p>Some coding platforms don’t permit their statement inside another website. Open the official problem in a separate tab; your editor, sample-run and terminal tools remain here. Sign in on that platform directly to submit against its official tests. DivineCode never imports your external account credentials.</p>
+                  <div style={{display:'flex',gap:10,flexWrap:'wrap'}}><a href={problem.originalUrl} target="_blank" rel="noopener noreferrer" className="practice-resource-action">Open original problem ↗</a><button className="practice-resource-option" onClick={()=>setWorkspaceTab('video')}>Find walkthroughs</button></div>
+                </section>
               ) : (
                 <div style={{ padding: 30, background: 'var(--accent-glow)', borderRadius: 12, border: '1px solid var(--accent-primary)', textAlign: 'center', marginTop: 20 }}>
                    <h3 style={{ color: 'var(--text-main)', margin: '0 0 10px' }}>Problem Details Hidden</h3>
@@ -419,24 +390,20 @@ export default function ProblemWorkspace() {
                 </div>
               )}
 
-              {(sampleData.input || sampleData.output) && !isTerminalMode && (
-                <div style={{ marginTop: 24, padding: 16, borderRadius: 12, background: 'var(--bg-card)', border: '1px solid var(--border-color)' }}>
-                  {sampleData.input && (
-                    <><strong style={{ display: 'block', marginBottom: 8, color: 'var(--text-muted)' }}>Sample Input</strong>
-                    <pre style={{ margin: '0 0 16px 0', color: 'var(--text-main)', background: 'var(--bg-panel-solid)', padding: 12, borderRadius: 8, whiteSpace: 'pre-wrap' }}>{sampleData.input}</pre></>
-                  )}
-                  {sampleData.output && (
-                    <><strong style={{ display: 'block', marginBottom: 8, color: 'var(--text-muted)' }}>Expected Output</strong>
-                    <pre style={{ margin: 0, color: 'var(--text-main)', background: 'var(--bg-panel-solid)', padding: 12, borderRadius: 8, whiteSpace: 'pre-wrap' }}>{sampleData.output}</pre></>
-                  )}
-                </div>
-              )}
+              {problem.originalUrl&&<section className="practice-resource-card" aria-label="Official judge workflow">
+                <strong>Practice here, submit officially</strong><p>Use the accessible public samples or your own test input. A local pass is not the platform’s acceptance. For Codeforces or LeetCode, open the official site in a new tab, sign in there yourself, paste your code and submit through its judge. Hidden tests stay on the source platform. Follow the official contest rules.</p>
+                <div style={{display:'flex',gap:8,flexWrap:'wrap'}}><button type="button" className="practice-resource-option" onClick={async()=>{try{await navigator.clipboard.writeText(code);setCopyNotice('Code copied. Paste it into the official editor.')}catch{setCopyNotice('Clipboard is unavailable. Select and copy your code in the editor manually.')}}}>Copy my code</button><a className="practice-resource-action" href={problem.originalUrl} target="_blank" rel="noopener noreferrer">Open official judge ↗</a></div>
+                {copyNotice&&<p role="status">{copyNotice}</p>}
+              </section>}
+              {publicSamples.length>0&&!isTerminalMode&&<section className="practice-resource-card" aria-label="Public sample tests"><strong>Public sample tests · {publicSamples.length}</strong>
+                {publicSamples.map((sample,i)=><details key={i} open={i===0}><summary>Sample {i+1}</summary><strong>Input</strong><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{sample.input||'(empty input)'}</pre><strong>Expected output</strong><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{sample.output||'(empty output)'}</pre></details>)}
+                <p>These are visible examples, not hidden tests or proof of an official accepted submission.</p></section>}
 
               {isTerminalMode && (
                 <div style={{ marginTop: 24, padding: 16, borderRadius: 12, background: 'var(--bg-card)', border: '2px solid var(--accent-primary)' }}>
                   <strong style={{ display: 'block', marginBottom: 8, color: 'var(--accent-primary)' }}>🖥️ Terminal Mode</strong>
                   <p style={{ color: 'var(--text-muted)', fontSize: 13, margin: '0 0 8px' }}>No predefined test cases mapped in DB. Pass standard STDIN parameters below:</p>
-                  <textarea
+                  <label style={{display:'block',fontWeight:700,marginBottom:5}}>Custom input</label><textarea aria-label="Custom input"
                     placeholder="Enter STDIN here...\nExample:\n5\n1 2 3 4 5"
                     value={customInput}
                     onChange={(e) => setCustomInput(e.target.value)}
@@ -455,73 +422,23 @@ export default function ProblemWorkspace() {
                       boxSizing: 'border-box'
                     }}
                   />
+                  <label style={{display:'grid',gap:6,marginTop:12,color:'var(--text-main)',fontWeight:650}}>Expected output (optional)<textarea aria-label="Expected output (optional)" value={expectedOutput} onChange={e=>{setExpectedOutput(e.target.value);setCustomMatch(null);}} placeholder="Paste the output you expect from your custom test" style={{width:'100%',minHeight:74,boxSizing:'border-box',padding:10,background:'var(--bg-panel-solid)',color:'var(--text-main)',border:'1px solid var(--border-color)',borderRadius:8}}/></label>
+                  {customMatch!==null&&<p role="status" style={{color:customMatch?'var(--tone-positive)':'var(--tone-danger)'}}>{customMatch?'Custom output matches your expectation.':'Custom output differs from your expectation.'} This is not an official judge verdict.</p>}
+
                 </div>
               )}
             </>
           )}
 
-          {workspaceTab === 'video' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-              <h3 style={{ color: 'var(--text-main)', margin: 0 }}>Algorithmic Video Streaming</h3>
-              
-              {getYouTubeEmbedUrl(problem.videoUrl) ? (
-                <div style={{ position: 'relative', paddingBottom: '56.25%', height: 0, overflow: 'hidden', borderRadius: 12, background: '#000' }}>
-                   <iframe
-                      src={getYouTubeEmbedUrl(problem.videoUrl)!}
-                      style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', border: 'none' }}
-                      allowFullScreen
-                   />
-                </div>
-              ) : videoSearching ? (
-                <div style={{ padding: '40px 24px', borderRadius: 12, background: 'var(--bg-card)', border: '1px solid var(--border-color)', textAlign: 'center', color: 'var(--text-muted)' }}>
-                  🔎 Finding the best solution walkthroughs for “{problem.title}”…
-                </div>
-              ) : activeVideoId ? (
-                <>
-                  {/* Real matched videos play right here — no external tab needed */}
-                  <div style={{ position: 'relative', paddingBottom: '56.25%', height: 0, overflow: 'hidden', borderRadius: 12, background: '#000' }}>
-                    <iframe
-                      src={`https://www.youtube.com/embed/${activeVideoId}`}
-                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                      allowFullScreen
-                      style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', border: 'none' }}
-                    />
-                  </div>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    {videoResults.map(v => (
-                      <button
-                        key={v.videoId}
-                        onClick={() => setActiveVideoId(v.videoId)}
-                        style={{ textAlign: 'left', padding: '10px 14px', borderRadius: 10, cursor: 'pointer', fontSize: 13.5, lineHeight: 1.4, background: v.videoId === activeVideoId ? 'var(--accent-glow)' : 'var(--bg-card)', color: 'var(--text-main)', border: `1px solid ${v.videoId === activeVideoId ? 'var(--accent-primary)' : 'var(--border-color)'}` }}
-                      >
-                        {v.videoId === activeVideoId ? '▶ ' : ''}{v.title}
-                      </button>
-                    ))}
-                  </div>
-                </>
-              ) : (
-                <div style={{ padding: '40px 24px', borderRadius: 12, background: 'var(--bg-card)', border: '1px solid var(--border-color)', textAlign: 'center' }}>
-                  <div style={{ fontSize: 34, marginBottom: 10 }}>🎥</div>
-                  <div style={{ fontWeight: 700, marginBottom: 6, color: 'var(--text-main)' }}>No matching video found right now</div>
-                  <p style={{ color: 'var(--text-muted)', fontSize: 13.5, margin: '0 0 16px 0' }}>Watch a community walkthrough of this exact topic on YouTube instead.</p>
-                  <a
-                    href={`https://www.youtube.com/results?search_query=${encodeURIComponent(problem.title + ' algorithm explanation')}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    style={{ color: 'var(--accent-primary)', fontWeight: 700, textDecoration: 'none' }}
-                  >
-                    Search matching lessons on YouTube →
-                  </a>
-                </div>
-              )}
-            </div>
-          )}
+          {!problem.error && <PracticeVideoPanel key={loadedRoute} active={workspaceTab==='video'} title={problem.title} source={problem.originalUrl} platform={problem.platform} videoUrl={problem.videoUrl}/>}
 
           {workspaceTab === 'discuss' && (
             <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-              <h2 style={{ color: 'var(--text-main)', margin: '0 0 15px 0' }}>Community Threads</h2>
+              <h2 style={{ color: 'var(--text-main)', margin: '0 0 15px 0' }}>Practice discussion & private notes</h2>
+              <p style={{color:'var(--text-muted)',fontSize:13}}>Notes are saved on this device for your current account or guest session. They are not published as community messages.</p>
+              <div className="practice-resource-card"><strong>Practice tip</strong><p>Before submitting, check edge cases, bounds and the intended complexity.</p></div>
               <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 12 }}>
-                {posts.map((p, idx) => (
+                {loadedNoteKey===noteKey&&posts.map((p, idx) => (
                   <div key={idx} style={{ background: 'var(--bg-card)', padding: 16, borderRadius: 12, border: '1px solid var(--border-color)' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12, marginBottom: 6 }}><strong style={{ color: 'var(--accent-primary)' }}>{p.author}</strong><span style={{ color: 'var(--text-muted)' }}>{p.timestamp}</span></div>
                     <div style={{ color: 'var(--text-main)', fontSize: 14, lineHeight: 1.5 }}>{p.message}</div>
@@ -529,8 +446,8 @@ export default function ProblemWorkspace() {
                 ))}
               </div>
               <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-                <input value={discussionInput} onChange={e => setDiscussionInput(e.target.value)} onKeyDown={e => e.key === 'Enter' && submitComment()} placeholder="Share your approach..." style={{ flex: 1, padding: 12, borderRadius: 8, background: 'var(--bg-panel-solid)', border: '1px solid var(--border-color)', color: 'var(--text-main)', outline: 'none' }} />
-                <button onClick={submitComment} style={{ background: 'var(--accent-primary)', color: 'var(--on-accent, #000)', border: 'none', padding: '0 20px', borderRadius: 8, fontWeight: 700, cursor: 'pointer' }}>Post</button>
+                <input aria-label="Private practice note" maxLength={2000} value={discussionInput} onChange={e => setDiscussionInput(e.target.value)} onKeyDown={e => e.key === 'Enter' && submitComment()} placeholder="Write your approach privately..." style={{ flex: 1, padding: 12, borderRadius: 8, background: 'var(--bg-panel-solid)', border: '1px solid var(--border-color)', color: 'var(--text-main)', outline: 'none' }} />
+                <button onClick={submitComment} style={{ background: 'var(--accent-primary)', color: 'var(--on-accent, #000)', border: 'none', padding: '0 20px', borderRadius: 8, fontWeight: 700, cursor: 'pointer' }}>Save note</button>
               </div>
             </div>
           )}
@@ -606,11 +523,11 @@ export default function ProblemWorkspace() {
               <>
                 {outputs.length === 0 && <p style={{ color: 'var(--text-muted)' }}>Execute program block to monitor standard output hooks.</p>}
                 {outputs.map((out, idx) => (
-                  <div key={idx} style={{ marginBottom: 12, padding: 12, borderRadius: 8, background: out.verdict === 'ACCEPTED' ? 'rgba(74,222,128,0.1)' : 'rgba(239,68,68,0.1)' }}>
+                  <div key={idx} style={{ marginBottom: 12, padding: 12, borderRadius: 8, background: ['EXECUTED','ACCEPTED'].includes(out.verdict) ? 'rgba(74,222,128,0.1)' : 'rgba(239,68,68,0.1)' }}>
                     {isTerminalMode ? (
                       <>
                         <strong style={{ color: 'var(--text-main)' }}>Execution Status: </strong>
-                        <span style={{ color: out.verdict === 'ACCEPTED' ? 'var(--tone-positive, #4ade80)' : 'var(--tone-danger, #ef4444)', fontWeight: 'bold' }}>{out.verdict}</span>
+                        <span style={{ color: ['EXECUTED','ACCEPTED'].includes(out.verdict) ? 'var(--tone-positive, #4ade80)' : 'var(--tone-danger, #ef4444)', fontWeight: 'bold' }}>{out.verdict}</span>
                         {out.runtimeMs && <span style={{ color: 'var(--text-muted)', marginLeft: 8 }}>({out.runtimeMs}ms)</span>}
                         
                         {out.stdout && (

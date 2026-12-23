@@ -10,6 +10,7 @@ import { prisma } from '../prisma/client';
 import { resolvedViewerFromRequest } from '../modules/contests/contestRules';
 import { broadcastCommunityUpload } from '../modules/email/emailService';
 import { getSharedRedisConnection } from '../queues/redis';
+import { communityPublicSelect, publicCommunityPost, communityVideoUrl, communityText } from '../modules/problems/communityPublicPost';
 import {
   invalidateCommunityProblemCache,
   readCommunityProblemCache,
@@ -37,7 +38,7 @@ communityRouter.get('/problems', async (req, res) => {
     if (redis) {
       try {
         const cached = await readCommunityProblemCache<unknown[]>(redis);
-        if (cached) return res.json(cached);
+        if (Array.isArray(cached)) return res.json(cached.filter((row: any) => row?.approved && row?.isCommunity && row?.visibility === 'PUBLIC').map((row: any) => publicCommunityPost(row)));
       } catch (cacheError) {
         console.warn('[Community problem cache] Read failed; querying database:', cacheError);
       }
@@ -47,21 +48,22 @@ communityRouter.get('/problems', async (req, res) => {
       where: {
         isCommunity: true,
         approved: true,
+        visibility: 'PUBLIC',
       },
-      include: { author: true },
+      select: communityPublicSelect,
       orderBy: { createdAt: 'desc' },
       take: 50
     });
 
     if (redis) {
       try {
-        await writeCommunityProblemCache(redis, communityProblems);
+        await writeCommunityProblemCache(redis, communityProblems.map(publicCommunityPost));
       } catch (cacheError) {
         console.warn('[Community problem cache] Write failed:', cacheError);
       }
     }
     
-    res.json(communityProblems);
+    res.json(communityProblems.map(publicCommunityPost));
   } catch (error) {
     console.error("[Community Hub Error]:", error);
     res.status(500).json({ error: "Internal server error loading community hub." });
@@ -75,13 +77,16 @@ communityRouter.post('/upload', async (req, res) => {
     const viewer = await resolvedViewerFromRequest(req, true);
     if (!viewer.userId) return res.status(401).json({ error: "Unauthorized. Invalid session token." });
 
-    const user = await prisma.user.findUnique({ where: { id: viewer.userId } });
+    const user = await prisma.user.findUnique({ where: { id: viewer.userId }, select: { id: true, role: true, name: true, username: true, email: true } });
     if (!user) return res.status(404).json({ error: "User not found" });
 
-    const { title, videoUrl, description } = req.body;
-    
-    if (!title) {
-      return res.status(400).json({ error: "Title is required." });
+    let title: string, description: string, videoUrl: string | null;
+    try {
+      title = communityText(req.body?.title, 160, 'Title', true);
+      description = communityText(req.body?.description ?? '', 20000, 'Description');
+      videoUrl = communityVideoUrl(req.body?.videoUrl ?? null);
+    } catch (error: any) {
+      return res.status(400).json({ error: error.message || 'Enter valid tutorial details.' });
     }
 
     const newPost = await prisma.problem.create({
@@ -97,7 +102,7 @@ communityRouter.post('/upload', async (req, res) => {
         source: 'INTERNAL',
         visibility: 'PUBLIC'
       },
-      include: { author: true }
+      select: communityPublicSelect
     });
 
     const systemUser = await prisma.user.upsert({
@@ -127,7 +132,7 @@ communityRouter.post('/upload', async (req, res) => {
     if (io) {
       console.log("[Community Hub]: Emitting new post to sockets");
       io.emit('new_notification', notification);
-      io.emit('new_community_post', newPost);
+      io.emit('new_community_post', publicCommunityPost(newPost));
       io.emit('global_ticker', `🌐 ${user.username || user.name} published a new tutorial: ${title}`);
     } else {
       console.warn("[Community Hub Warning]: Socket.io instance not found.");
@@ -136,10 +141,10 @@ communityRouter.post('/upload', async (req, res) => {
     // Email blast so the upload reaches users who are not currently online.
     broadcastCommunityUpload(title, user.name || user.username, user.email);
 
-    res.status(201).json({ success: true, post: newPost });
+    res.status(201).json({ success: true, post: publicCommunityPost(newPost) });
   } catch (error: any) {
     console.error("[Community Upload Error]:", error);
-    res.status(500).json({ error: error.message || "Failed to upload community post." });
+    res.status(500).json({ error: "Failed to upload community post." });
   }
 });
 
@@ -150,7 +155,7 @@ communityRouter.put('/problems/:id', async (req, res) => {
     const viewer = await resolvedViewerFromRequest(req, true);
     if (!viewer.userId) return res.status(401).json({ error: "Unauthorized. Invalid session token." });
 
-    const user = await prisma.user.findUnique({ where: { id: viewer.userId } });
+    const user = await prisma.user.findUnique({ where: { id: viewer.userId }, select: { id: true, role: true, name: true, username: true, email: true } });
     if (!user) return res.status(404).json({ error: "User not found" });
 
     const problemId = req.params.id;
@@ -158,13 +163,20 @@ communityRouter.put('/problems/:id', async (req, res) => {
       where: { id: problemId }
     });
 
-    if (!problem) return res.status(404).json({ error: "Post not found." });
+    if (!problem || !problem.isCommunity) return res.status(404).json({ error: "Post not found." });
 
     if (problem.authorId !== user.id && user.role !== 'ADMIN') {
       return res.status(403).json({ error: "You can only edit your own posts." });
     }
 
-    const { title, videoUrl, description } = req.body;
+    let title: string | undefined, description: string | undefined, videoUrl: string | null | undefined;
+    try {
+      title = req.body?.title === undefined ? undefined : communityText(req.body.title, 160, 'Title', true);
+      description = req.body?.description === undefined ? undefined : communityText(req.body.description, 20000, 'Description');
+      videoUrl = req.body?.videoUrl === undefined ? undefined : communityVideoUrl(req.body.videoUrl);
+    } catch (error: any) {
+      return res.status(400).json({ error: error.message || 'Enter valid tutorial details.' });
+    }
 
     const updatedPost = await prisma.problem.update({
       where: { id: problemId },
@@ -173,19 +185,19 @@ communityRouter.put('/problems/:id', async (req, res) => {
         videoUrl: videoUrl !== undefined ? videoUrl : problem.videoUrl,
         description: description || problem.description
       },
-      include: { author: true }
+      select: communityPublicSelect
     });
     await invalidateCommunityProblemsIfEnabled();
 
     const io = req.app.get('io');
-    if (io) {
-      io.emit('new_community_post', updatedPost); 
+    if (io && updatedPost.approved && updatedPost.visibility === 'PUBLIC') {
+      io.emit('new_community_post', publicCommunityPost(updatedPost));
     }
 
-    res.json({ success: true, post: updatedPost });
+    res.json({ success: true, post: publicCommunityPost(updatedPost) });
   } catch (error: any) {
     console.error("[Community Edit Error]:", error);
-    res.status(500).json({ error: error.message || "Failed to update post." });
+    res.status(500).json({ error: "Failed to update post." });
   }
 });
 
@@ -196,16 +208,15 @@ communityRouter.delete('/problems/:id', async (req, res) => {
     const viewer = await resolvedViewerFromRequest(req, true);
     if (!viewer.userId) return res.status(401).json({ error: "Unauthorized. Invalid session token." });
 
-    const user = await prisma.user.findUnique({ where: { id: viewer.userId } });
+    const user = await prisma.user.findUnique({ where: { id: viewer.userId }, select: { id: true, role: true, name: true, username: true, email: true } });
     if (!user) return res.status(404).json({ error: "User not found" });
 
     const problemId = req.params.id;
     const problem = await prisma.problem.findUnique({
-      where: { id: problemId },
-      include: { author: true }
+      where: { id: problemId }
     });
 
-    if (!problem) return res.status(404).json({ error: "Post not found." });
+    if (!problem || !problem.isCommunity) return res.status(404).json({ error: "Post not found." });
 
     if (problem.authorId !== user.id && user.role !== 'ADMIN') {
       return res.status(403).json({ error: "You can only delete your own posts." });
@@ -217,14 +228,14 @@ communityRouter.delete('/problems/:id', async (req, res) => {
     await invalidateCommunityProblemsIfEnabled();
 
     const io = req.app.get('io');
-    if (io) {
+    if (io && problem.approved && problem.visibility === 'PUBLIC') {
       io.emit('post_deleted', { id: problemId });
     }
 
     res.json({ success: true, message: "Post deleted successfully." });
   } catch (error: any) {
     console.error("[Community Delete Error]:", error);
-    res.status(500).json({ error: error.message || "Failed to delete post." });
+    res.status(500).json({ error: "Failed to delete post." });
   }
 });
 
