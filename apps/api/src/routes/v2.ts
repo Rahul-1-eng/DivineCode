@@ -13,6 +13,7 @@ import { Server } from 'socket.io';
 import { prisma } from '../prisma/client';
 import { enqueueJudgeSubmission, getJudgeSubmissionJobState } from '../queues/queues';
 import { isJudgeSubmissionInFlight, isJudgeSubmissionTerminal } from '../queues/judgeJobState';
+import { loadSubmissionReceipt } from '../modules/judge/submissionReceipt';
 import { consumeSubmissionQuota, SubmissionRateLimitError } from '../modules/judge/submissionRateLimit';
 import { getSharedRedisConnection } from '../queues/redis';
 import { canManageContest, sanitizeContestForViewer, viewerFromRequest } from '../modules/contests/contestRules';
@@ -1087,6 +1088,15 @@ export function mountV2Routes(app: Express, io: Server) {
     }
 
     return res.status(201).json(submission);
+  }));
+
+  router.get('/submissions/:id/receipt', asyncRoute(async (req, res) => {
+    res.set('Cache-Control', 'private, no-store');
+    const viewer = viewerFromRequest(req);
+    if (!viewer.userId) return res.status(401).json({ error: 'Sign in to check your submission.' });
+    const submission = await loadSubmissionReceipt(viewer.userId, req.params.id);
+    if (!submission) return res.status(404).json({ error: 'Submission receipt not found.' });
+    return res.json({ submission });
   }));
 
   router.get('/submissions/:id/status', asyncRoute(async (req, res) => {

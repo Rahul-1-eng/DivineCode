@@ -6,11 +6,12 @@ import { fetchApiResponse } from '../lib/api';
  * @description Page-level experience and view logic.
  */
 
-import { CSSProperties, useEffect, useState } from 'react';
+import { CSSProperties, useEffect, useState, useRef } from 'react';
 import { useRouter } from 'next/router';
 import { useSession } from 'next-auth/react';
 import toast, { Toaster } from 'react-hot-toast';
-import { openSubmissionSocket, waitForSubmissionStatus } from '../lib/api';
+import { fetchApi, openSubmissionSocket, waitForSubmissionStatus } from '../lib/api';
+import SubmissionRecovery, {useSubmissionRecovery} from '../components/SubmissionRecovery';
 
 export async function getServerSideProps() { return { props: {} }; }
 
@@ -24,10 +25,6 @@ function viewerQuery(session: any) {
   if (session?.user?.email) query.set('viewerEmail', session.user.email);
   if (session?.user?.name) query.set('viewerName', session.user.name);
   return query.toString() ? `?${query.toString()}` : '';
-}
-
-function viewerHeaders(session: any) {
-  return { 'Content-Type': 'application/json', 'x-user-email': session?.user?.email || '', 'x-user-name': session?.user?.name || '' };
 }
 
 export default function SubmitPage() {
@@ -44,6 +41,8 @@ export default function SubmitPage() {
   const [verdict, setVerdict] = useState<any>(null);
   const [submitting, setSubmitting] = useState(false);
   const [timeLeft, setTimeLeft] = useState(120);
+  const recovery=useSubmissionRecovery(session?.user?.email,contestId,problemId);
+  const autoSubmitted=useRef<string|null>(null);
   
   useEffect(() => {
     if (!contestId || status === 'loading') return;
@@ -83,11 +82,12 @@ export default function SubmitPage() {
     if (isMCQ && timeLeft > 0) {
       const timer = setTimeout(() => setTimeLeft(prev => prev - 1), 1000);
       return () => clearTimeout(timer);
-    } else if (isMCQ && timeLeft === 0 && !submitting && !verdict) {
+    } else if (isMCQ && timeLeft === 0 && !submitting && !verdict && !recovery.blocked && autoSubmitted.current!==recovery.key) {
+      autoSubmitted.current=recovery.key;
       toast.error("Time's up!");
       submitCode();
     }
-  }, [isMCQ, timeLeft, submitting, verdict]);
+  }, [isMCQ, timeLeft, submitting, verdict,recovery.blocked,recovery.key]);
 
   async function submitCode() {
    if (requiresRedirect && problem?.externalUrl) {
@@ -96,59 +96,26 @@ export default function SubmitPage() {
     return;
    }
 
-    setSubmitting(true);
-    try {
-      const res = await fetchApiResponse(`${API_V2_BASE_URL}/contests/${contestId}/submissions`, {
-        method: 'POST', 
-        headers: viewerHeaders(session), 
-        body: JSON.stringify({ code: isMCQ ? String(selectedOption) : code, language: isMCQ ? 'mcq' : language, contestProblemId: problemId }) 
-      });
-      const data = await res.json();
-      if (res.ok) {
-         let jData;
-         if (data.queued === true) {
-           const socket = await openSubmissionSocket(data.id);
-           try {
-             jData = await waitForSubmissionStatus(data.id, { socket });
-           } finally {
-             socket?.disconnect();
-           }
-         } else {
-           const controller = new AbortController();
-           const timeoutId = setTimeout(() => controller.abort(), 25000);
-           try {
-             const judge = await fetchApiResponse(`${API_V2_BASE_URL}/submissions/${data.id}/judge?wait=true`, {
-               method: 'POST',
-               headers: viewerHeaders(session),
-               signal: controller.signal
-             });
-             jData = await judge.json();
-           } finally {
-             clearTimeout(timeoutId);
-           }
-         }
-         
-         const finalVerdict = jData.submission.verdict;
-         setVerdict({ verdict: finalVerdict, message: jData.submission.judgeMessage, testResults: jData.testResults });
-         
-         if (finalVerdict === 'ACCEPTED') {
-             playSuccessAudio();
-             toast.success('System Tests Passed!', { icon: '🏆' });
-         } else {
-             toast.error('Testcases Failed.');
-         }
-
-      } else {
-         toast.error(data.error || "Submission failed");
-      }
-    } catch (e: any) { 
-        if (e.name === 'AbortError') {
-            toast.error("Execution is taking too long. Check your submissions later.");
-        } else {
-            toast.error("Network Error during submission"); 
-        }
-    }
-    finally { setSubmitting(false); }
+    if(submitting)return;
+    const attempt=recovery.begin();if(!attempt)return;
+    setSubmitting(true);setVerdict(null);
+    const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),90000);
+    try{
+      const data=await fetchApi(`/api/v2/contests/${contestId}/submissions`,{method:'POST',body:JSON.stringify({code:isMCQ?String(selectedOption):code,language:isMCQ?'mcq':language,contestProblemId:problemId}),signal:controller.signal});
+      if(!recovery.confirmed(attempt,data?.id))throw new Error('Missing submission reference.');
+      let jData;
+      if(data.queued===true){const socket=await openSubmissionSocket(data.id);try{jData=await waitForSubmissionStatus(data.id,{socket,signal:controller.signal});}finally{socket?.disconnect();}}
+      else jData=await fetchApi(`/api/v2/submissions/${data.id}/judge?wait=true`,{method:'POST',signal:controller.signal});
+      const receipt=recovery.result(attempt,jData?.submission);
+      if(!recovery.isCurrent(attempt))return;
+      if(receipt?.state==='terminal'){
+        setVerdict({verdict:receipt.verdict,message:jData?.submission?.judgeMessage});
+        if(receipt.verdict==='ACCEPTED'){playSuccessAudio();toast.success('System Tests Passed!',{icon:'🏆'});}
+        else toast.error('Final verdict received.');
+      }else toast('Result pending. Use the submission receipt to check again.');
+    }catch{
+      if(recovery.isCurrent(attempt))toast.error(attempt.receipt.submissionId?'Result not confirmed. Check submission status.':'Delivery was not confirmed. Check contest submission history before trying again.');
+    }finally{clearTimeout(timer);recovery.end(attempt);setSubmitting(false);}
   }
 
   if (status === 'loading') return <main style={page}>Checking auth...</main>;
@@ -201,7 +168,8 @@ export default function SubmitPage() {
     )}
   </div>
    
-  <button onClick={submitCode} style={submitBtn} disabled={submitting}>
+  <SubmissionRecovery recovery={recovery} contestId={contestId} busy={submitting}/>
+  <button onClick={submitCode} style={submitBtn} disabled={submitting || (!requiresRedirect && recovery.blocked)}>
     {requiresRedirect ? 'Open Platform to Submit ↗' : submitting ? 'Processing...' : 'Submit Response'}
   </button>
   

@@ -16,6 +16,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import toast, { Toaster } from 'react-hot-toast';
 import { useTheme } from 'next-themes';
 import { fetchApi, openSubmissionSocket, waitForSubmissionStatus } from '../../../../lib/api';
+import SubmissionRecovery, {useSubmissionRecovery} from '../../../../components/SubmissionRecovery';
 
 export async function getServerSideProps() { return { props: {} }; }
 
@@ -131,6 +132,7 @@ export default function ContestProblemWorkspace() {
   }, [id, session?.user?.email]);
 
   const problemIdStr = Array.isArray(problemId) ? problemId[0] : problemId;
+  const recovery=useSubmissionRecovery(session?.user?.email,id,problemIdStr);
   const draftKey=JSON.stringify(['dc-draft-v1',session?.user?.email,id,problemIdStr,contest?.viewerMember?.teamId||'solo',language]);
   const problem = useMemo(() => contest?.problems?.find((p: any) => p.id === problemIdStr), [contest, problemIdStr]);
   const timer = useContestTimer(new Date(contest?.startTime || 0), new Date(contest?.endTime || 0));
@@ -560,65 +562,41 @@ export default function ContestProblemWorkspace() {
       }
     }
     
+    if(!online||submitting)return;
+    const attempt=recovery.begin();
+    if(!attempt)return;
     setSubmitting(true);
     setJudgeVerdict(null);
-
-    let finalCode: string;
+    const controller=new AbortController();
+    const timeoutId=setTimeout(()=>controller.abort(),90000);
     try {
-      finalCode = isMCQ ? JSON.stringify(selectedOptions) : code;
-    } catch (e) {
-      setJudgeVerdict({ status: 'Error', message: 'Failed to serialize your answer. Please try again.' });
-      setSubmitting(false);
-      return;
-    }
-
-    const finalLanguage = isMCQ ? 'mcq' : language;
-
-   try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 90000); // Extended to 90 seconds for deep system testing
-
-      const submission = await fetchApi(`/api/v2/contests/${id}/submissions`, {
-        method: 'POST', 
-        body: JSON.stringify({ contestProblemId: problemIdStr, code: finalCode, language: finalLanguage }),
-        signal: controller.signal
+      const submission=await fetchApi(`/api/v2/contests/${id}/submissions`,{
+        method:'POST',body:JSON.stringify({contestProblemId:problemIdStr,code:isMCQ?JSON.stringify(selectedOptions):code,language:isMCQ?'mcq':language}),signal:controller.signal
       });
-
+      if(!recovery.confirmed(attempt,submission?.id))throw new Error('No submission reference returned. Check contest history.');
       let judgeData;
-      if (submission.queued === true) {
-        const submissionSocket = await openSubmissionSocket(submission.id);
-        try {
-          judgeData = await waitForSubmissionStatus(submission.id, {
-            signal: controller.signal,
-            socket: submissionSocket
-          });
-        } finally {
-          submissionSocket?.disconnect();
-        }
-      } else {
-        judgeData = await fetchApi(`/api/v2/submissions/${submission.id}/judge?wait=true`, {
-          method: 'POST',
-          signal: controller.signal
-        });
+      if(submission.queued===true){
+        const socket=await openSubmissionSocket(submission.id);
+        try{judgeData=await waitForSubmissionStatus(submission.id,{signal:controller.signal,socket});}
+        finally{socket?.disconnect();}
+      }else{
+        judgeData=await fetchApi(`/api/v2/submissions/${submission.id}/judge?wait=true`,{method:'POST',signal:controller.signal});
       }
-      clearTimeout(timeoutId);
-
-      const sub = judgeData.submission;
-      if (sub?.verdict === 'ACCEPTED' || sub?.verdict === 'Accepted') {
-        setJudgeVerdict({ status: 'Accepted', message: isMCQ ? 'Correct Answer!' : 'All hidden system tests passed!' });
+      const receipt=recovery.result(attempt,judgeData?.submission);
+      if(!recovery.isCurrent(attempt))return;
+      if(receipt?.state!=='terminal'){
+        setJudgeVerdict({status:'Result pending',message:'The final verdict is not confirmed. Use Check submission status to recover it without resubmitting.'});
+      }else if(receipt.verdict==='ACCEPTED'){
+        setJudgeVerdict({status:'Accepted',message:isMCQ?'Correct Answer!':'All hidden system tests passed!'});
         playSuccessSound();
-        setTimeout(() => router.push(`/contests/${id}`), 1500);
-      } else {
-        setJudgeVerdict({ status: sub?.verdict || 'Rejected', message: sub?.judgeMessage || 'Failed on hidden system tests.' });
+        setTimeout(()=>{if(recovery.isCurrent(attempt))router.push(`/contests/${id}`);},1500);
+      }else{
+        setJudgeVerdict({status:receipt.verdict||'Judge failed',message:judgeData?.submission?.judgeMessage||'Check the final verdict in your submission receipt.'});
       }
-    } catch (e: any) {
-      if (e.name === 'AbortError') {
-         setJudgeVerdict({ status: 'Timeout', message: 'Execution took too long. Rest assured, your code was queued. Check the standings tab later for results.' });
-      } else {
-         setJudgeVerdict({ status: 'Error', message: e.message || 'Network error.' });
-      }
-    } finally {
-      setSubmitting(false); 
+    }catch(e:any){
+      if(recovery.isCurrent(attempt))setJudgeVerdict({status:attempt.receipt.submissionId?'Result not confirmed':'Submission not confirmed',message:attempt.receipt.submissionId?'Your server reference is saved. Check submission status without resending your code.':'The server did not return a submission reference. Check the contest submission history before attempting again.'});
+    }finally{
+      clearTimeout(timeoutId);recovery.end(attempt);setSubmitting(false);
     }
   };
 
@@ -807,7 +785,7 @@ export default function ContestProblemWorkspace() {
               <button onClick={sendToCPH} style={{...ghostBtn, borderColor: '#10b981', color: 'var(--tone-positive, #10b981)'}}>⚡ Send to CPH</button>
               <button onClick={runAllTestcases} style={ghostBtn}>Run Test Cases</button>
               <button onClick={runCustomCode} style={runBtn}>Terminal ▶</button>
-              <button onClick={handleSubmitCode} disabled={submitting || !online || !code.trim()} style={submitBtn}>{submitting ? 'Judging...' : 'Submit 🚀'}</button>
+              <button onClick={handleSubmitCode} disabled={submitting || recovery.blocked || !online || !code.trim()} style={submitBtn}>{submitting ? 'Judging...' : 'Submit 🚀'}</button>
             </>
           )}
         </div>
@@ -825,6 +803,7 @@ export default function ContestProblemWorkspace() {
               )}
             </div>
             
+            <SubmissionRecovery recovery={recovery} contestId={id} busy={submitting}/>
             <h2 style={{ fontSize: 'clamp(20px, 4vw, 28px)', lineHeight: 1.6, margin: '0 0 15px', color: 'var(--text-main)' }} dangerouslySetInnerHTML={{ __html: activeMcqPrompt }} />
             
             <div style={{ display: 'flex', flexDirection: 'column', gap: 16, marginBottom: 40 }}>
@@ -841,7 +820,7 @@ export default function ContestProblemWorkspace() {
               )}
             </div>
 
-            <button onClick={handleSubmitCode} disabled={submitting || (problem.mcqTimeLimitSeconds > 0 && questionTimeLeft <= 0)} style={{...submitBtn, width: '100%', padding: '16px', fontSize: 18}}>
+            <button onClick={handleSubmitCode} disabled={submitting || recovery.blocked || !online || (problem.mcqTimeLimitSeconds > 0 && questionTimeLeft <= 0)} style={{...submitBtn, width: '100%', padding: '16px', fontSize: 18}}>
                {submitting ? 'Submitting...' : 'Confirm Answer'}
             </button>
           </div>
@@ -849,6 +828,7 @@ export default function ContestProblemWorkspace() {
       ) : (
         <div className="workspace-content">
           <section className="workspace-left" style={{ padding: 20 }}>
+            <SubmissionRecovery recovery={recovery} contestId={id} busy={submitting}/>
             {problemType === 'EXTERNAL' && externalUrl && (
               <div style={{ marginBottom: 20, padding: 20, borderRadius: 14, background: 'var(--bg-card)', border: '1px solid var(--border-color)' }}>
                 <strong style={{ display: 'block', color: 'var(--accent-primary)', marginBottom: 10, fontSize: 16 }}>External problem detected</strong>
