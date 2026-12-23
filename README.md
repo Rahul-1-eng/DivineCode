@@ -72,6 +72,17 @@ Go live camera-on from the Community Hub to discuss contest problems. Anyone onl
 
 A browser-scoped submission receipt distinguishes an unconfirmed request, acknowledged submission, and final verdict. Recheck a known server receipt after reconnecting without sending the solution again. See [V18 recovery and limits](docs/V18_SUBMISSION_RECOVERY.md).
 
+### V20 · Practice-to-contest workspace and Mentor reliability
+
+Choose individual Codeforces questions in the Practice Hub or Daily Practice,
+preview an imported lineup, choose rated/unrated practice, reorder questions,
+and inspect the source-rating distribution and time allocation before launch.
+Problem statements keep legitimate original images and replace failed images
+with clear source links; generic visual aids are explicitly labeled and never
+invent the original illustration. Project Mentor uses structured provider
+output, bounded recovery, and a preserved offline workshop. See
+[the V20 release notes](docs/V20_PRACTICE_CONTEST.md).
+
 ### 🛡️ Code Similarity Review Signals
 
 Accepted submissions can be compared in a BullMQ worker, and an admin can run a contest-scoped comparison:

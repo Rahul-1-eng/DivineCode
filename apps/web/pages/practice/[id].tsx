@@ -15,7 +15,9 @@ import { useTheme } from 'next-themes';
 import VoiceInterviewer from '../../components/VoiceInterviewer';
 import { fetchApi } from '../../lib/api';
 import PracticeVideoPanel from '../../components/PracticeVideoPanel';
-import {safeProblemSource,problemHasNativeText,comparePracticeOutput,practiceNoteKey,parsePracticeNotes} from '../../lib/practiceResources';
+import { NativeProblemStatement, OriginalProblemResource, PracticeConceptVisual } from '../../components/ProblemPresentation';
+import { hasNativeStatement } from '../../lib/problemPresentation';
+import {safeProblemSource,comparePracticeOutput,practiceNoteKey,parsePracticeNotes} from '../../lib/practiceResources';
 
 const Editor = dynamic(() => import('../../lib/monaco'), { ssr: false, loading: () => <div style={{padding: 20, color: 'var(--text-muted)'}}>Provisioning Editor Environment...</div> });
 const API_BASE_URL = getApiBaseUrlForClient();
@@ -288,7 +290,7 @@ export default function ProblemWorkspace() {
   // Every value here is a valid Monaco language id, so no remapping needed.
   const monacoLanguage = language;
   const problemDescriptionHtml = problem.descriptionHtml || problem.description || problem.content || '';
-  const hasDescription = problemHasNativeText(problemDescriptionHtml);
+  const hasDescription = !problem.error && hasNativeStatement(problemDescriptionHtml);
   const editorTheme = resolvedTheme === 'light' ? 'light' : 'vs-dark';
 
   return (
@@ -315,7 +317,6 @@ export default function ProblemWorkspace() {
           flex-direction: column;
         }
         .practice-resource-card {background:var(--bg-card);border:1px solid var(--border-color);border-radius:16px;padding:18px;color:var(--text-main);line-height:1.55;margin:14px 0;min-width:0;overflow-wrap:anywhere}
-        .practice-statement img{max-width:100%;height:auto;display:block;margin:12px auto}
         .practice-resource-card p {color:var(--text-muted);font-size:14px}
         .practice-resource-action,.practice-resource-option {display:inline-flex;align-items:center;justify-content:center;min-height:44px;box-sizing:border-box;padding:10px 14px;border-radius:10px;font:inherit;font-weight:650;cursor:pointer;text-decoration:none}
         .practice-resource-action {background:var(--accent-primary);color:var(--on-accent,#062433)!important;border:1px solid transparent}
@@ -375,26 +376,14 @@ export default function ProblemWorkspace() {
               )}
               {!problem.error && <div style={{ color: 'var(--accent-primary)', fontSize: 13, marginBottom: 20 }}>Complexity Floor: {problem.difficulty || problem.rating || 'Unrated'}</div>}
               
-              {hasDescription ? (
-                <><div className="practice-statement" style={{ color: 'var(--text-main)', lineHeight: 1.6 }} dangerouslySetInnerHTML={{ __html: problemDescriptionHtml }} />{problem.originalUrl&&<p><a href={problem.originalUrl} target="_blank" rel="noopener noreferrer" style={{color:'var(--accent-primary)'}}>Open original problem ↗</a></p>}</>
-              ) : problem.originalUrl ? (
-                <section className="practice-resource-card" aria-label="Original problem resource">
-                  <strong style={{color:'var(--accent-primary)',fontSize:15}}>Native statement unavailable</strong>
-                  <p>Some coding platforms don’t permit their statement inside another website. Open the official problem in a separate tab; your editor, sample-run and terminal tools remain here. Sign in on that platform directly to submit against its official tests. DivineCode never imports your external account credentials.</p>
-                  <div style={{display:'flex',gap:10,flexWrap:'wrap'}}><a href={problem.originalUrl} target="_blank" rel="noopener noreferrer" className="practice-resource-action">Open original problem ↗</a><button className="practice-resource-option" onClick={()=>setWorkspaceTab('video')}>Find walkthroughs</button></div>
-                </section>
-              ) : (
-                <div style={{ padding: 30, background: 'var(--accent-glow)', borderRadius: 12, border: '1px solid var(--accent-primary)', textAlign: 'center', marginTop: 20 }}>
-                   <h3 style={{ color: 'var(--text-main)', margin: '0 0 10px' }}>Problem Details Hidden</h3>
-                   <p style={{ color: 'var(--text-muted)', margin: 0 }}>This problem has no stored description or source link yet. The workspace remains fully usable for code practice.</p>
-                </div>
-              )}
+              {hasDescription && <>
+                <NativeProblemStatement key={loadedRoute} html={problemDescriptionHtml} source={problem.originalUrl}/>
+                <PracticeConceptVisual html={problemDescriptionHtml}/>
+              </>}
+              {problem.originalUrl ? <OriginalProblemResource source={problem.originalUrl} native={hasDescription}
+                notice={copyNotice} onWalkthrough={()=>setWorkspaceTab('video')} copy={async()=>{try{await navigator.clipboard.writeText(code);setCopyNotice('Code copied. Paste it into the official editor.')}catch{setCopyNotice('Clipboard is unavailable. Select and copy your code in the editor manually.')}}}/>
+              : !hasDescription && <div className="practice-resource-card"><strong>Problem details unavailable</strong><p>This problem has no stored statement or official source link yet. You can still use the editor and run your own test input.</p></div>}
 
-              {problem.originalUrl&&<section className="practice-resource-card" aria-label="Official judge workflow">
-                <strong>Practice here, submit officially</strong><p>Use the accessible public samples or your own test input. A local pass is not the platform’s acceptance. For Codeforces or LeetCode, open the official site in a new tab, sign in there yourself, paste your code and submit through its judge. Hidden tests stay on the source platform. Follow the official contest rules.</p>
-                <div style={{display:'flex',gap:8,flexWrap:'wrap'}}><button type="button" className="practice-resource-option" onClick={async()=>{try{await navigator.clipboard.writeText(code);setCopyNotice('Code copied. Paste it into the official editor.')}catch{setCopyNotice('Clipboard is unavailable. Select and copy your code in the editor manually.')}}}>Copy my code</button><a className="practice-resource-action" href={problem.originalUrl} target="_blank" rel="noopener noreferrer">Open official judge ↗</a></div>
-                {copyNotice&&<p role="status">{copyNotice}</p>}
-              </section>}
               {publicSamples.length>0&&!isTerminalMode&&<section className="practice-resource-card" aria-label="Public sample tests"><strong>Public sample tests · {publicSamples.length}</strong>
                 {publicSamples.map((sample,i)=><details key={i} open={i===0}><summary>Sample {i+1}</summary><strong>Input</strong><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{sample.input||'(empty input)'}</pre><strong>Expected output</strong><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{sample.output||'(empty output)'}</pre></details>)}
                 <p>These are visible examples, not hidden tests or proof of an official accepted submission.</p></section>}

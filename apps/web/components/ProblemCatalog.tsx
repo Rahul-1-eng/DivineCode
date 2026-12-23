@@ -9,7 +9,7 @@ const LEVELS = [{ label:'Beginner · 800–1200', min:800,max:1200 }, { label:'I
 const control = { padding:'10px 12px', background:'var(--bg-panel-solid)', color:'var(--text-main)', border:'1px solid var(--border-color)', borderRadius:8, minWidth:0, width:'100%', boxSizing:'border-box' as const };
 const action = { ...control, width:'auto', fontWeight:600, cursor:'pointer' };
 
-export default function ProblemCatalog({ selectedIds = [], onAdd }: { selectedIds?: string[]; onAdd?: (problems: CatalogProblem[]) => void }) {
+export default function ProblemCatalog({ selectedIds = [], onAdd, showSolve=false }: { selectedIds?: string[]; onAdd?: (problems: CatalogProblem[]) => void; showSolve?:boolean }) {
   const [topic, setTopic] = useState('');
   const [level, setLevel] = useState(0);
   const [sort, setSort] = useState('recent');
@@ -40,7 +40,7 @@ export default function ProblemCatalog({ selectedIds = [], onAdd }: { selectedId
   return <section aria-label="Codeforces problem recommendations" style={{ color:'var(--text-main)', minWidth:0 }}>
     <div style={{ marginBottom:18 }}>
       <h2 style={{ margin:'0 0 6px', fontSize:22 }}>Find practice problems</h2>
-      <p style={{ margin:0, color:'var(--text-muted)', fontSize:14 }}>Choose a topic and rating band from the Codeforces problemset. {onAdd ? 'Add problems to your contest; submissions are made on Codeforces.' : 'Open problems on Codeforces to solve them.'}</p>
+      <p style={{ margin:0, color:'var(--text-muted)', fontSize:14 }}>Choose a topic and rating band from the Codeforces problemset. {onAdd ? 'Select up to 26 problems for a contest; submissions are made on Codeforces.' : 'Open problems on Codeforces to solve them.'}</p>
     </div>
     <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,170px),1fr))', gap:12, marginBottom:16 }}>
       <label style={{ fontSize:13, color:'var(--text-muted)' }}>Topic<select style={control} value={topic} onChange={e=>{setTopic(e.target.value);setOffset(0);}}>{TOPICS.map(t=><option key={t} value={t}>{LABELS[t] || t}</option>)}</select></label>
@@ -54,7 +54,7 @@ export default function ProblemCatalog({ selectedIds = [], onAdd }: { selectedId
       <div style={{ display:'flex',gap:10,alignItems:'center',flexWrap:'wrap',justifyContent:'space-between',marginBottom:10 }}>
         <div style={{ fontSize:12,color:'var(--text-muted)' }}>{result.total.toLocaleString('en-US')} matches · {result.stale ? 'Cached copy' : 'Catalog fetched'} {new Date(result.fetchedAt).toLocaleString()}</div>
         <div style={{ display:'flex',gap:8,flexWrap:'wrap' }}>
-          {onAdd && picks.length>0 && <button style={action} onClick={()=>onAdd(picks)}>Add {picks.length} across this page's rating range</button>}
+          {onAdd && picks.length>0 && <button style={action} disabled={selectedIds.length>=26} onClick={()=>onAdd(picks)}>Add {picks.length} across this page's rating range</button>}
           <button style={action} onClick={()=>setReload(n=>n+1)}>Refresh results</button>
         </div>
       </div>
@@ -66,8 +66,8 @@ export default function ProblemCatalog({ selectedIds = [], onAdd }: { selectedId
             <div style={{fontSize:12,color:'var(--text-muted)',marginTop:5,overflowWrap:'anywhere'}}>{p.tags.slice(0,5).join(' · ')}</div>
           </div>
           <div style={{minWidth:70,fontSize:13}}><strong>{p.rating}</strong><div style={{fontSize:11,color:'var(--text-muted)'}}>{p.solvedCount.toLocaleString('en-US')} solves</div></div>
-          {onAdd && <button style={{...action,opacity:selectedIds.includes(p.id)?0.55:1}} disabled={selectedIds.includes(p.id)} onClick={()=>onAdd([p])}>{selectedIds.includes(p.id)?'Added':'Add'}</button>}
-          {!onAdd && <a style={{...action,textDecoration:'none'}} href={p.url} target="_blank" rel="noreferrer noopener">Solve</a>}
+          {onAdd && <button style={{...action,opacity:selectedIds.includes(p.id)?0.55:1}} disabled={selectedIds.includes(p.id)||selectedIds.length>=26} onClick={()=>onAdd([p])}>{selectedIds.includes(p.id)?'Added':'Add'}</button>}
+          {(!onAdd||showSolve) && <a style={{...action,textDecoration:'none'}} href={p.url} target="_blank" rel="noreferrer noopener">Solve</a>}
         </article>)}
       </div>
       <div style={{display:'flex',gap:10,justifyContent:'space-between',marginTop:15,alignItems:'center'}}>

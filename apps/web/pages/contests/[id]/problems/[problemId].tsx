@@ -17,6 +17,9 @@ import toast, { Toaster } from 'react-hot-toast';
 import { useTheme } from 'next-themes';
 import { fetchApi, openSubmissionSocket, waitForSubmissionStatus } from '../../../../lib/api';
 import SubmissionRecovery, {useSubmissionRecovery} from '../../../../components/SubmissionRecovery';
+import { NativeProblemStatement, OriginalProblemResource, ContestLinkedVideo } from '../../../../components/ProblemPresentation';
+import { hasNativeStatement } from '../../../../lib/problemPresentation';
+import { safeProblemSource } from '../../../../lib/practiceResources';
 
 export async function getServerSideProps() { return { props: {} }; }
 
@@ -88,7 +91,7 @@ export default function ContestProblemWorkspace() {
 
   const [selectedOptions, setSelectedOptions] = useState<number[]>([]);
   const [questionTimeLeft, setQuestionTimeLeft] = useState<number>(0);
-  const [redirectInfo, setRedirectInfo] = useState<any>(null);
+  const [redirectResult, setRedirectResult] = useState<{id:string;data:any}|null>(null);
   const [problemType, setProblemType] = useState<'MCQ' | 'EXTERNAL' | 'INTERNAL' | 'UNKNOWN'>('UNKNOWN');
 
   const socketRef = useRef<Socket | null>(null);
@@ -132,6 +135,7 @@ export default function ContestProblemWorkspace() {
   }, [id, session?.user?.email]);
 
   const problemIdStr = Array.isArray(problemId) ? problemId[0] : problemId;
+  const redirectInfo=redirectResult?.id===problemIdStr?redirectResult?.data:null;
   const recovery=useSubmissionRecovery(session?.user?.email,id,problemIdStr);
   const draftKey=JSON.stringify(['dc-draft-v1',session?.user?.email,id,problemIdStr,contest?.viewerMember?.teamId||'solo',language]);
   const problem = useMemo(() => contest?.problems?.find((p: any) => p.id === problemIdStr), [contest, problemIdStr]);
@@ -155,10 +159,12 @@ export default function ContestProblemWorkspace() {
 
     fetchApi(`/api/v2/problems/${problemIdStr}/redirect`, { signal: controller.signal })
       .then((data) => {
-        setRedirectInfo(data);
+        if(controller.signal.aborted)return;
+        setRedirectResult({id:problemIdStr,data});
         setProblemType(data?.type || (problem?.isMCQ ? 'MCQ' : (problem?.externalUrl ? 'EXTERNAL' : 'INTERNAL')));
       })
       .catch((err) => {
+        if(controller.signal.aborted)return;
         setProblemType(problem?.isMCQ ? 'MCQ' : (problem?.externalUrl ? 'EXTERNAL' : 'INTERNAL'));
       });
 
@@ -614,8 +620,10 @@ export default function ContestProblemWorkspace() {
   if (!contest || !problem) return <div style={{ display: 'flex', flexDirection: 'column', backgroundColor: 'var(--bg-main)', color: 'var(--text-main)', padding: 40}}>Problem not found.</div>;
 
   const monacoLanguage = language === 'cpp' ? 'cpp' : language === 'python' ? 'python' : 'java';
-  const externalUrl = redirectInfo?.redirectUrl || redirectInfo?.externalUrl || problem?.externalUrl || '';
-  const problemDescriptionHtml = problem?.customDescription || problem?.problem?.description || (problem?.description ? problem.description : 'No description available for this problem.');
+  const externalUrl = safeProblemSource(redirectInfo?.redirectUrl) || safeProblemSource(redirectInfo?.externalUrl) || safeProblemSource(problem?.externalUrl);
+  const problemDescriptionHtml = [redirectInfo?.customDescription,problem?.customDescription,problem?.problem?.description,problem?.description].find(value=>typeof value==='string'&&hasNativeStatement(value))||'';
+  const nativeText = !problemDescriptionHtml && typeof problem?.problem?.statement==='string' && problem.problem.statement.trim()?problem.problem.statement:'';
+  const hasDescription=!!(problemDescriptionHtml||nativeText);
   
   const editorTheme = resolvedTheme === 'light' ? 'light' : 'vs-dark';
 
@@ -829,44 +837,11 @@ export default function ContestProblemWorkspace() {
         <div className="workspace-content">
           <section className="workspace-left" style={{ padding: 20 }}>
             <SubmissionRecovery recovery={recovery} contestId={id} busy={submitting}/>
-            {problemType === 'EXTERNAL' && externalUrl && (
-              <div style={{ marginBottom: 20, padding: 20, borderRadius: 14, background: 'var(--bg-card)', border: '1px solid var(--border-color)' }}>
-                <strong style={{ display: 'block', color: 'var(--accent-primary)', marginBottom: 10, fontSize: 16 }}>External problem detected</strong>
-                <p style={{ margin: 0, color: 'var(--text-muted)', lineHeight: 1.7 }}>
-                  This problem is sourced from an external platform. You can code your solution here or open it natively.
-                </p>
-                <a href={externalUrl} target="_blank" rel="noreferrer" style={{ display: 'inline-block', marginTop: 16, color: 'var(--accent-primary)', textDecoration: 'underline', fontWeight: 600 }}>
-                  Open original question ↗
-                </a>
-              </div>
-            )}
-            
-            {(problem?.videoUrl || problem?.problem?.videoUrl) && (
-              <div style={{ marginBottom: 20, padding: 15, background: 'var(--bg-panel-solid)', borderRadius: 12, border: '1px solid var(--accent-primary)' }}>
-                <strong style={{ color: 'var(--accent-primary)', display: 'block', marginBottom: 10 }}>🎥 Video Explanation</strong>
-                <iframe 
-                  src={problem.videoUrl || problem.problem.videoUrl} 
-                  style={{ width: '100%', height: 250, borderRadius: 8, border: 'none' }} 
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                  allowFullScreen 
-                />
-              </div>
-            )}
-            
-            {problemDescriptionHtml && problemDescriptionHtml.length > 10 ? (
-              <div 
-                className="problem-statement-html" 
-                style={{ color: 'var(--text-main)', lineHeight: '1.7', paddingBottom: '60px' }} 
-                dangerouslySetInnerHTML={{ __html: problemDescriptionHtml }} 
-              />
-            ) : (
-              <div style={{ padding: 20, background: 'var(--accent-glow)', borderRadius: 12, border: '1px solid var(--accent-primary)' }}>
-                <p style={{ color: 'var(--text-main)' }}>Problem description unavailable.</p>
-                {externalUrl && (
-                   <a href={externalUrl} target="_blank" rel="noreferrer" style={{ color: 'var(--accent-primary)', fontWeight: 'bold' }}>View External Problem Link ↗</a>
-                )}
-              </div>
-            )}
+            {externalUrl&&<OriginalProblemResource source={externalUrl} native={hasDescription} contest/>}
+            {problemDescriptionHtml?<NativeProblemStatement key={problemIdStr} html={problemDescriptionHtml} source={externalUrl}/>:nativeText?<div style={{color:'var(--text-main)',lineHeight:1.7,whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{nativeText}
+              {(['inputFormat','outputFormat','constraints'] as const).map((field,i)=>typeof problem.problem[field]==='string'&&problem.problem[field].trim()?<section key={field}><h3>{['Input','Output','Constraints'][i]}</h3><p>{problem.problem[field]}</p></section>:null)}
+              </div>:!externalUrl&&<div style={{padding:16,border:'1px solid var(--border-color)',borderRadius:12,background:'var(--bg-card)'}}><strong>Problem description unavailable</strong><p style={{color:'var(--text-muted)'}}>The problem’s editor is still available.</p></div>}
+            <ContestLinkedVideo key={problemIdStr} raw={problem?.videoUrl||problem?.problem?.videoUrl} available={!contest?.isRated||(contest?.status==='ENDED')}/>
           </section>
           
           <section className="workspace-right" style={{ background: 'var(--bg-main)' }}>

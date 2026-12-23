@@ -1,3 +1,5 @@
+import ContestShortlist from '../components/ContestShortlist';
+import {appendSelection} from '../lib/contestSelection';
 import PracticeBreak from '../components/PracticeBreak';
 import AccountCopy from '../components/AccountCopy';
 import Coach from '../components/Coach';
@@ -34,6 +36,7 @@ function Workspace({storage, signedIn, ids, review, preset}:{preset:string; stor
   const [options,setOptions] = useState(()=>preset?{...book.choices,topic:preset}:book.choices);
   const [now,setNow] = useState(()=>new Date());
   const today = localDay(now);
+  const [contestSelection,setContestSelection]=useState<CatalogProblem[]>([]);
   const [tab,setTab] = useState<Tab>(review?'Review':'Today');
   const [shared,setShared] = useState<SetData>();
   const [error,setError] = useState('');
@@ -162,6 +165,7 @@ function Workspace({storage, signedIn, ids, review, preset}:{preset:string; stor
         {notice && <p role="status">{notice}</p>}
         {copy && <label>Copy practice link<input value={copy} readOnly onFocus={e=>e.target.select()}/></label>}
         {tab==='Today' && !ids && data && <p>{LABELS[book.choices.topic]||book.choices.topic} · {Math.max(800,book.choices.target-200)}–{Math.min(3500,book.choices.target+200)} rating{total>0 && total<book.choices.size?' · Only '+total+' available':''}</p>}
+        {(problems.length>0||contestSelection.length>0)&&<ContestShortlist problems={contestSelection} onRemove={id=>setContestSelection(prev=>prev.filter(p=>p.id!==id))} onClear={()=>setContestSelection([])}/>}
         {problems.length>0 && <div className={css.actions}>
           <a href={'/clubs?set='+selection}>Club challenge</a>
           <button onClick={share}>Copy set link</button>
@@ -180,6 +184,7 @@ function Workspace({storage, signedIn, ids, review, preset}:{preset:string; stor
               <a href={problemUrl(p.id)} target="_blank" rel="noreferrer">{p.id} · {p.title} ↗</a><strong>{p.rating}</strong>
             </div>
             <div className={css.actions}>
+              <button aria-pressed={contestSelection.some(c=>c.id===p.id)} disabled={contestSelection.length>=26&&!contestSelection.some(c=>c.id===p.id)} onClick={()=>setContestSelection(prev=>prev.some(c=>c.id===p.id)?prev.filter(c=>c.id!==p.id):appendSelection(prev,[p]))}>{contestSelection.some(c=>c.id===p.id)?'Remove from shortlist':'Select for contest'}</button>
               <button aria-pressed={!!e.done} onClick={()=>mark(p,'complete')}>{e.done?'✓ Done':'Mark done'}</button>
               <button aria-pressed={!!e.saved} onClick={()=>mark(p,'save')}>{e.saved?'Unsave':'Save'}</button>
               {!e.due ? <button onClick={()=>mark(p,'review')}>Review tomorrow</button> : <>
