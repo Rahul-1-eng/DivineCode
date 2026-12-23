@@ -31,3 +31,5 @@ describe('public testcase visibility', () => {
     expect(publicTestcases('{broken')).toEqual([]);
   });
 });
+
+test('only trusted public problem illustration hosts survive sanitization',()=>{const html=safeProblemHtml('<img src="https://espresso.codeforces.com/abc.png" alt="diagram" onerror="alert(1)"><img src="https://espresso.codeforces.com.evil.example/x.png"><img src="data:image/svg+xml,x">');expect(html).toContain('https://espresso.codeforces.com/abc.png');expect(html).toContain('referrerpolicy="no-referrer"');expect(html).not.toContain('onerror');expect(html).not.toContain('evil.example');expect(html).not.toContain('data:image');});

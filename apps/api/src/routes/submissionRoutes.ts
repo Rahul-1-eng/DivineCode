@@ -8,7 +8,8 @@ import { Router } from 'express';
 import { prisma } from '../prisma/client';
 import { executeSubmission } from '../modules/judge/judge0Service';
 import { getContestSubmissions } from '../modules/contests/submissionService';
-import { resolvedViewerFromRequest } from '../modules/contests/contestRules';
+import { resolvedViewerFromRequest,viewerFromRequest } from '../modules/contests/contestRules';
+import { publicTestcases } from '../utils/publicProblemData';
 
 export const submissionRouter = Router();
 
@@ -30,80 +31,60 @@ submissionRouter.get('/contest/:contestId', async (req, res) => {
   }
 });
 
-submissionRouter.post('/run-samples', async (req, res) => {
-  const { problemId, code, language } = req.body;
-
-  if (!problemId || !code || !language) {
-    return res.status(400).json({ error: 'problemId, code, and language are required' });
-  }
-
-  try {
-    let samples = await prisma.testcase.findMany({
-      where: { problemId, isPublic: true, type: 'SAMPLE' },
-      orderBy: { order: 'asc' }
-    });
-
-    if (samples.length === 0) {
-      const aiProblem = await prisma.aiProblemDataset.findUnique({ where: { id: problemId } });
-
-      if (aiProblem && aiProblem.testcases) {
-        try {
-          const parsedCases = typeof aiProblem.testcases === 'string'
-            ? JSON.parse(aiProblem.testcases) : (aiProblem.testcases as any);
-
-          if (Array.isArray(parsedCases) && parsedCases.length > 0) {
-            samples = parsedCases.map((tc: any, idx: number) => ({
-              id: `ai-sample-${idx}`,
-              problemId,
-              input: tc.input || tc.stdin || '',
-              expectedOutput: tc.expectedOutput || tc.output || '',
-              order: idx + 1,
-              type: 'SAMPLE',
-              isPublic: true,
-              createdAt: new Date(),
-              updatedAt: new Date()
-            })) as any;
-          }
-        } catch (jsonErr) {}
-      }
+submissionRouter.post('/run-samples', async (req,res)=>{
+  const {problemId,code,language}=req.body||{};
+  if(typeof problemId!=='string'||!problemId||problemId.length>128||typeof code!=='string'||!code.trim()||code.length>100000||typeof language!=='string'||language.length>32)
+    return res.status(400).json({error:'Valid problemId, code, and language are required'});
+  try{
+    const viewer=viewerFromRequest(req);
+    const contestProblem=await prisma.contestProblem.findUnique({where:{id:problemId},select:{
+      problemId:true,customTestCases:true,isLocked:true,
+      contest:{select:{createdById:true,status:true,startTime:true,endTime:true,participants:{select:{userId:true,isOfficial:true}}}}
+    }});
+    let samples:{id:string;input:string;expectedOutput:string}[]=[];
+    let baseId=problemId;
+    if(contestProblem){
+      const c=contestProblem.contest,t=Date.now(),owner=!!viewer.userId&&viewer.userId===c.createdById;
+      const ended=c.status==='ENDED'||(c.status!=='DRAFT'&&c.status!=='CANCELLED'&&t>=c.endTime.getTime());
+      const started=t>=c.startTime.getTime()&&['RUNNING','FROZEN','SCHEDULED'].includes(c.status);
+      const joined=!!viewer.userId&&c.participants.some(p=>p.userId===viewer.userId&&p.isOfficial);
+      if(!owner&&!ended&&(!started||!joined||contestProblem.isLocked))return res.status(403).json({error:'Contest problem is not available until you have access.'});
+      samples=publicTestcases(contestProblem.customTestCases).map((tc,i)=>({id:'contest-sample-'+i,input:tc.input,expectedOutput:tc.expectedOutput}));
+      baseId=contestProblem.problemId||'';
+    }else{
+      const base=await prisma.problem.findUnique({where:{id:problemId},select:{visibility:true,authorId:true}});
+      if(base&&base.visibility!=='PUBLIC'&&base.authorId!==viewer.userId)return res.status(404).json({error:'Problem not found.'});
     }
-
-    if (samples.length === 0) {
-      return res.status(404).json({ error: 'No sample test cases configured for this problem.' });
+    if(!samples.length&&baseId){
+      const rows=await prisma.testcase.findMany({where:{problemId:baseId,isPublic:true,type:'SAMPLE'},orderBy:{order:'asc'},take:31,select:{id:true,input:true,expectedOutput:true}});
+      samples=rows;
     }
-
-    const evaluations = [];
-    
-    for (const test of samples) {
-      try {
-        const result = await executeSubmission(code, language, test.input, test.expectedOutput);
-        evaluations.push({ 
-          testCaseId: test.id,
-          testCaseNumber: samples.indexOf(test) + 1,
-          input: test.input.substring(0, 100),
-          ...result 
-        });
-      } catch (execErr: any) {
-        evaluations.push({
-          testCaseId: test.id,
-          testCaseNumber: samples.indexOf(test) + 1,
-          verdict: 'RUNTIME_ERROR',
-          compileError: execErr.message
-        });
-      }
+    if(!samples.length&&!contestProblem){
+      const ai=await prisma.aiProblemDataset.findUnique({where:{id:problemId},select:{testcases:true}});
+      if(ai)samples=publicTestcases(ai.testcases).map((tc,i)=>({id:'dataset-sample-'+i,input:tc.input,expectedOutput:tc.expectedOutput}));
     }
-
-    return res.json({ success: true, results: evaluations });
-    
-  } catch (err: any) {
-    return res.status(500).json({ error: err.message || 'Failed to execute code' });
-  }
+    // A run is explicitly bounded to protect the shared free judge; hidden
+    // or unlabelled cases never enter this path.
+    const available=samples.length;
+    samples=samples.filter(s=>typeof s.input==='string'&&typeof s.expectedOutput==='string'&&s.input.length<=64000&&s.expectedOutput.length<=64000).slice(0,12);
+    if(!samples.length)return res.status(404).json({error:'No public sample tests available. Use your own input or the official judge.'});
+    const results=[];
+    for(const [i,test] of samples.entries()){
+      try{
+        const result=await executeSubmission(code,language,test.input,test.expectedOutput);
+        const verdict=result.verdict==='EXECUTED'&&test.expectedOutput===''?((result as any).stdout?.trim()?'WRONG_ANSWER':'ACCEPTED'):result.verdict;
+        results.push({testCaseId:test.id,testCaseNumber:i+1,input:test.input.slice(0,100),...result,verdict});
+        if(result.verdict==='JUDGE_ERROR')break;
+      }catch{results.push({testCaseId:test.id,testCaseNumber:i+1,verdict:'JUDGE_ERROR',compileError:'The judge is temporarily unavailable.'});break;}
+    }
+    return res.json({success:true,results,truncated:results.length<available,availableSamples:available});
+  }catch{return res.status(500).json({error:'Failed to run public samples.'});}
 });
 
 submissionRouter.post('/execute-raw', async (req, res) => {
-  const { code, language, stdin } = req.body;
+  const { code, language, stdin } = req.body || {};
 
-  if (!code || !language) {
+  if (typeof code!=='string'||!code.trim()||code.length>100000||typeof language!=='string'||language.length>32||(stdin!==undefined&&stdin!==null&&(typeof stdin!=='string'||stdin.length>64000))) {
     return res.status(400).json({ error: 'code and language are required' });
   }
 

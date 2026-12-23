@@ -1,3 +1,4 @@
+import {safeProblemSource} from '../lib/practiceResources';
 import {fetchApiResponse, getApiBaseUrlForClient} from '../lib/api';
 /**
  * @file judge.tsx
@@ -51,6 +52,7 @@ function Playground({sample,title,back}:{sample?:ReturnType<typeof example>;titl
   const [testcases,setTestcases]=useState<TestCase[]>(()=>
     (sample?.cases||[{input:'',expectedOutput:''}]).map((item,i)=>({...item,id:String(i+1),output:'',status:'idle'})));
   const [cfUrl, setCfUrl] = useState('');
+  const [externalProblemLink,setExternalProblemLink]=useState('');
   const [imageBase64, setImageBase64] = useState('');
   
   const [isFetchingSamples, setIsFetchingSamples] = useState(false);
@@ -145,33 +147,26 @@ function Playground({sample,title,back}:{sample?:ReturnType<typeof example>;titl
 
   const handleFetchCPHSamples = async () => {
     if (!cfUrl) return toast.error('Enter a URL');
+    const source=safeProblemSource(cfUrl);if(!source)return toast.error('Enter an official HTTPS problem URL.');setExternalProblemLink(source);
     setGlobalLoadingText('Attempting standard extraction...');
     setIsFetchingSamples(true);
     
     try {
       const res = await fetchApiResponse(`${API_V2_BASE_URL}/proxy/problem?url=${encodeURIComponent(cfUrl)}`);
       const data = await res.json();
+      const official=safeProblemSource(data.url)||safeProblemSource(cfUrl);
+      if(official)setExternalProblemLink(official);
       if (data.requiresRedirect) {
-         toast.error("Extraction failed. Redirecting to problem page...");
-         window.open(data.url, '_blank');
+         toast.error("Public samples are unavailable here. Open the official problem or enter your own test cases.");
          return;
       }
-
-      if (!res.ok || !data.html) throw new Error();
-      
-      const parser = new DOMParser();
-      const doc = parser.parseFromString(data.html, 'text/html');
-      const inputNodes = Array.from(doc.querySelectorAll('.input pre')).map(el => el.textContent?.trim() || '');
-      const outputNodes = Array.from(doc.querySelectorAll('.output pre')).map(el => el.textContent?.trim() || '');
-      
-      const newCases: TestCase[] = inputNodes.map((inp, idx) => ({
-        id: Date.now().toString() + idx, input: inp, expectedOutput: outputNodes[idx] || '', output: '', status: 'idle' as const
-      }));
+      if (!res.ok || !Array.isArray(data.testcases)) throw new Error();
+      const newCases:TestCase[]=data.testcases.filter((c:any)=>c&&typeof c.input==='string'&&typeof c.expectedOutput==='string').slice(0,30).map((c:any,i:number)=>({id:Date.now().toString()+i,input:c.input,expectedOutput:c.expectedOutput,output:'',status:'idle' as const}));
+      if(!newCases.length){toast.error("No public sample tests found. Your current tests were preserved.");return;}
       setTestcases(newCases);
-      toast.success("Extraction successful!");
-      
+      toast.success(newCases.length+" public sample cases loaded.");
     } catch (error) {
-      toast.error("Extraction failed. Try the AI tab.");
+      toast.error("Public examples unavailable. Enter your own cases or open the official source.");
     } finally {
       setIsFetchingSamples(false);
     }
@@ -262,7 +257,7 @@ function Playground({sample,title,back}:{sample?:ReturnType<typeof example>;titl
               <>
                 <div style={{ padding: 15, background: 'var(--bg-panel-solid)' }}>
                   <div style={{ display: 'flex', gap: 10 }}>
-                    <input aria-label="Problem URL" type="text" value={cfUrl} onChange={(e) => setCfUrl(e.target.value)} placeholder="Paste any problem URL..." style={inputBox} />
+                    <input aria-label="Problem URL" type="text" value={cfUrl} onChange={(e) => setCfUrl(e.target.value)} placeholder="Paste any problem URL..." style={inputBox} />{externalProblemLink&&<a href={externalProblemLink} target="_blank" rel="noopener noreferrer" style={{color:'var(--accent-primary)',fontWeight:700}}>Open official problem ↗</a>}
                     <button disabled={busy} onClick={handleFetchCPHSamples} style={fetchBtn}>Extract Data</button>
                   </div>
                 </div>

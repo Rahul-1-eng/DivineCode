@@ -1,4 +1,4 @@
-const CACHE_KEY = 'divinecode:community-problems:v1';
+const CACHE_KEY = 'divinecode:community-problems:v2';
 const CACHE_TTL_SECONDS = 60;
 
 export interface CommunityProblemCacheClient {

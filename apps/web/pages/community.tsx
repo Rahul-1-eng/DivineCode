@@ -6,6 +6,8 @@ import {getApiBaseUrlForClient} from '../lib/api';
  */
 
 import { CSSProperties, useEffect, useState } from 'react';
+import CommunityVideo from '../components/CommunityVideo';
+import { filterTutorials, normalizeTutorial, recentVideoSearch, tutorialTopics, updateTutorialFeed, Tutorial } from '../lib/communityVideo';
 import { useSession } from 'next-auth/react';
 import { io } from 'socket.io-client';
 import toast, { Toaster } from 'react-hot-toast';
@@ -15,10 +17,20 @@ import { fetchApi } from '../lib/api';
 const API_BASE_URL = getApiBaseUrlForClient();
 
 export default function CommunityHubPage() {
-  const { data: session } = useSession();
+  const { data: session, status } = useSession();
   
-  const [posts, setPosts] = useState<any[]>([]);
+  const [posts, setPosts] = useState<Tutorial[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError,setLoadError]=useState('');
+  const [connected,setConnected]=useState(false);
+  const [query,setQuery]=useState('');
+  const [topic,setTopic]=useState('');
+  const [videoOnly,setVideoOnly]=useState(false);
+  const [visibleCount,setVisibleCount]=useState(12);
+  const [playingId,setPlayingId]=useState<string|null>(null);
+  const filteredPosts=filterTutorials(posts,query,topic,videoOnly);
+  const viewerId=(session?.user as {id?:string}|undefined)?.id;
+
   
   const [showUploadModal, setShowUploadModal] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -45,18 +57,21 @@ export default function CommunityHubPage() {
   };
 
   useEffect(() => {
-    loadCommunityPosts();
-    loadLiveRooms();
+    void loadCommunityPosts();
+    let wasConnected=false;
+    const socket = io(API_BASE_URL, { transports: ['websocket', 'polling'], reconnection: true, reconnectionAttempts: 8, reconnectionDelayMax: 10000, timeout: 10000 });
+    socket.on('connect',()=>{
+      setConnected(true);
+      if(wasConnected)void loadCommunityPosts();
+      wasConnected=true;
+    });
+    socket.on('disconnect',()=>setConnected(false));
+    socket.on('connect_error',()=>setConnected(false));
 
-    const socket = io(API_BASE_URL, { transports: ['websocket', 'polling'], reconnection: true, reconnectionDelayMax: 5000, timeout: 10000 });
 
-    socket.on('new_community_post', (post) => {
-      setPosts(prev => {
-        if (prev.find(p => p.id === post.id)) {
-            return prev.map(p => p.id === post.id ? post : p);
-        }
-        return [post, ...prev];
-      });
+    socket.on('new_community_post', (raw) => {
+      const post=normalizeTutorial(raw);
+      if(post)setPosts(prev=>updateTutorialFeed(prev,post));
     });
 
     socket.on('post_deleted', ({ id }) => {
@@ -74,6 +89,8 @@ export default function CommunityHubPage() {
 
     return () => { socket.disconnect(); };
   }, []);
+  useEffect(()=>{if(status==='authenticated')void loadLiveRooms();else if(status==='unauthenticated'){setMyRoomId(null);}},[status,viewerId]);
+  useEffect(()=>{setVisibleCount(12);setPlayingId(null);},[query,topic,videoOnly]);
 
   const openGoLive = async () => {
     if (!session?.user?.email) return toast.error('Sign in to go live.');
@@ -109,13 +126,13 @@ export default function CommunityHubPage() {
   };
 
   const loadCommunityPosts = async () => {
-    setLoading(true);
+    setLoading(true);setLoadError('');
     try {
       const data = await fetchApi('/api/v2/community/problems', { requireAuth: false });
-      setPosts(Array.isArray(data) ? data : []);
-    } catch (err: any) {
-      console.error("[Community Hub]: Fetch error:", err);
-      toast.error("Failed to load community hub: " + err.message);
+      if(!Array.isArray(data))throw new Error('Invalid tutorial list.');
+      setPosts(data.map(normalizeTutorial).filter((p):p is Tutorial=>p!==null).slice(0,50));
+    } catch {
+      setLoadError('The community library could not refresh. Try again. Previously loaded tutorials remain available.');
     } finally {
       setLoading(false);
     }
@@ -156,6 +173,7 @@ export default function CommunityHubPage() {
         body: JSON.stringify(payload)
       });
 
+      const post=normalizeTutorial(data?.post);if(post)setPosts(prev=>updateTutorialFeed(prev,post));
       toast.success(isEditing ? "Tutorial Updated!" : "Tutorial Published!");
       setShowUploadModal(false);
     } catch (err: any) {
@@ -174,21 +192,11 @@ export default function CommunityHubPage() {
         method: 'DELETE'
       });
       
+      setPosts(prev=>prev.filter(post=>post.id!==postId));
       toast.success("Tutorial deleted.");
     } catch (err: any) {
       toast.error(err.message || "Failed to delete post.");
     }
-  };
-
-  const getYouTubeEmbedUrl = (url: string) => {
-    let videoId = '';
-    const regex = /(?:youtube\.com\/(?:[^\/]+\/.+\/|(?:v|e(?:mbed)?)\/|.*[?&]v=)|youtu\.be\/)([^"&?\/\s]{11})/i;
-    const match = url.match(regex);
-    if (match && match[1]) {
-      videoId = match[1];
-      return `https://www.youtube.com/embed/${videoId}`;
-    }
-    return url; 
   };
 
   return (
@@ -275,16 +283,34 @@ export default function CommunityHubPage() {
           )}
         </section>
 
-        {loading ? (
-          <div className="hub-empty" style={{ textAlign: 'center', padding: 100, color: 'var(--text-muted)' }}>Loading videos...</div>
-        ) : posts.length === 0 ? (
-          <div className="hub-empty" style={{ textAlign: 'center', padding: 100, background: 'var(--bg-panel)', borderRadius: 24, border: '1px solid var(--border-color)', color: 'var(--text-muted)' }}>
-            No community videos uploaded yet. Be the first!
+        <section aria-labelledby="tutorial-library" style={{marginBottom:20,padding:'clamp(16px,3vw,24px)',border:'1px solid var(--border-color)',borderRadius:20,background:'var(--bg-panel-solid)'}}>
+          <div style={{display:'flex',gap:12,flexWrap:'wrap',justifyContent:'space-between',alignItems:'center'}}>
+            <div><h2 id="tutorial-library" style={{margin:'0 0 6px',fontSize:24}}>Discover useful tutorials</h2><p style={{color:'var(--text-muted)',margin:0,lineHeight:1.6}}>Newest approved community submissions appear first. Search by title, topic or author. Videos load only when you choose to play them.</p></div>
+            <span role="status" style={{...tag,color:connected?'var(--tone-positive)':'var(--text-muted)'}}>{connected?'● Live updates connected':'○ Live updates reconnecting'}</span>
+          </div>
+          <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(200px,100%),1fr))',gap:12,marginTop:16}}>
+            <label>Search tutorials<input value={query} maxLength={100} onChange={e=>setQuery(e.target.value)} placeholder="Graphs, DP, system design…" style={input}/></label>
+            <label>Topic<select value={topic} onChange={e=>setTopic(e.target.value)} style={input}><option value="">All topics</option>{tutorialTopics.map(t=><option key={t.id} value={t.id}>{t.label}</option>)}</select></label>
+          </div>
+          <div style={{display:'flex',flexWrap:'wrap',gap:10,alignItems:'center',marginTop:12}}>
+            <label style={{display:'flex',gap:8,alignItems:'center',minHeight:44}}><input type="checkbox" checked={videoOnly} onChange={e=>setVideoOnly(e.target.checked)}/> Video tutorials only</label>
+            <button type="button" style={ghostBtn} disabled={loading} onClick={()=>void loadCommunityPosts()}>{loading?'Refreshing…':'Refresh newest'}</button>
+            <a href={recentVideoSearch(query,topic)} target="_blank" rel="noopener noreferrer" style={ghostBtn}>Find more on YouTube ↗</a>
+            {(query||topic||videoOnly)&&<button type="button" style={ghostBtn} onClick={()=>{setQuery('');setTopic('');setVideoOnly(false)}}>Clear filters</button>}
+          </div>
+          <p role="status" style={{marginBottom:0,color:'var(--text-muted)',fontSize:13}}>{filteredPosts.length} matching tutorial{filteredPosts.length!==1?'s':''} in the latest {posts.length} approved posts. External searches are not verified or automatically published.</p>
+          {loadError&&<p role="alert" style={{color:'var(--tone-danger)'}}>{loadError}</p>}
+        </section>
+        {loading&&posts.length===0 ? (
+          <div role="status" className="hub-empty" style={{textAlign:'center',padding:60,color:'var(--text-muted)'}}>Loading videos...</div>
+        ) : filteredPosts.length === 0 ? (
+          <div className="hub-empty" style={{textAlign:'center',padding:60,background:'var(--bg-panel)',borderRadius:24,border:'1px solid var(--border-color)',color:'var(--text-muted)'}}>
+            {loadError?'Unable to refresh tutorials.':posts.length?'No tutorials match these filters.':'No community videos uploaded yet. Be the first!'}
           </div>
         ) : (
           <div className="tutorial-grid" style={grid}>
-            {posts.map(post => {
-              const isAuthor = session?.user?.email && post.author?.email && session.user.email === post.author.email;
+            {filteredPosts.slice(0,visibleCount).map(post => {
+              const isAuthor = !!viewerId && (post.authorId===viewerId || post.author?.id===viewerId);
               return (
                 <div key={post.id} style={{ ...card, position: 'relative' }}>
                   
@@ -305,22 +331,7 @@ export default function CommunityHubPage() {
                     </div>
                   )}
                   
-                  {post.videoUrl ? (
-                    <div style={videoContainer}>
-                      <iframe
-                        src={getYouTubeEmbedUrl(post.videoUrl)}
-                        title={post.title}
-                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                        allowFullScreen
-                        style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', border: 'none', borderRadius: '16px 16px 0 0' }}
-                      />
-                    </div>
-                  ) : (
-                    <div style={{ ...videoContainer, background: 'var(--bg-card)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      <span style={{ color: 'var(--text-muted)' }}>No Video Attached</span>
-                    </div>
-                  )}
-                  
+                  <CommunityVideo url={post.videoUrl} title={post.title||'Tutorial'} active={playingId===post.id} onToggle={()=>setPlayingId(id=>id===post.id?null:post.id)}/>
                   <div style={{ padding: 20, flex: 1, display: 'flex', flexDirection: 'column' }}>
                     <h3 style={{ margin: '0 0 4px 0', color: 'var(--text-main)', fontSize: 18 }}>{post.title}</h3>
                     <div style={{ color: 'var(--accent-primary)', fontSize: 12, marginBottom: 8, fontWeight: 'bold' }}>
@@ -341,6 +352,7 @@ export default function CommunityHubPage() {
             })}
           </div>
         )}
+        {filteredPosts.length>visibleCount&&<div style={{display:'flex',justifyContent:'center',marginTop:20}}><button style={button} onClick={()=>setVisibleCount(n=>n+12)}>Show more tutorials ({filteredPosts.length-visibleCount} remaining)</button></div>}
       </section>
 
       {showGoLive && (
