@@ -398,6 +398,10 @@ export default function PracticePage() {
           </div>
         )}
 
+        <section aria-label="Personalized practice roadmap" style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:14,flexWrap:'wrap',marginBottom:20,padding:'16px 18px',border:'1px solid var(--border-color)',borderRadius:16,background:'var(--bg-panel-solid)'}}>
+          <div><strong style={{fontSize:18,color:'var(--text-main)'}}>Not sure what to practice next?</strong><p style={{margin:'5px 0',color:'var(--text-muted)'}}>Choose a learning goal, see topic milestones and build a personalized daily set.</p></div>
+          <a href="/training#learning-compass" style={{...pill,color:'var(--accent-primary)',fontWeight:700,textDecoration:'none'}}>Open Learning Compass →</a>
+        </section>
         {/* Master Tab Bar */}
         <div style={{ display: 'flex', gap: 15, marginBottom: 25, borderBottom: '1px solid var(--border-color)', paddingBottom: 15, overflowX: 'auto', whiteSpace: 'nowrap' }}>
           <button onClick={() => setActiveTab('coding')} style={activeTab === 'coding' ? activeTabStyle : inactiveTabStyle}>Terminal & Coding Problems</button>

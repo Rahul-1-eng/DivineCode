@@ -1,9 +1,10 @@
 import PracticeBreak from '../components/PracticeBreak';
 import AccountCopy from '../components/AccountCopy';
 import Coach from '../components/Coach';
-import SkillPassport from '../components/SkillPassport';
+import SkillPassport, {Report} from '../components/SkillPassport';
+import LearningCompass from '../components/LearningCompass';
 import learning from '../components/Learning.module.css';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { useRouter } from 'next/router';
 import { fetchApi } from '../lib/api';
@@ -28,6 +29,8 @@ export default function Training() {
 
 function Workspace({storage, signedIn, ids, review, preset}:{preset:string; storage:string; signedIn:boolean; ids:string; review:boolean}) {
   const [book,setBook] = useState(() => readNotebook(storage));
+  const [evidence,setEvidence]=useState<Report>();
+  const evidenceRows=useMemo(()=>evidence?[...evidence.topics,...evidence.focus]:undefined,[evidence]);
   const [options,setOptions] = useState(()=>preset?{...book.choices,topic:preset}:book.choices);
   const [now,setNow] = useState(()=>new Date());
   const today = localDay(now);
@@ -129,7 +132,8 @@ function Workspace({storage, signedIn, ids, review, preset}:{preset:string; stor
       </div>
       <Skyline hour={now.getHours()+now.getMinutes()/60} progress={total ? done/total : 0}/>
     </header>
-    {signedIn && !ids && <SkillPassport/>}
+    {!ids && <LearningCompass book={book} data={data} evidence={evidenceRows} storage={storage} today={today} signedIn={signedIn} busy={busy} start={(topic,target,size)=>{build({...options,topic,target,size});document.getElementById('practice-problems')?.scrollIntoView({block:'start'});}} review={()=>{setTab('Review');document.getElementById('practice-problems')?.scrollIntoView({block:'start'});}}/>}
+    {signedIn && !ids && <SkillPassport onEvidence={setEvidence}/>}
     {!ids && <Coach book={book} data={data} start={(topic,target,size)=>build({...options,topic,target,size})}/>}
     {signedIn && !ids && <AccountCopy kind="notebook" value={{choices:book.choices,entries:book.entries}} restore={copy=>{
       active.current?.abort();persist(copy);setOptions(copy.choices);setTab('Today');void load(copy.choices);
@@ -149,7 +153,7 @@ function Workspace({storage, signedIn, ids, review, preset}:{preset:string; stor
         <button className={css.primary} disabled={busy}>Build set</button>
       </form>}
     <div className={css.grid}>
-      <section className={css.panel} aria-label="Practice problems">
+      <section id="practice-problems" className={css.panel} aria-label="Practice problems">
         <div className={css.tabs}>{tabs.filter(t=>!ids || t!=='Retry').map(t=><button key={t} aria-pressed={tab===t} onClick={()=>{setTab(t);setCopy('');setNotice('');}}>{ids&&t==='Today'?'Shared':t}{t==='Review'&&due>0?' ('+due+')':''}</button>)}</div>
         {busy && <p role="status">Looking up rated Codeforces problems…</p>}
         {error && <p role="alert">{error} <a href="/status" target="_blank" rel="noreferrer">Check connection ↗</a> <button disabled={busy} onClick={()=>load(options)}>Try again</button></p>}
