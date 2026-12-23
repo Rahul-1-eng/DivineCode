@@ -203,6 +203,7 @@ export default function Home() {
         .dc-home-hero:before{content:"";height:3px;position:absolute;top:0;left:0;right:0;background:var(--dc-line)}
         .dc-home-hero .hero-container{position:relative}
         .dc-home-hero .hero-left{min-width:0}
+        .dc-home-side{display:grid;align-content:start;min-width:0;gap:0}
         .dc-home-hero .dc-headline{line-height:1.025!important}
         .dc-brand-kicker{display:inline-flex;gap:8px;align-items:center}
         .dc-brand-kicker:before{content:"";height:8px;width:8px;background:var(--accent-primary);transform:rotate(45deg);border-radius:2px}
@@ -256,7 +257,7 @@ export default function Home() {
         @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .4; } } 
         .skeleton-pulse { animation: pulse 1.5s cubic-bezier(0.4, 0, 0.6, 1) infinite; }
         
-        .hero-container { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:clamp(24px,4vw,54px);align-items:center; }
+        .hero-container { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:clamp(24px,4vw,54px);align-items:start; }
         .button-group a { box-sizing:border-box; }
         .nav-items details[open] { z-index:150 !important; }
         @media (max-width: 900px) { .hero-container {grid-template-columns:minmax(0,1fr)} }
@@ -382,10 +383,9 @@ export default function Home() {
                   <span aria-hidden="true">→</span>
                 </Link>
                 <p className="dc-note"><strong>Practice note</strong> {quoteOfTheDay}</p>
-                <MotivationPreview />
               </div>
 
-              <Today />
+              <div className="dc-home-side"><Today /><MotivationPreview /></div>
             </div>
             <div style={{marginTop:session ? 28 : 0}}>
               <div className="hero-right">

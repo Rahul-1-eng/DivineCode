@@ -75,3 +75,18 @@ test('homepage teaser opens a short film only on request', async({page})=>{
   await expect(teaser.locator('video')).toHaveCount(0);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
 });
+
+test('Today landscape and motivation align at the start of the hero without a blank gap',async({page})=>{
+  await page.clock.setFixedTime(new Date('2026-12-24T06:00:00Z'));
+  await page.goto('/');
+  const left=page.locator('.hero-left');
+  const today=page.getByRole('complementary',{name:'Today at DivineCode'});
+  const teaser=page.getByRole('region',{name:'Daily motivation'});
+  await expect(today).toBeVisible();
+  await expect(teaser).toBeVisible();
+  const a=(await left.boundingBox())!,b=(await today.boundingBox())!,c=(await teaser.boundingBox())!;
+  if(page.viewportSize()!.width>900)expect(Math.abs(a.y-b.y)).toBeLessThanOrEqual(3);
+  else expect(b.y-(a.y+a.height)).toBeLessThanOrEqual(36);
+  expect(c.y-(b.y+b.height)).toBeLessThanOrEqual(25);
+  expect(c.y).toBeGreaterThanOrEqual(b.y+b.height-1);
+});
