@@ -18,6 +18,7 @@ import { getSharedRedisConnection } from '../queues/redis';
 import { canManageContest, sanitizeContestForViewer, viewerFromRequest } from '../modules/contests/contestRules';
 import { revokeContestChat } from '../modules/contests/contestSocketService';
 import { discoverVideos, videoDiscoveryKey } from '../modules/problems/videoDiscoveryCache';
+import { officialVideoSearch, videoSearchEnabled } from '../modules/problems/officialVideoSearch';
 import { recruiterRouter } from './recruiterRoutes';
 import { randomUUID } from 'crypto';
 import { 
@@ -711,31 +712,14 @@ export function mountV2Routes(app: Express, io: Server) {
     res.json(result);
   });
 
-  // Resolves the top embeddable YouTube videos for a query by scraping the
-  // public search page (no API key). Powers in-screen video solutions in the
-  // workspace instead of bouncing users out to youtube.com.
+  // Only the documented YouTube Data API is used when a dedicated key is
+  // configured. Otherwise the UI presents a normal official search link.
   router.get('/proxy/youtube-search', rateLimit({windowMs:60_000,limit:20,standardHeaders:true,legacyHeaders:false}), async (req, res) => {
     const q=req.query.q;
     if(!videoDiscoveryKey(q))return res.status(400).json({error:'A short search query is required'});
-    const videos=await discoverVideos(q,async(query)=>{
-      // Existing best-effort public search. No credentials or bypass attempts;
-      // empty/blocked results lead to the official search link.
-      const {data}=await axios.get(`https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`,{
-        headers:{'User-Agent':'Mozilla/5.0 (compatible; DivineCode video discovery)','Accept-Language':'en'},
-        timeout:8000,maxRedirects:0,maxContentLength:2*1024*1024
-      });
-      if(typeof data!=='string')return [];
-      const results:{videoId:string;title:string}[]=[], seen=new Set<string>();
-      const re=/"videoRenderer":\{"videoId":"([\w-]{11})".{0,1200}?"title":\{"runs":\[\{"text":"((?:[^"\\]|\\.)*)"/g;
-      let m:RegExpExecArray|null;
-      while((m=re.exec(data))&&results.length<6){
-        if(seen.has(m[1]))continue;seen.add(m[1]);
-        let title=m[2];try{title=JSON.parse(`"${m[2]}"`);}catch{}
-        results.push({videoId:m[1],title});
-      }
-      return results;
-    });
-    res.json({success:videos.length>0,videos});
+    if(!videoSearchEnabled())return res.json({success:false,videos:[],mode:'official-link'});
+    const videos=await discoverVideos(q,officialVideoSearch);
+    res.json({success:videos.length>0,videos,mode:'youtube-data-api'});
   });
 
   router.get('/problems/catalog', rateLimit({ windowMs: 60_000, limit: 40, standardHeaders: true, legacyHeaders: false }), asyncRoute(async (req, res) => {
