@@ -6,6 +6,7 @@ import {groups,prioritizedFeatures,searchKey} from '../lib/destinations';
 import css from './Explore.module.css';
 
 const icons:Record<string,string>={
+  '/career':'M3 7h18v14H3ZM8 7V3h8v4M3 12h18M10 12v3h4v-3',
   '/studio':'M3 5h18v14H3ZM9 9l7 3-7 3ZM8 22h8',
   '/daily-arena':'M7 3v4M17 3v4M3 9h18M4 6h16v15H4ZM8 14l3 3 5-6',
   '/brahmastras':'M4 20L20 4M14 4h6v6M4 8q12 0 12 12M4 8v12h12M8 16v-3M8 16h3',

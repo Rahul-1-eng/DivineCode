@@ -333,3 +333,7 @@ This project is licensed under the MIT License. Feel free to use, modify, and di
 *"May knowledge, perseverance, and humility guide every line of code."*
 
 </div>
+
+### V19 · Career Compass
+
+Private role-based preparation for software engineering, machine learning & AI, and backend/platform engineering. Use the checklist with the existing practice, résumé and interview tools; opt in to load recent internal judged evidence and copy a minimal summary. See [V19 privacy and evidence](docs/V19_CAREER_COMPASS.md).
