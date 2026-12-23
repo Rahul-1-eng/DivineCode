@@ -277,6 +277,7 @@ export default function AiRecruiterGateway() {
                   <span><strong>Free interview warm-up</strong><small>Two timed prompts · No sign-in or coins</small></span>
                   <span style={{marginLeft:'auto'}} aria-hidden="true">→</span>
                 </Link>
+                <p><Link style={{color:'var(--accent-primary)',fontWeight:650}} href="/studio#career-signals" prefetch={false}>Explore recruiter-aligned skills and visual lessons →</Link></p>
                 <InterviewHistory/>
                 <p><Link style={{color:'var(--accent-primary)',fontWeight:650}} href="/resume" prefetch={false}>Review my résumé before the interview →</Link></p>
               </div>

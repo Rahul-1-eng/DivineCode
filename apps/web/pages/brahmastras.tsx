@@ -137,6 +137,7 @@ function Studio({storage,initial,shared}:{storage:string;initial?:Pattern;shared
         <span className={s.kicker}>DivineCode <span> &nbsp; / &nbsp; Algorithm practice</span></span>
         <h1>Brahmastras</h1>
         <p>Learn six patterns by solving small problems. Watch each move, then try it yourself.</p>
+        <p><a href="/studio" style={{color:'var(--accent-primary)'}}>Explore narrated system design and AI lessons →</a></p>
         {!sprint&&<button className={s.gold} onClick={launch}>Start Arjun’s sprint <span aria-hidden="true">↗</span></button>}
         <small>{sprint?'Arjun’s sprint · ':''}3 timed questions · Unrated</small>
       </div>

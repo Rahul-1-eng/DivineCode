@@ -189,3 +189,49 @@ test('Daily Arena is additive, accessible, private, and persists a correct guest
   await page.setViewportSize({width:390,height:844});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
 });
+
+test('Engineering Studio preserves free accessible video, transcript, steps, quizzes and career navigation',async({page})=>{
+  await page.goto('/studio');
+  await expect(page.getByRole('heading',{name:/See how it works/})).toBeVisible();
+  await expect(page.getByLabel('Cache aside narrated video lesson')).toHaveAttribute('preload','none');
+  await page.getByRole('button',{name:'Listen only'}).click();
+  await expect(page.getByLabel('Cache aside audio-only narration')).toBeVisible();
+  await expect(page.locator('video')).toHaveCount(0);
+  await page.getByRole('button',{name:'Read only'}).click();
+  await expect(page.getByText('Read-only mode. No media is downloaded.')).toBeVisible();
+  await page.getByText('Read the full transcript').click();
+  await expect(page.getByText('A client requests data. The service first looks for a cached copy.')).toBeVisible();
+  await page.getByRole('button',{name:'Next',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'Miss: read and fill'})).toBeVisible();
+  await page.getByRole('radio',{name:'Cache expiry or invalidation'}).check();
+  await page.getByRole('button',{name:'Check my understanding'}).click();
+  await expect(page.getByText('Correct.',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:/Grounded AI with RAG/}).click();
+  await expect(page.getByLabel('Grounded AI with RAG narrated video lesson')).toBeVisible();
+  await page.getByRole('button',{name:'AI engineering',exact:true}).click();
+  await expect(page.getByText('Grounding and privacy')).toBeVisible();
+  await page.setViewportSize({width:390,height:844});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+});
+
+test('Recruiter directory searches real fixture fields and filters without contacting or booking anyone',async({page})=>{
+  await page.route('**/api/auth/session',r=>r.fulfill({json:{user:{id:'fixture-user',name:'Fixture',email:'fixture@example.invalid'},expires:'2099-01-01T00:00:00Z'}}));
+  await page.route('**/api/auth/api-token',r=>r.fulfill({json:{token:'fixture-token'}}));
+  await page.route('**/api/v2/recruiter/human-recruiters',r=>r.fulfill({headers,json:{recruiters:[
+    {id:'a',name:'Fixture Asha',title:'Backend engineer',company:'Sample One',expertise:['DSA','System Design'],feeInr:300,platformFeeInr:50,totalInr:350},
+    {id:'b',name:'Fixture Mira',title:'ML engineer',company:'Sample Two',expertise:['AI'],feeInr:200,platformFeeInr:50,totalInr:250}
+  ]}}));
+  await page.route('**/api/v2/recruiter/bookings',r=>{if(r.request().method()!=='GET'&&r.request().method()!=='OPTIONS')throw new Error('No booking writes permitted in directory fixture');return r.fulfill({headers,json:{bookings:[]}});});
+  await page.goto('/recruiter/book');
+  await expect(page.getByText('2 of 2 listed recruiters')).toBeVisible();
+  await page.getByLabel('Search recruiters').fill('backend');
+  await expect(page.getByText('1 of 2 listed recruiters')).toBeVisible();
+  await expect(page.getByText('Fixture Asha',{exact:true})).toBeVisible();
+  await expect(page.getByText('Fixture Mira',{exact:true})).toHaveCount(0);
+  await page.getByRole('button',{name:'Clear filters'}).click();await page.getByLabel('Recruiter specialty').selectOption('AI');
+  await expect(page.getByText('Fixture Mira',{exact:true})).toBeVisible();await page.getByRole('button',{name:'Clear filters'}).click();
+  await page.getByLabel('Sort recruiters').selectOption('fee-low');
+  await expect(page.getByText('Fixture Mira',{exact:true})).toBeVisible();
+  await page.getByLabel('Search recruiters').fill('not-listed');
+  await expect(page.getByText(/No listed recruiters match these filters/)).toBeVisible();
+});

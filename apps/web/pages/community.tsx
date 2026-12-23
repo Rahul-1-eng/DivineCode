@@ -227,6 +227,10 @@ export default function CommunityHubPage() {
           <p style={{ color: 'var(--text-muted)', maxWidth: 600 }}>Watch algorithms broken down by top competitive programmers in the community, go live to discuss contest problems face to face, or share your own approaches to earn profile badges.</p>
         </div>
 
+        <section style={{marginBottom:28,padding:18,border:'1px solid var(--border-color)',borderRadius:14,background:'var(--bg-panel-solid)'}}>
+          <strong>Original DivineCode micro-lessons</strong><p style={{color:'var(--text-muted)'}}>Watch narrated explainers on caching, job queues and grounded AI with captions and practice questions.</p>
+          <a href="/studio" style={{color:'var(--accent-primary)',fontWeight:700}}>Open Engineering Studio →</a>
+        </section>
         {/* DivineLive — who's streaming right now */}
         <section style={{ marginBottom: 40 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>

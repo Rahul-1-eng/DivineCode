@@ -434,6 +434,11 @@ export default function Home() {
           </div>
         </section>
 
+        <section aria-label="Engineering Studio" style={{maxWidth:1200,margin:'24px auto 0'}}>
+          <Link href="/studio" prefetch={false} className="dc-daily-arena">
+            <span className="dc-daily-badge"><Icon name="code" size={19}/></span><span><strong>Engineering Studio · Watch, explore, explain</strong><small>Free narrated mini-lessons on system design and AI. Interactive walkthroughs, captions and career guidance.</small></span><span aria-hidden="true">→</span>
+          </Link>
+        </section>
         <Explore {...shortcuts}/>
       </main>
 

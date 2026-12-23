@@ -12,6 +12,7 @@ import { useSession } from 'next-auth/react';
 import { motion, AnimatePresence } from 'framer-motion';
 import toast, { Toaster } from 'react-hot-toast';
 import { fetchApi } from '../../lib/api';
+import { directorySpecialties, findRecruiters, DirectorySort } from '../../lib/recruiterDirectory';
 
 // Razorpay Checkout ships as a plain script; one load serves every payment.
 let razorpayScript: Promise<void> | null = null;
@@ -54,19 +55,19 @@ function RecruiterFormFields({ form, setForm }: { form: any; setForm: (updater: 
     setForm((prev: any) => ({ ...prev, [key]: e.target.value }));
   return (
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: 12 }}>
-      <input placeholder="Full name" value={form.name} onChange={set('name')} style={STYLES.input} />
-      <input placeholder="Title (e.g. Senior SWE)" value={form.title} onChange={set('title')} style={STYLES.input} />
-      <input placeholder="Company (e.g. ex-Google)" value={form.company} onChange={set('company')} style={STYLES.input} />
-      <input placeholder="Expertise, comma separated (DSA, System Design)" value={form.expertise} onChange={set('expertise')} style={STYLES.input} />
-      <input placeholder="Per-session fee (INR)" type="number" min={1} value={form.feeInr} onChange={set('feeInr')} style={STYLES.input} />
-      <input placeholder="Contact number (kept private, admin only)" value={form.contactPhone} onChange={set('contactPhone')} style={STYLES.input} />
-      <textarea
+      <label>Full name<input aria-label="Full name" placeholder="Full name" value={form.name} onChange={set('name')} style={STYLES.input} /></label>
+      <label>Professional title<input aria-label="Professional title" placeholder="Title (e.g. Senior SWE)" value={form.title} onChange={set('title')} style={STYLES.input} /></label>
+      <label>Company<input aria-label="Company" placeholder="Company (e.g. ex-Google)" value={form.company} onChange={set('company')} style={STYLES.input} /></label>
+      <label>Expertise, comma separated<input aria-label="Expertise, comma separated" placeholder="DSA, System Design" value={form.expertise} onChange={set('expertise')} style={STYLES.input} /></label>
+      <label>Per-session fee (INR)<input aria-label="Per-session fee in INR" placeholder="Per-session fee (INR)" type="number" min={1} value={form.feeInr} onChange={set('feeInr')} style={STYLES.input} /></label>
+      <label>Private contact number<input aria-label="Private recruiter contact number" placeholder="Contact number (kept private, admin only)" value={form.contactPhone} onChange={set('contactPhone')} style={STYLES.input} /></label>
+      <label style={{gridColumn:'1 / -1'}}>Recruiter biography<textarea aria-label="Recruiter biography"
         placeholder="Short bio — your background and what you interview candidates on"
         value={form.bio}
         onChange={set('bio')}
         rows={3}
-        style={{ ...STYLES.input, gridColumn: '1 / -1', resize: 'vertical', fontFamily: 'inherit' }}
-      />
+        style={{ ...STYLES.input, resize: 'vertical', fontFamily: 'inherit' }}
+      /></label>
     </div>
   );
 }
@@ -82,6 +83,9 @@ function BookingWorkspace() {
   const router = useRouter();
 
   const [recruiters, setRecruiters] = useState<any[]>([]);
+  const [recruiterQuery, setRecruiterQuery] = useState('');
+  const [recruiterSpecialty, setRecruiterSpecialty] = useState('');
+  const [recruiterSort, setRecruiterSort] = useState<DirectorySort>('listed');
   const [bookings, setBookings] = useState<any[]>([]);
   const [assignedBookings, setAssignedBookings] = useState<any[]>([]);
   const [isAdmin, setIsAdmin] = useState(false);
@@ -90,6 +94,9 @@ function BookingWorkspace() {
   const [razorpayAvailable, setRazorpayAvailable] = useState(false);
   const [luckyDeal, setLuckyDeal] = useState<any>(null);
   const [payingBookingId, setPayingBookingId] = useState<string | null>(null);
+
+  const matchingRecruiters=findRecruiters(recruiters,recruiterQuery,recruiterSpecialty,recruiterSort);
+  const specialtyOptions=directorySpecialties(recruiters);
 
   // Booking flow state
   const [selected, setSelected] = useState<any>(null);
@@ -449,15 +456,28 @@ function BookingWorkspace() {
         {/* Recruiter Directory */}
         <section style={STYLES.panel}>
           <h2 style={STYLES.sectionTitle}>Available Recruiters</h2>
+          {loaded&&<div style={{display:'grid',gap:12,marginBottom:18}}>
+            <p style={{margin:0,color:'var(--text-muted)',lineHeight:1.6}}>Find a listed recruiter by name, company, experience or specialty. Compare the total per-session price before booking.</p>
+            <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(200px,100%),1fr))',gap:12}}>
+              <label>Search recruiters<input aria-label="Search recruiters" placeholder="Name, company, skill…" value={recruiterQuery} maxLength={100} onChange={e=>setRecruiterQuery(e.target.value)} style={STYLES.input}/></label>
+              <label>Specialty<select aria-label="Recruiter specialty" value={recruiterSpecialty} onChange={e=>setRecruiterSpecialty(e.target.value)} style={STYLES.input}><option value="">All specialties</option>{specialtyOptions.map(skill=><option key={skill} value={skill}>{skill}</option>)}</select></label>
+              <label>Sort by<select aria-label="Sort recruiters" value={recruiterSort} onChange={e=>setRecruiterSort(e.target.value as DirectorySort)} style={STYLES.input}><option value="listed">Listed order</option><option value="fee-low">Total price: low to high</option><option value="fee-high">Total price: high to low</option></select></label>
+            </div>
+            <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',flexWrap:'wrap',gap:8}}><p role="status" style={{margin:0,color:'var(--text-muted)'}}>{matchingRecruiters.length} of {recruiters.length} listed recruiters</p>
+              {(recruiterQuery||recruiterSpecialty||recruiterSort!=='listed')&&<button type="button" onClick={()=>{setRecruiterQuery('');setRecruiterSpecialty('');setRecruiterSort('listed');}} style={STYLES.ghostBtn}>Clear filters</button>}</div>
+          </div>}
+
           {!loaded ? (
             <p style={{ color: 'var(--text-muted)' }}>Loading directory…</p>
           ) : recruiters.length === 0 ? (
             <p style={{ color: 'var(--text-muted)', fontSize: 14, lineHeight: 1.7 }}>
               No recruiters are listed yet. {isAdmin ? 'Add one below, or approve a pending application.' : 'Check back soon — or apply below and become the first.'}
             </p>
+          ) : matchingRecruiters.length===0 ? (
+            <p style={{color:'var(--text-muted)'}}>No listed recruiters match these filters. Try a different search or clear the filters.</p>
           ) : (
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(280px, 100%), 1fr))', gap: 16 }}>
-              {recruiters.map(r => (
+              {matchingRecruiters.map(r => (
                 <div key={r.id} style={{ background: 'var(--bg-card)', border: `1px solid ${selected?.id === r.id ? 'var(--accent-primary)' : 'var(--border-color)'}`, borderRadius: 16, padding: 20, display: 'flex', flexDirection: 'column', gap: 10 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                     <div style={{ width: 46, height: 46, borderRadius: '50%', background: 'linear-gradient(135deg, #6366f1, #22d3ee)', display: 'grid', placeItems: 'center', fontWeight: 900, fontSize: 18, color: '#020617', flexShrink: 0 }}>
@@ -490,6 +510,7 @@ function BookingWorkspace() {
             </div>
           )}
 
+          {selected&&!matchingRecruiters.some(r=>r.id===selected.id)&&<p style={{color:'var(--text-muted)'}}>Your selected recruiter is outside the current filters. Your booking draft is still below.</p>}
           {/* Slot picker for the selected recruiter */}
           <AnimatePresence>
             {selected && (
@@ -497,9 +518,9 @@ function BookingWorkspace() {
                 <div style={{ marginTop: 20, padding: 20, borderRadius: 14, background: 'var(--bg-card)', border: '1px solid var(--accent-primary)', display: 'flex', flexDirection: 'column', gap: 14 }}>
                   <strong style={{ fontSize: 14 }}>Request a slot with {selected.name} — total ₹{selected.totalInr}</strong>
                   <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-                    <input type="datetime-local" value={preferredAt} onChange={(e) => setPreferredAt(e.target.value)} style={{ ...STYLES.input, width: 'auto', flex: '1 1 220px', maxWidth: '100%' }} />
-                    <input type="tel" placeholder="Your mobile number — the recruiter calls it to confirm" value={contactPhone} onChange={(e) => setContactPhone(e.target.value)} maxLength={13} style={{ ...STYLES.input, flex: 1, minWidth: 220, width: 'auto' }} />
-                    <input placeholder="Anything the recruiter should focus on? (optional)" value={note} onChange={(e) => setNote(e.target.value)} style={{ ...STYLES.input, flex: 1, minWidth: 220, width: 'auto' }} />
+                    <input aria-label="Preferred interview date and time" type="datetime-local" value={preferredAt} onChange={(e) => setPreferredAt(e.target.value)} style={{ ...STYLES.input, width: 'auto', flex: '1 1 220px', maxWidth: '100%' }} />
+                    <input aria-label="Your contact number for this booking" type="tel" placeholder="Your mobile number — the recruiter calls it to confirm" value={contactPhone} onChange={(e) => setContactPhone(e.target.value)} maxLength={13} style={{ ...STYLES.input, flex: 1, minWidth: 220, width: 'auto' }} />
+                    <input aria-label="Interview focus (optional)" placeholder="Anything the recruiter should focus on? (optional)" value={note} onChange={(e) => setNote(e.target.value)} style={{ ...STYLES.input, flex: 1, minWidth: 220, width: 'auto' }} />
                     <button disabled={isBooking} onClick={createBooking} style={{ ...STYLES.primaryBtn, opacity: isBooking ? 0.6 : 1 }}>
                       {isBooking ? 'Requesting…' : 'Request Slot →'}
                     </button>

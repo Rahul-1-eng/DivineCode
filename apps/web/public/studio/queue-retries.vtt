@@ -1,0 +1,10 @@
+WEBVTT
+
+00:00:00.000 --> 00:00:06.944
+Instead of doing every slow job inside the request, enqueue the work and return a job identifier.
+
+00:00:06.944 --> 00:00:12.278
+Workers process the queue at a controlled rate. The client can check the job status.
+
+00:00:12.278 --> 00:00:19.667
+A failure can trigger a retry. Use a durable idempotency key and atomic updates to prevent duplicate effects.
