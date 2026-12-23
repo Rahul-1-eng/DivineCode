@@ -63,21 +63,12 @@ export default function PageChrome() {
         <title>{titleForRoute(router.asPath)}</title>
       </Head>
 
-      {!isHome && !isImmersive && <nav aria-label="Quick navigation" style={{
-        display:'flex',alignItems:'center',gap:6,padding:'6px clamp(12px,4vw,56px)',
-        background:'var(--bg-panel-solid)',borderBottom:'1px solid var(--border-color)',fontSize:14}}>
+      {!isHome && !isImmersive && <nav aria-label="Quick navigation" className="dc-quick-nav">
         <button onClick={goBack} aria-label="Go back"><Icon name="back"/> Back</button>
-        <Link href="/" style={{display:'flex',gap:6,alignItems:'center',padding:6,fontWeight:650,textDecoration:'none',color:'var(--text-main)'}}><Icon name="home"/> Home</Link>
-        <button style={{marginLeft:'auto'}} onClick={()=>window.dispatchEvent(new Event('divinecode:search'))}>
+        <Link href="/" className="dc-quick-link"><img src="/divinecode.svg" alt="" className="dc-quick-brand"/> Home</Link>
+        <button onClick={()=>window.dispatchEvent(new Event('divinecode:search'))}>
           <Icon name="search"/> Find a page <kbd>Ctrl K</kbd>
         </button>
-        <style jsx>{`
-          button{display:flex;align-items:center;gap:6;background:none;color:var(--accent-primary);border:0;font-weight:650;min-height:40px;cursor:pointer;font-size:14px;padding:6px}
-          button:hover{background:var(--table-hover);border-radius:8px}
-          kbd{border:1px solid var(--border-color);border-radius:5px;padding:3px 5px;color:var(--text-muted);font-size:11px}
-          @media(max-width:540px){kbd{display:none}}
-          @media(max-width:350px){button{font-size:12px;padding:3px}}
-        `}</style>
       </nav>}
       <AnimatePresence>
         {navTarget && <motion.div key="loading" role="progressbar" aria-label="Loading page"

@@ -1,4 +1,5 @@
 const paths = {
+  check: 'M4 12l5 5L20 6',
   code: 'M7 6l-5 6 5 6M17 6l5 6-5 6M14 3l-4 18',
   network: 'M9 3h6v6H9zM3 15h6v6H3zM15 15h6v6h-6zM12 9v3M6 15v-3h12v3',
   back: 'M20 12H4m7-7-7 7 7 7',

@@ -142,3 +142,23 @@ test('guest sign-in waits for cold API and sends one creation request',async({pa
   expect(warmed).toBe(2);
   expect(posts).toBe(1);
 });
+
+test('visual journey and overflow navigation preserve every main destination',async({page})=>{
+  await page.goto('/');
+  const journey=page.getByRole('region',{name:'Your DivineCode journey'});
+  await expect(journey.getByRole('link')).toHaveCount(3);
+  const summary=page.locator('summary[aria-label="Browse navigation"]');
+  await summary.click();
+  const menu=page.locator('.dc-overflow');
+  for(const href of ['/training','/recruiter','/practice','/duel','/contests','/community']){
+    await expect(menu.locator('a[href="'+href+'"]')).toBeVisible();
+  }
+  await page.keyboard.press('Escape');
+  await expect(menu).not.toHaveAttribute('open','');
+  await expect(summary).toBeFocused();
+  const skip=page.getByRole('link',{name:'Skip to page content'});
+  await skip.focus();
+  await expect(skip).toBeFocused();
+  await expect(skip).toHaveAttribute('href','#dc-page-content');
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+});

@@ -5,6 +5,7 @@
  */
 
 import type { AppProps } from 'next/app';
+import '../styles/identity.css';
 import Head from 'next/head';
 import { useRouter } from 'next/router';
 import { SessionProvider } from 'next-auth/react';
@@ -183,12 +184,13 @@ export default function App({ Component, pageProps }: AppProps) {
           </div>
         )}
         
+        <a className="dc-skip" href="#dc-page-content">Skip to page content</a>
         <CommandPalette />
         <PageChrome />
         {!['/','/profile'].includes(router.pathname) && <AppearanceSettings/>}
         {/* Every navigation gets a soft rise-in so page changes feel alive */}
         <MotionConfig reducedMotion="user">
-          <div key={router.route} className="dc-route">
+          <div key={router.route} className="dc-route" id="dc-page-content" tabIndex={-1}>
             {needsRecoveryBoundary ? (
               <PageErrorBoundary
                 key={router.route}
