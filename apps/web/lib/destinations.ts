@@ -1,4 +1,5 @@
 const features = [
+  {title:"Daily motivation",href:"/motivation",text:"Original illustrated daily stories, captions, reflection and one focused practice action."},
   {title:"Career Compass",href:"/career",text:"Build a role-based career preparation plan, review private judged evidence, and copy a consent-based summary."},
   {title:"Engineering Studio",href:"/studio",text:"Watch original narrated engineering videos, explore interactive architecture diagrams and prepare for interview skills."},
   {title:"Daily Arena",href:"/daily-arena",text:"Solve a free daily algorithm puzzle, build a private streak and share the same challenge with a friend."},
@@ -32,7 +33,7 @@ export const prioritizedFeatures = process.env.NEXT_PUBLIC_HOME_FLAGSHIP_HIERARC
 
 
 export const groups:Record<string,string[]>={
-  Learn:['/studio','/daily-arena','/brahmastras','/training','/practice','/project-mentor','/judge','/incident-room'],
+  Learn:['/motivation','/studio','/daily-arena','/brahmastras','/training','/practice','/project-mentor','/judge','/incident-room'],
   Compete:['/contests','/contests/create','/duel'],
   Career:['/career','/studio','/recruiter','/resume','/interview','/recruiter/book'],
   Together:['/daily-arena','/clubs','/community','/incident-room','/duel']

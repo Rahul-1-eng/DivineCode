@@ -167,7 +167,7 @@ test('Daily Arena is additive, accessible, private, and persists a correct guest
   const {dailyPuzzle,utcDay}=await import('../../apps/web/lib/dailyArena');
   const day=utcDay();
   await page.goto('/');
-  await page.getByRole('link',{name:/New · Daily Arena/}).click();
+  await page.getByRole('link',{name:/Daily Arena · One challenge today/}).click();
   await expect(page.getByRole('heading',{name:'One puzzle. One step stronger.'})).toBeVisible();
   await page.getByRole('button',{name:/Builder/}).click();
   const answer=page.getByRole('textbox',{name:'Your answer (integer)'});

@@ -83,6 +83,10 @@ invent the original illustration. Project Mentor uses structured provider
 output, bounded recovery, and a preserved offline workshop. See
 [the V20 release notes](docs/V20_PRACTICE_CONTEST.md).
 
+### V21 · Daily motivation and focused experience
+
+[Daily Motivation](https://divine-code-web.vercel.app/motivation) introduces seven original illustrated, narrated fables, including the grain-box story inspired by Rahul Kumar Sahoo’s mother. The films unlock on a daily IST calendar with captions, comic fallbacks, transcripts, an archive and a practical learning action. No API call, account or extra server is required. Decorative scenery motion is opt-in, and the home page prioritizes learning.
+
 ### 🛡️ Code Similarity Review Signals
 
 Accepted submissions can be compared in a BullMQ worker, and an admin can run a contest-scoped comparison:
