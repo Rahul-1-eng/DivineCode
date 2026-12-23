@@ -9,6 +9,7 @@
 
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/router';
+import { useSession } from 'next-auth/react';
 import { motion, AnimatePresence } from 'framer-motion';
 import toast, { Toaster } from 'react-hot-toast';
 import { fetchApi } from '../lib/api';
@@ -48,9 +49,17 @@ const STYLES: Record<string, React.CSSProperties> = {
 };
 
 export default function CoinsWallet() {
+  const {data,status}=useSession();
+  if(status==='loading')return <main style={STYLES.main} role="status">Opening coin wallet…</main>;
+  if(!data?.user)return <main style={STYLES.main}><h1>Coin wallet</h1><p>Sign in to view your account and available options.</p><a href="/signin?next=coins">Sign in</a></main>;
+  return <CoinsWorkspace key={data.user.email||data.user.name||'account'}/>;
+}
+
+function CoinsWorkspace() {
   const router = useRouter();
 
   const [loaded, setLoaded] = useState(false);
+  const [loadError,setLoadError]=useState('');
   const [balance, setBalance] = useState(0);
   const [sessionCost, setSessionCost] = useState(100);
   const [packs, setPacks] = useState<any[]>([]);
@@ -76,6 +85,7 @@ export default function CoinsWallet() {
   const [newCoupon, setNewCoupon] = useState({ code: '', percentOff: '20', appliesTo: 'BOTH', maxUses: '', expiresAt: '' });
 
   const loadAll = async () => {
+    setLoadError('');
     try {
       const [packRes, purchRes] = await Promise.all([
         fetchApi('/api/v2/coins/packs'),
@@ -94,7 +104,7 @@ export default function CoinsWallet() {
         fetchApi('/api/v2/coins/coupons').then(r => setCoupons(r.coupons || [])).catch(() => {});
       }
     } catch (err: any) {
-      toast.error(err?.message || 'Failed to load the coin store.');
+      setLoadError(err?.message || 'Failed to load the coin store.');
     } finally {
       setLoaded(true);
     }
@@ -248,6 +258,10 @@ export default function CoinsWallet() {
       toast.error(err?.message || 'Failed.');
     }
   };
+
+  if(loadError) return <main style={STYLES.main}><h1>Unable to load this page</h1>
+    <p role="alert">{loadError}</p><button style={STYLES.ghostBtn} onClick={()=>{setLoaded(false);void loadAll();}}>Retry</button>
+    <a style={{marginLeft:12}} href="/signin?next=coins">Sign in again</a></main>;
 
   return (
     <main style={STYLES.main}>

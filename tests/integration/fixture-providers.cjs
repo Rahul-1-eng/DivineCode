@@ -19,3 +19,16 @@ ai.generateRoundOpening=async profile=>{
   return {problemStatement:'How would you keep a running total of consecutive orders?',speech:'Explain how you would start solving this question.'};
 };
 ai.processRecruiterTurn=async()=>({technicalScore:81,fluencyScore:80,speech:'That answers the question. We can move on.',concludeRound:true,roundPassed:true});
+// Synthetic résumé fixture; only the guarded disposable API process reaches this.
+const gemini=require('../../apps/api/dist/modules/ai/geminiKeys');
+const {role}=require('../../apps/api/dist/modules/resume/hiringAgent.json');
+gemini.geminiConfigured=()=>true;
+gemini.geminiGenerateContent=async(_model,body)=>{
+  if(!body?.generationConfig?.responseJsonSchema) throw Error('Expected structured résumé response request');
+  const result={
+    scores:Object.fromEntries(role.categories.map(c=>[c.key,{score:0,max:c.max,evidence:'Synthetic evidence only'}])),
+    bonus_points:{items:Object.fromEntries(role.bonus_rules.map(b=>[b.key,{points:0,evidence:'Not evidenced',...(b.tiers?{rank:null}:{})}]))},
+    deductions:{total:0,reasons:'None'}, key_strengths:['Clear sections'],areas_for_improvement:['Add verified metrics']
+  };
+  return {candidates:[{finishReason:'STOP',content:{parts:[{text:JSON.stringify(result)}]}}]};
+};

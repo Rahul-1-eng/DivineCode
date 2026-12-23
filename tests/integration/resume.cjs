@@ -40,7 +40,14 @@ async function run(){
   const broken=new FormData();
   broken.append('resume',new Blob(['Not a PDF'],{type:'application/pdf'}),'demo.pdf');
   assert.equal((await call('/resume/extract',a,broken)).status,400);
-  console.log('Guest separation, résumé privacy, consent and real PDF extraction passed');
+  const review=await call('/resume/review',a,{resume:'Synthetic education and projects. Built and tested a small scheduling prototype with forty tests.',consent:true});
+  const result=await review.json();
+  assert.equal(review.status,200,result.error);
+  assert.equal(result.categories.length,5);
+  assert.equal(result.total,0);
+  assert.equal(result.max,130);
+  assert.equal(review.headers.get('cache-control'),'private, no-store');
+  console.log('Guest separation, résumé privacy, consent, PDF extraction and structured review fixture passed');
 }
 run().catch(e=>{console.error(e);process.exitCode=1;}).finally(async()=>{
   await db.activityLog.deleteMany({where:{userId:{in:ids}}});

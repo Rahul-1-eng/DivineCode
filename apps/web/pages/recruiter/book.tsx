@@ -8,6 +8,7 @@
 
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/router';
+import { useSession } from 'next-auth/react';
 import { motion, AnimatePresence } from 'framer-motion';
 import toast, { Toaster } from 'react-hot-toast';
 import { fetchApi } from '../../lib/api';
@@ -71,6 +72,13 @@ function RecruiterFormFields({ form, setForm }: { form: any; setForm: (updater: 
 }
 
 export default function RecruiterMarketplace() {
+  const {data,status}=useSession();
+  if(status==='loading')return <main style={STYLES.main} role="status">Opening recruiter marketplace…</main>;
+  if(!data?.user)return <main style={STYLES.main}><h1>Recruiter marketplace</h1><p>Sign in to view your account and available options.</p><a href="/signin?next=booking">Sign in</a></main>;
+  return <BookingWorkspace key={data.user.email||data.user.name||'account'}/>;
+}
+
+function BookingWorkspace() {
   const router = useRouter();
 
   const [recruiters, setRecruiters] = useState<any[]>([]);
@@ -78,6 +86,7 @@ export default function RecruiterMarketplace() {
   const [assignedBookings, setAssignedBookings] = useState<any[]>([]);
   const [isAdmin, setIsAdmin] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [loadError,setLoadError]=useState('');
   const [razorpayAvailable, setRazorpayAvailable] = useState(false);
   const [luckyDeal, setLuckyDeal] = useState<any>(null);
   const [payingBookingId, setPayingBookingId] = useState<string | null>(null);
@@ -102,6 +111,7 @@ export default function RecruiterMarketplace() {
   const [savingRecruiter, setSavingRecruiter] = useState(false);
 
   const loadAll = async () => {
+    setLoadError('');
     try {
       const [recRes, bookRes] = await Promise.all([
         fetchApi('/api/v2/recruiter/human-recruiters'),
@@ -116,7 +126,7 @@ export default function RecruiterMarketplace() {
       setLuckyDeal(recRes.luckyDeal || null);
       setIsAdmin(!!recRes.viewerIsAdmin || !!bookRes.viewerIsAdmin);
     } catch (err: any) {
-      toast.error(err?.message || 'Failed to load the marketplace.');
+      setLoadError(err?.message || 'Failed to load the marketplace.');
     } finally {
       setLoaded(true);
     }
@@ -321,6 +331,10 @@ export default function RecruiterMarketplace() {
       toast.error(err?.message || 'Could not update the application.');
     }
   };
+
+  if(loadError) return <main style={STYLES.main}><h1>Unable to load this page</h1>
+    <p role="alert">{loadError}</p><button style={STYLES.ghostBtn} onClick={()=>{setLoaded(false);void loadAll();}}>Retry</button>
+    <a style={{marginLeft:12}} href="/signin?next=booking">Sign in again</a></main>;
 
   return (
     <main style={STYLES.main}>

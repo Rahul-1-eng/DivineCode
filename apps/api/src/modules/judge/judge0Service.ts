@@ -120,7 +120,10 @@ export async function judgeQueuedSubmission(submissionId: string, options: Judge
   if (!submission) throw new Error('Submission not found');
   if (submission.status === SubmissionStatus.FINISHED) {
     const testResults = await prisma.submissionTestResult.findMany({ where: { submissionId }, orderBy: { index: 'asc' } });
-    return { submission, standings: null, testResults };
+    // Relations contain hidden test cases and contest answer metadata.
+    // Return the same scalar-only shape as newly completed submissions.
+    const {problem: _problem, contestProblem: _contestProblem, ...publicSubmission}=submission;
+    return { submission: publicSubmission, standings: null, testResults };
   }
 
   if (submission.language === 'mcq') {

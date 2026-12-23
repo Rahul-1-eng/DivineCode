@@ -63,3 +63,24 @@ test('malformed reviews cannot retry indefinitely or start after the deadline',a
     expect(generate).toHaveBeenCalledTimes(1);
   }finally{now.mockRestore();}
 });
+
+test('structured response requires exact category and bonus fields',()=>{
+  const schema=evaluationInput('example').generationConfig.responseJsonSchema;
+  expect(schema.required).toEqual(['scores','bonus_points','deductions','key_strengths','areas_for_improvement']);
+  expect(scoreKeys()).toEqual(source.role.categories.map(c=>c.key));
+  function scoreKeys(){return (schema.properties.scores as {required:string[]}).required;}
+  expect(schema.additionalProperties).toBe(false);
+  expect(evaluationInput('example',true).systemInstruction.parts[0].text).toContain('previous attempt could not be validated');
+});
+test('truncated output gets one bounded replacement and thought parts are ignored',async()=>{
+  const generate=jest.fn().mockResolvedValueOnce({candidates:[{finishReason:'MAX_TOKENS',content:{parts:[{text:'{"scores":'}]}}]})
+    .mockResolvedValueOnce({candidates:[{finishReason:'STOP',content:{parts:[{thought:true,text:'private reasoning'},{text:JSON.stringify(fixture())}]}}]});
+  await expect(reviewResume('candidate',generate)).resolves.toMatchObject({total:128});
+  expect(generate).toHaveBeenCalledTimes(2);
+  expect(generate.mock.calls[1][0].systemInstruction.parts[0].text).toContain('previous attempt could not be validated');
+});
+test('provider failure exposes only a sanitized category and status',async()=>{
+  const generate=jest.fn().mockRejectedValue({response:{status:429,data:'private content'},config:{key:'secret'}});
+  await expect(reviewResume('candidate',generate)).rejects.toMatchObject({reason:'provider',httpStatus:429});
+  expect(generate).toHaveBeenCalledTimes(1);
+});
