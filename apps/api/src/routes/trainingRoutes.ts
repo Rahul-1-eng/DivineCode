@@ -6,11 +6,31 @@ import { viewerFromRequest } from '../modules/contests/contestRules';
 import { getCodeforcesCatalog } from '../modules/external-sync/codeforcesCatalog';
 import { buildPlan, indexCatalog, missedProblems, planSchema, selectionSchema } from '../modules/training/plan';
 
+import {EVIDENCE_DAYS,EVIDENCE_LIMIT,EVIDENCE_VERDICTS,summarizeSkillEvidence} from '../modules/training/skillEvidence';
+
 export const trainingRouter = Router();
 trainingRouter.use(rateLimit({ windowMs:60_000, limit:60, standardHeaders:true, legacyHeaders:false }));
 trainingRouter.use((_req,res,next) => {
   res.set('Cache-Control','private, no-store');
   next();
+});
+
+// Private, opt-in read. Never query code, answer content, or another user's records.
+trainingRouter.get('/evidence',async(req,res)=>{
+  const {userId}=viewerFromRequest(req);
+  if(!userId)return res.status(401).json({error:'Sign in to view your skill evidence.'});
+  const now=new Date(),since=new Date(now.getTime()-EVIDENCE_DAYS*86400000);
+  try{
+    const rows=await prisma.submission.findMany({
+      where:{userId,source:'INTERNAL_JUDGE',status:'FINISHED',language:{not:'mcq'},
+        isPlagiarized:false,isFlagged:false,verdict:{in:[...EVIDENCE_VERDICTS]},
+        createdAt:{gte:since,lte:now},problem:{platform:'DIVINECODE',source:'INTERNAL'},
+        OR:[{contestId:null},{contest:{status:'ENDED'}}]},
+      orderBy:[{createdAt:'desc'},{id:'desc'}],take:EVIDENCE_LIMIT+1,
+      select:{verdict:true,createdAt:true,problem:{select:{id:true,tags:true,problemTopics:{select:{topic:{select:{name:true}}}}}}}
+    });
+    return res.json(summarizeSkillEvidence(rows,since,now));
+  }catch{return res.status(503).json({error:'Could not load your skill evidence. Try again.'});}
 });
 
 trainingRouter.post('/plan', async (req,res) => {

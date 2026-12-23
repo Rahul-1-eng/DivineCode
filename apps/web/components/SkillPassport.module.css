@@ -1,0 +1,11 @@
+.card{margin:18px 0;padding:clamp(16px,3vw,25px);background:var(--bg-panel-solid);border:1px solid var(--border-color);border-radius:18px;color:var(--text-main);min-width:0}
+.top{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
+.top h2{margin:4px 0;font-size:clamp(23px,3vw,31px);letter-spacing:-.035em}
+.top small{color:var(--accent-primary);font-weight:750;letter-spacing:.08em}
+.card p,.card small{font-size:13px;color:var(--text-muted);line-height:1.6}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(132px,100%),1fr));gap:10px;margin:18px 0}
+.stats>div{padding:13px;background:var(--bg-card);border:1px solid var(--border-color);border-radius:12px;display:grid;gap:2px}
+.stats strong{font-size:28px;line-height:1.1;color:var(--accent-primary)}.stats span{font-size:13px;color:var(--text-muted)}
+.topics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(245px,100%),1fr));gap:26px;margin:18px 0}
+.topics h3{margin:0 0 10px;font-size:15px}.topics li{margin:8px 0}.topic{display:grid;gap:5px;margin:12px 0;font-size:14px}.topic progress{width:100%;accent-color:var(--accent-primary);height:8px}
+.note{border-top:1px solid var(--border-color);padding-top:12px}

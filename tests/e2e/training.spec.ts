@@ -85,3 +85,25 @@ test('reset page hydrates, including a missing token',async({page})=>{
   await expect(page.getByText(/invalid or missing reset token/i)).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test('private Skill Passport is opt-in and displays evidence rather than a predicted score',async({page})=>{
+  let calls=0;
+  await page.route('**/api/auth/session',r=>r.fulfill({json:{user:{name:'Fixture',email:'fixture@example.test'},expires:'2030-01-01T00:00:00Z'}}));
+  await page.route('**/api/auth/api-token',r=>r.fulfill({json:{token:'fixture-only'}}));
+  await page.route('**/api/v2/training/evidence',r=>{
+    if(r.request().method()==='OPTIONS')return r.fulfill({headers});
+    calls++;
+    return r.fulfill({headers,json:{period:{from:'2026-09-23T00:00:00Z',to:'2026-12-22T00:00:00Z',days:90},source:'DivineCode internal judge',
+      attempts:5,acceptedAttempts:2,distinctProblems:3,uniqueSolved:1,untagged:0,lastAccepted:null,
+      sampleLimit:500,truncated:false,topicCount:1,topics:[{topic:'graphs',tried:3,solved:1}],focus:[{topic:'graphs',tried:3,solved:1}]}});
+  });
+  await page.goto('/training');
+  const passport=page.getByRole('region',{name:'Private Skill Passport'});
+  await expect(passport.getByRole('heading',{name:'Skill Passport'})).toBeVisible();
+  expect(calls).toBe(0);
+  await passport.getByRole('button',{name:'View my evidence'}).click();
+  await expect(passport.getByText('distinct problems solved')).toBeVisible();
+  await expect(passport.getByText('graphs: revisit 2 unsolved problems.')).toBeVisible();
+  expect(calls).toBe(1);
+  await expect(passport.getByText(/not a certification, hiring prediction/)).toBeVisible();
+});
