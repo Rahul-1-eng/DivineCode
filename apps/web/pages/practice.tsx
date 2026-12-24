@@ -10,6 +10,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import toast, { Toaster } from 'react-hot-toast';
 import { fetchApi, fetchApiWithRetry, guestDemosEnabled, phase0RecoveryEnabled } from '../lib/api';
 import ContestShortlist from '../components/ContestShortlist';
+import {problemDifficultyDisplay} from '../lib/problemDifficultyDisplay';
 import {appendSelection,catalogCandidate} from '../lib/contestSelection';
 import type {CatalogProblem} from '../components/ProblemCatalog';
 import ProblemCatalog from '../components/ProblemCatalog';
@@ -436,7 +437,7 @@ export default function PracticePage() {
                     onClick={() => window.location.href = `/practice/${p.id}`}
                   >
                     <strong style={{ color: 'var(--text-main)', fontSize: 18 }}>{p.title}</strong>
-                    <p style={{ color: 'var(--text-muted)', margin: '8px 0' }}>{p.platform} Difficulty: {p.difficulty || 'N/A'}</p>
+                    <p style={{ color: 'var(--text-muted)', margin: '8px 0' }}>{p.platform} Difficulty: {problemDifficultyDisplay(p).label}</p>
                   </div>
                 ))}
               </div>
@@ -703,7 +704,7 @@ export default function PracticePage() {
                               {candidate&&<button type="button" aria-pressed={isSelected} disabled={!isSelected&&contestSelection.length>=26} onClick={e=>{e.stopPropagation();setContestSelection(prev=>isSelected?prev.filter(c=>c.id!==candidate.id):appendSelection(prev,[candidate]));}} style={{...pill,fontSize:12,marginTop:8,cursor:'pointer'}}>{isSelected?'Remove from shortlist':'Select for contest'}</button>}
                             </td>
                             <td style={{ padding: '16px 20px', color: 'var(--text-muted)', verticalAlign: 'top' }}>{p.platform || 'DivineCode'}</td>
-                            <td style={{ padding: '16px 20px', color: getDifficultyColor(p.difficulty), fontWeight: 600, verticalAlign: 'top' }}>{p.difficulty || 'Unrated'}</td>
+                            <td style={{ padding: '16px 20px', color: getDifficultyColor(p.difficulty), fontWeight: 600, verticalAlign: 'top' }} title={problemDifficultyDisplay(p).hint}>{problemDifficultyDisplay(p).label}</td>
                             <td style={{ padding: '16px 20px', verticalAlign: 'top' }}>
                               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                                 {(p.tags || []).slice(0, 3).map((tag: string) => (<span key={tag} style={tagStyle}>{tag}</span>))}

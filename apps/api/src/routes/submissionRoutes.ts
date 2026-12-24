@@ -7,6 +7,7 @@
 import { Router } from 'express';
 import { prisma } from '../prisma/client';
 import { executeSubmission } from '../modules/judge/judge0Service';
+import { validExecutionInput } from '../modules/judge/judgeProtocol';
 import { getContestSubmissions } from '../modules/contests/submissionService';
 import { resolvedViewerFromRequest,viewerFromRequest } from '../modules/contests/contestRules';
 import { publicTestcases } from '../utils/publicProblemData';
@@ -33,7 +34,7 @@ submissionRouter.get('/contest/:contestId', async (req, res) => {
 
 submissionRouter.post('/run-samples', async (req,res)=>{
   const {problemId,code,language}=req.body||{};
-  if(typeof problemId!=='string'||!problemId||problemId.length>128||typeof code!=='string'||!code.trim()||code.length>100000||typeof language!=='string'||language.length>32)
+  if(typeof problemId!=='string'||!problemId||problemId.length>128||!validExecutionInput(code,language))
     return res.status(400).json({error:'Valid problemId, code, and language are required'});
   try{
     const viewer=viewerFromRequest(req);
@@ -53,7 +54,7 @@ submissionRouter.post('/run-samples', async (req,res)=>{
       baseId=contestProblem.problemId||'';
     }else{
       const base=await prisma.problem.findUnique({where:{id:problemId},select:{visibility:true,authorId:true}});
-      if(base&&base.visibility!=='PUBLIC'&&base.authorId!==viewer.userId)return res.status(404).json({error:'Problem not found.'});
+      if(base&&base.visibility!=='PUBLIC'&&(!viewer.userId||base.authorId!==viewer.userId))return res.status(404).json({error:'Problem not found.'});
     }
     if(!samples.length&&baseId){
       const rows=await prisma.testcase.findMany({where:{problemId:baseId,isPublic:true,type:'SAMPLE'},orderBy:{order:'asc'},take:31,select:{id:true,input:true,expectedOutput:true}});
@@ -69,12 +70,15 @@ submissionRouter.post('/run-samples', async (req,res)=>{
     samples=samples.filter(s=>typeof s.input==='string'&&typeof s.expectedOutput==='string'&&s.input.length<=64000&&s.expectedOutput.length<=64000).slice(0,12);
     if(!samples.length)return res.status(404).json({error:'No public sample tests available. Use your own input or the official judge.'});
     const results=[];
+    const deadline=Date.now()+35000;
     for(const [i,test] of samples.entries()){
+      if(Date.now()>=deadline)break;
       try{
         const result=await executeSubmission(code,language,test.input,test.expectedOutput);
-        const verdict=result.verdict==='EXECUTED'&&test.expectedOutput===''?((result as any).stdout?.trim()?'WRONG_ANSWER':'ACCEPTED'):result.verdict;
+        // A sample with a declared (even empty) expectation must return a comparison.
+        const verdict=result.verdict==='EXECUTED'?'JUDGE_ERROR':result.verdict;
         results.push({testCaseId:test.id,testCaseNumber:i+1,input:test.input.slice(0,100),...result,verdict});
-        if(result.verdict==='JUDGE_ERROR')break;
+        if(verdict==='JUDGE_ERROR'||verdict==='COMPILATION_ERROR')break;
       }catch{results.push({testCaseId:test.id,testCaseNumber:i+1,verdict:'JUDGE_ERROR',compileError:'The judge is temporarily unavailable.'});break;}
     }
     return res.json({success:true,results,truncated:results.length<available,availableSamples:available});
@@ -84,12 +88,12 @@ submissionRouter.post('/run-samples', async (req,res)=>{
 submissionRouter.post('/execute-raw', async (req, res) => {
   const { code, language, stdin } = req.body || {};
 
-  if (typeof code!=='string'||!code.trim()||code.length>100000||typeof language!=='string'||language.length>32||(stdin!==undefined&&stdin!==null&&(typeof stdin!=='string'||stdin.length>64000))) {
+  if (!validExecutionInput(code,language,stdin)) {
     return res.status(400).json({ error: 'code and language are required' });
   }
 
   try {
-    const result = await executeSubmission(code, language, stdin || '', '');
+    const result = await executeSubmission(code, language, stdin || '');
     
     return res.json({ 
       success: true, 
@@ -102,7 +106,7 @@ submissionRouter.post('/execute-raw', async (req, res) => {
     });
     
   } catch (err: any) {
-    return res.status(500).json({ error: err.message || 'Failed to execute code' });
+    return res.status(503).json({ error: 'The execution service is unavailable. Please retry.' });
   }
 });
 

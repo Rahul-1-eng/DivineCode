@@ -7,6 +7,8 @@ import { prisma } from '../../prisma/client';
 import { randomUUID } from 'crypto';
 import { publicTestcases } from '../../utils/publicProblemData';
 import { safeProblemHtml } from '../../utils/safeProblemHtml';
+import {problemDifficulty,contestDifficulty} from '../ratings/problemDifficulty';
+import {cachedCodeforcesRatings} from '../external-sync/codeforcesCatalog';
 
 export type ViewerContext = {
   userId?: string;
@@ -107,6 +109,7 @@ export function canSeeProblemMeta(contest: any, viewer: ViewerContext, now = new
 
 function sanitizeProblem(problem: any, showMeta: boolean, privileged: boolean) {
   if (!problem) return null;
+  const difficultyEvidence=problemDifficulty({rating:problem.isMCQ?null:problem.problem?.rating,difficulty:problem.interviewQuestion?.difficulty,platform:problem.platform,url:problem.externalUrl||problem.problem?.url},cachedCodeforcesRatings(),showMeta);
   const base = {
     id: problem.id,
     index: problem.index,
@@ -137,9 +140,11 @@ function sanitizeProblem(problem: any, showMeta: boolean, privileged: boolean) {
         inputFormat: problem.problem.inputFormat,
         outputFormat: problem.problem.outputFormat,
         constraints: problem.problem.constraints,
-        difficultyRating: problem.problem.difficultyRating,
-        difficultyLabel: problem.problem.difficultyLabel,
-        tags: problem.problem.tags || [],
+        rating:difficultyEvidence.rating,
+        difficultyRating:difficultyEvidence.rating,
+        difficultyLabel:difficultyEvidence.label,
+        difficultyEvidence,
+        tags:showMeta?(problem.problem.tags||[]):[],
         timeLimitMs: problem.problem.timeLimitMs,
         memoryLimitMb: problem.problem.memoryLimitMb,
         testcases: publicTestcases(problem.problem.testcases, privileged),
@@ -151,8 +156,9 @@ function sanitizeProblem(problem: any, showMeta: boolean, privileged: boolean) {
   const result = {
     ...base,
     points: problem.points || 0,
-    rating: showMeta ? problem.problem?.difficultyRating || null : null,
-    difficulty: showMeta ? problem.problem?.difficultyLabel || null : null,
+    rating:difficultyEvidence.rating,
+    difficulty:difficultyEvidence.label,
+    difficultyEvidence,
     tags: showMeta ? problem.problem?.tags || [] : [],
     problem: problemData
   };
@@ -167,7 +173,7 @@ function sanitizeProblem(problem: any, showMeta: boolean, privileged: boolean) {
       correctIndices: privileged ? (problem.interviewQuestion.correctIndices || []) : undefined,
       expectedAnswer: privileged ? problem.interviewQuestion.expectedAnswer : undefined,
       isMultiple: Boolean(problem.interviewQuestion.isMultiple),
-      difficulty: problem.interviewQuestion.difficulty
+      difficulty: showMeta?problem.interviewQuestion.difficulty:null
     };
   }
 
@@ -234,6 +240,7 @@ export function sanitizeContestForViewer(contest: any, viewer: ViewerContext, no
     scoreboardFrozen: canManage && contest.scoreboardFreezeOverride === true,
     durationMinutes: contest.durationMinutes || 120,
     isRated: Boolean(contest.isRated), communityRated: Boolean(contest.communityRated),
+    difficultyEvidence:contestDifficulty((contest.problems||[]).map((p:any)=>({isMCQ:!!p.isMCQ||!!p.interviewQuestionId,rating:p.problem?.rating,platform:p.platform,url:p.externalUrl||p.problem?.url})),cachedCodeforcesRatings(),showMeta),
     allowLateJoin: Boolean(contest.allowLateJoin),
     allowTeamSubmissionView: Boolean(contest.allowTeamSubmissionView),
     createdAt: contest.createdAt,

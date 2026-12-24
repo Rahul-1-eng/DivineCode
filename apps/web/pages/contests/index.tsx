@@ -9,6 +9,7 @@ import { useSession } from 'next-auth/react';
 import { motion } from 'framer-motion';
 import { fetchApi, fetchApiWithRetry, guestDemosEnabled, phase0RecoveryEnabled } from '../../lib/api';
 import ContextLoader, { ServerWakingBanner } from '../../components/ContextLoader';
+import ContestCover from '../../components/ContestCover';
 
 const contestHistoryEnabled = process.env.NEXT_PUBLIC_CONTEST_HISTORY_ENABLED === 'true';
 
@@ -83,6 +84,7 @@ export default function ContestsList() {
       whileHover={{ scale: 1.02, borderColor: 'var(--accent-primary)' }}
       style={{ ...cardStyle, display: 'block', textDecoration: 'none' }}
     >
+      <ContestCover contest={contest}/>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
         <h3 style={{ margin: 0, color: 'var(--text-main)', fontSize: 20 }}>{contest.title}</h3>
         <strong style={{fontSize:13,color:'var(--accent-primary)'}}>{contest.isRated ? (contest.communityRated?'Community rated':'Official rated') : 'Unrated'}</strong>
@@ -90,6 +92,8 @@ export default function ContestsList() {
         {getDynamicStatus(contest) === 'SCHEDULED' && <span style={badgeScheduled}>⏳ Scheduled</span>}
         {getDynamicStatus(contest) === 'ENDED' && <span style={badgeEnded}>✅ Ended</span>}
       </div>
+      {contest.difficultyEvidence?.state==='estimated' && <p title={contest.difficultyEvidence.source} style={{color:'var(--text-muted)',fontSize:13,margin:'0 0 10px'}}>Estimated difficulty ~{contest.difficultyEvidence.median} · {contest.difficultyEvidence.known}/{contest.difficultyEvidence.total} rated coding problems</p>}
+      {contest.difficultyEvidence?.state==='insufficient' && <p style={{color:'var(--text-muted)',fontSize:13,margin:'0 0 10px'}}>Difficulty estimate needs more problem data</p>}
       <p style={{ color: 'var(--text-muted)', fontSize: 14, margin: '0 0 16px 0', minHeight: 40, lineHeight: 1.5 }}>
         {contest.description || 'No description provided.'}
       </p>
@@ -123,6 +127,8 @@ export default function ContestsList() {
           <p style={{ color: 'var(--text-muted)', fontSize: 'clamp(14px, 2.5vw, 18px)', maxWidth: 600, lineHeight: 1.6 }}>
             Compete in synchronized coding contests with live standings and reviewable similarity signals.
           </p>
+          <ContestCover contest={{id:'verified-arena'}} arena/>
+          <p style={{fontSize:13,color:'var(--text-muted)',margin:'12px 0 0'}}>Contest rating eligibility and problem difficulty are separate. Estimated difficulty never changes your earned rating.</p>
         </div>
 
         {phase0RecoveryEnabled() && <ServerWakingBanner visible={loading && serverWaking} onRetry={() => setLoadAttempt(attempt => attempt + 1)} />}
@@ -226,7 +232,7 @@ export default function ContestsList() {
 // Styles
 const pageStyle: CSSProperties = { minHeight: '100vh', padding: 'clamp(16px, 4vw, 32px)', fontFamily: 'Inter, sans-serif', color: 'var(--text-main)', background: 'var(--bg-main)', boxSizing: 'border-box' };
 const navStyle: CSSProperties = { maxWidth: 1120, margin: '0 auto 40px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 16 };
-const gridStyle: CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 20 };
+const gridStyle: CSSProperties = { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%,320px), 1fr))', gap: 20 };
 const cardStyle: CSSProperties = { background: 'var(--bg-card)', border: '1px solid var(--border-color)', padding: 24, borderRadius: 20, cursor: 'pointer', transition: 'border-color 0.2s', boxShadow: 'var(--light-shadow, 0 10px 30px rgba(0,0,0,0.05))' };
 const primaryBtn: CSSProperties = { background: 'var(--accent-primary)', color: 'var(--on-accent, #000)', padding: '10px 20px', borderRadius: 999, fontWeight: 'bold', textDecoration: 'none', display: 'inline-block', fontSize: 14 };
 

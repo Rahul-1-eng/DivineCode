@@ -1,4 +1,6 @@
 import { safeProblemHtml } from '../utils/safeProblemHtml';
+import {problemDifficulty} from '../modules/ratings/problemDifficulty';
+import {cachedCodeforcesRatings} from '../modules/external-sync/codeforcesCatalog';
 import { publicTestcases } from '../utils/publicProblemData';
 /**
  * @file aiRoutes.ts
@@ -160,7 +162,11 @@ aiRouter.get('/ai-dataset', asyncRoute(async (req, res) => {
   // text ever reaches the question UI, and drop rows whose very title is CJK.
   const problems = rawProblems
     .filter(p => isMostlyEnglish(p.title))
-    .map(p => ({ ...p, descriptionHtml: isMostlyEnglish(p.descriptionHtml || '') ? safeProblemHtml(p.descriptionHtml) : '', testcases: publicTestcases(p.testcases) }));
+    .map(p => {
+      const difficultyEvidence=problemDifficulty({difficulty:p.difficulty,platform:p.platform,url:p.originalUrl},cachedCodeforcesRatings());
+      return {...p,rating:difficultyEvidence.rating,difficulty:difficultyEvidence.label||p.difficulty,difficultyEvidence,
+        descriptionHtml:isMostlyEnglish(p.descriptionHtml||'')?safeProblemHtml(p.descriptionHtml):'',testcases:publicTestcases(p.testcases)};
+    });
 
   const totalFilteredCount = await prisma.aiProblemDataset.count({ where: whereClause });
   const totalCount = await prisma.aiProblemDataset.count(); 

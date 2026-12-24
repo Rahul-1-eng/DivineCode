@@ -28,3 +28,19 @@ test('large sample sets are bounded and raw execution outage stops remaining wor
  let r=await post();let p=await r.json();expect(p.results).toHaveLength(12);expect(p.truncated).toBe(true);
  run.mockClear();run.mockResolvedValueOnce({verdict:'JUDGE_ERROR'});r=await post();p=await r.json();expect(p.results).toHaveLength(1);expect(run).toHaveBeenCalledTimes(1);
 });
+
+test('raw run never compares against an implicit empty output',async()=>{
+  run.mockResolvedValueOnce({verdict:'EXECUTED',stdout:'hello'});
+  const r=await fetch(base+'/execute-raw',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({code:'print(42)',language:'python',stdin:''})});
+  expect(r.status).toBe(200);expect(await r.json()).toMatchObject({verdict:'EXECUTED',stdout:'hello'});expect(run).toHaveBeenCalledWith('print(42)','python','');
+});
+test('raw run and sample endpoint reject unsupported languages before invoking provider',async()=>{
+ for(const [path,payload] of [['/execute-raw',{code:'x',language:'unsupported'}],['/run-samples',{problemId:'fixture',code:'x',language:'unsupported'}]] as const){
+   const r=await fetch(base+path,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(payload)});expect(r.status).toBe(400);
+ }expect(run).not.toHaveBeenCalled();
+});
+test('empty sample expectation still requires a judged result',async()=>{
+ db.aiProblemDataset.findUnique.mockResolvedValue({testcases:[{input:'visible',expectedOutput:'',isPublic:true,type:'SAMPLE'}]});
+ run.mockResolvedValueOnce({verdict:'EXECUTED',stdout:''});const p=await (await post()).json();
+ expect(run).toHaveBeenCalledWith('test','cpp','visible','');expect(p.results[0].verdict).toBe('JUDGE_ERROR');
+});

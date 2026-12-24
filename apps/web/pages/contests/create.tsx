@@ -12,6 +12,8 @@ import { fetchApi } from '../../lib/api';
 import ContestRoundProfile from '../../components/ContestRoundProfile';
 import {appendSelection,orderedIds} from '../../lib/contestSelection';
 import ProblemCatalog, { CatalogProblem } from '../../components/ProblemCatalog';
+import QuestionBuilder from '../../components/QuestionBuilder';
+import { blankCase,blankQuestion,questionIssue,publishedQuestionCases } from '../../lib/questionBuilder';
 
 export default function GlobalNavigationAndMashupCreator() {
   const router = useRouter();
@@ -30,14 +32,11 @@ export default function GlobalNavigationAndMashupCreator() {
   const [urlProblem, setUrlProblem] = useState('');
   const [generateAiTests, setGenerateAiTests] = useState(false);
   
-  const [imageBase64, setImageBase64] = useState<string>('');
-  const [imageLoading,setImageLoading]=useState(false);
-  
-  const [customTitle, setCustomTitle] = useState('');
-  const [customDesc, setCustomDesc] = useState('');
-  const [customCases, setCustomCases] = useState([{ input: '', expectedOutput: '', isPublic: true }]);
-  const [customTimeLimit, setCustomTimeLimit] = useState<number>(0); 
-  
+  const [customDraft,setCustomDraft]=useState(blankQuestion);
+  const [builderBusy,setBuilderBusy]=useState(false);
+  const [builderRevision,setBuilderRevision]=useState(0);
+  const member=!!session?.user?.email&&!session.user.email.toLowerCase().endsWith('@guest.invalid');
+
   const [mcqPrompt, setMcqPrompt] = useState('');
   const [mcqOptions, setMcqOptions] = useState(['', '']);
   const [mcqCorrect, setMcqCorrect] = useState<number[]>([]);
@@ -53,7 +52,6 @@ export default function GlobalNavigationAndMashupCreator() {
   const [importBusy,setImportBusy] = useState(false);
   const [importRetry,setImportRetry] = useState(0);
   const inFlight=useRef(false);
-  const imageRequest=useRef(0);
   const [importError,setImportError] = useState('');
   useEffect(() => {
     if(!router.isReady)return;
@@ -93,19 +91,8 @@ export default function GlobalNavigationAndMashupCreator() {
     setIncoming([]);setIncluded([]);setStep(2);
   }
 
-  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file=e.target.files?.[0];e.target.value='';
-    if(!file)return;
-    if(!['image/jpeg','image/png','image/webp','image/gif'].includes(file.type)||file.size>2*1024*1024){
-      toast.error('Choose a PNG, JPEG, WebP or GIF up to 2 MB.');return;
-    }
-    const request=++imageRequest.current;setImageLoading(true);
-    const reader=new FileReader();reader.onload=()=>{if(imageRequest.current===request){if(typeof reader.result==='string')setImageBase64(reader.result);setImageLoading(false);}};
-    reader.onerror=()=>{if(imageRequest.current===request){setImageLoading(false);toast.error('Could not open that image.');}};reader.readAsDataURL(file);
-  };
-
   function queueProblem() {
-    if(activeTab==='CUSTOM'&&imageLoading)return toast.error('Wait for the illustration to finish loading.');
+    if(activeTab==='CUSTOM'&&builderBusy)return toast.error('Wait for the question builder to finish.');
     if (compiledProblems.length >= 26) return toast.error('A contest can contain at most 26 problems.');
     let payload: any = { type: activeTab };
     
@@ -127,21 +114,14 @@ export default function GlobalNavigationAndMashupCreator() {
       payload.generateAiTests = generateAiTests; 
       
     } else if (activeTab === 'CUSTOM') {
-      if (!customTitle) return toast.error('Enter custom title');
-      if (!customDesc) return toast.error('Enter problem description');
-      const validCases = customCases.filter(c => c.input.trim() !== '' && c.expectedOutput.trim() !== '');
-      if (validCases.length === 0) return toast.error('Provide at least one valid test case');
-      
-      payload.title = customTitle;
-      payload.customData = {
-          title: customTitle,
-          description: customDesc,
-          imageUrl: imageBase64 || null,
-          testcases: validCases,
-          time: customTimeLimit, 
-          generateAiTests: generateAiTests 
+      const issue=questionIssue(customDraft,member);
+      if(issue)return toast.error(issue);
+      payload.title=customDraft.title.trim();
+      payload.customData={
+        title:payload.title,description:customDraft.description,imageUrl:customDraft.imageUrl||null,
+        testcases:publishedQuestionCases(customDraft.tests),time:customDraft.timeLimit,generateAiTests:false
       };
-      payload.displayTitle = customTitle;
+      payload.displayTitle=payload.title;
     } else if (activeTab === 'MCQ') {
       const trimmedPrompt = mcqPrompt.trim();
       const trimmedOptions = mcqOptions.map(opt => opt.trim());
@@ -159,8 +139,7 @@ export default function GlobalNavigationAndMashupCreator() {
     }
     
     setCompiledProblems([...compiledProblems, payload]);
-    setUrlProblem(''); imageRequest.current++;setImageLoading(false);setImageBase64(''); setCustomTitle(''); setCustomDesc(''); setCustomTimeLimit(0);
-    setCustomCases([{ input: '', expectedOutput: '', isPublic: true }]);
+    setUrlProblem(''); setBuilderBusy(false);setCustomDraft(blankQuestion());setBuilderRevision(v=>v+1);
     setMcqPrompt(''); setMcqCorrect([]); setMcqOptions(['', '']);
     toast.success("Problem appended to contest batch queue!");
   }
@@ -190,12 +169,9 @@ export default function GlobalNavigationAndMashupCreator() {
         setGenerateAiTests(p.generateAiTests);
     }
     if (p.type === 'CUSTOM') {
-      setCustomTitle(p.customData.title);
-      setCustomDesc(p.customData.description);
-      imageRequest.current++;setImageLoading(false);setImageBase64(p.customData.imageUrl||'');
-      setCustomTimeLimit(p.customData.time || 0);
-      setGenerateAiTests(p.customData.generateAiTests);
-      setCustomCases(p.customData.testcases.length ? p.customData.testcases : [{ input: '', expectedOutput: '', isPublic: true }]);
+      setBuilderBusy(false);setBuilderRevision(v=>v+1);
+      setCustomDraft({title:p.customData.title,description:p.customData.description,imageUrl:p.customData.imageUrl||'',
+        timeLimit:p.customData.time||0,tests:p.customData.testcases.length?p.customData.testcases.map(c=>({...c,emptyOutput:c.expectedOutput===''})):[blankCase()],reviewed:false});
     }
     if (p.type === 'MCQ') {
       setMcqPrompt(p.mcqData.prompt);
@@ -369,58 +345,7 @@ export default function GlobalNavigationAndMashupCreator() {
                        </div>
                      )}
                      
-                     {activeTab === 'CUSTOM' && (
-                       <div style={{ display: 'flex', flexDirection: 'column', gap: 15 }}>
-                         <div>
-                           <label style={{ fontSize: 13, color: 'var(--text-muted)', fontWeight: 'bold' }}>Custom Problem Title</label>
-                           <input placeholder="e.g. Find the Missing Integer" value={customTitle} onChange={e => setCustomTitle(e.target.value)} style={inputBox} />
-                         </div>
-                         <div>
-                           <label style={{ fontSize: 13, color: 'var(--text-muted)', fontWeight: 'bold' }}>Problem Description (Supports Markdown/HTML)</label>
-                           <textarea placeholder="Describe the problem, input formats, and constraints..." value={customDesc} onChange={e => setCustomDesc(e.target.value)} style={{...inputBox, minHeight: '150px', resize: 'vertical'}} />
-                         </div>
-                         <div>
-                           <label style={{ fontSize: 13, color: 'var(--text-muted)', fontWeight: 'bold' }}>Optional Image Attachment</label>
-                           <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={handleImageUpload} style={{ display: 'block', marginTop: 5, color: 'var(--text-main)' }} />
-                           <p style={{fontSize:12,color:'var(--text-muted)'}}>Optional diagram or relevant statement image (up to 2 MB). Only upload images you have permission to use.</p>
-                           {imageLoading&&<p role="status">Loading illustration…</p>}{imageBase64&&<div><img src={imageBase64} alt="Selected problem illustration preview" style={{display:'block',maxWidth:'100%',maxHeight:180,objectFit:'contain',borderRadius:8}}/><button type="button" style={ghostBtn} onClick={()=>{imageRequest.current++;setImageLoading(false);setImageBase64('');}}>Remove image</button></div>}
-                         </div>
-                         <div>
-                           <label style={{ fontSize: 13, color: 'var(--text-muted)', fontWeight: 'bold' }}>Time Limit (Seconds, 0 for infinite)</label>
-                           <input type="number" placeholder="e.g. 120" value={customTimeLimit} onChange={e => setCustomTimeLimit(Number(e.target.value))} style={inputBox} />
-                         </div>
-                         
-                         <h4 style={{ color: 'var(--text-muted)', margin: '10px 0 0 0' }}>Custom Test Cases</h4>
-                         {customCases.map((tc, i) => (
-                             <div key={i} style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-                                 <input placeholder="Input" value={tc.input} onChange={e => {
-                                     const newCases = [...customCases];
-                                     newCases[i].input = e.target.value;
-                                     setCustomCases(newCases);
-                                 }} style={{...inputBox, flex: '1 1 100px', marginTop: 0}} />
-                                 <input placeholder="Expected Output" value={tc.expectedOutput} onChange={e => {
-                                     const newCases = [...customCases];
-                                     newCases[i].expectedOutput = e.target.value;
-                                     setCustomCases(newCases);
-                                 }} style={{...inputBox, flex: '1 1 100px', marginTop: 0}} />
-                                 
-                                 <label style={{display: 'flex', alignItems: 'center', gap: 5, color: 'var(--text-muted)', fontSize: 12, width: '120px', cursor: 'pointer'}}>
-                                     <input type="checkbox" checked={tc.isPublic} onChange={e => {
-                                         const newCases = [...customCases];
-                                         newCases[i].isPublic = e.target.checked;
-                                         setCustomCases(newCases);
-                                     }} /> Public (CPH)
-                                 </label>
-                                 
-                                 <button onClick={() => {
-                                     const newCases = customCases.filter((_, idx) => idx !== i);
-                                     setCustomCases(newCases.length ? newCases : [{input: '', expectedOutput: '', isPublic: true}]);
-                                 }} style={{...iconBtn, color: 'var(--tone-danger, #f87171)', borderColor: '#f87171'}}>✕</button>
-                             </div>
-                         ))}
-                         <button onClick={() => setCustomCases([...customCases, {input: '', expectedOutput: '', isPublic: true}])} style={{...ghostBtn, alignSelf: 'flex-start'}}>+ Add Test Case</button>
-                       </div>
-                     )}
+                     {activeTab === 'CUSTOM' && <QuestionBuilder key={builderRevision} value={customDraft} onChange={setCustomDraft} member={member} onBusyChange={setBuilderBusy}/>}
 
                      {activeTab === 'MCQ' && (
                        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -438,7 +363,7 @@ export default function GlobalNavigationAndMashupCreator() {
                        </div>
                      )}
 
-                     {activeTab !== 'CATALOG' && <button disabled={activeTab==='CUSTOM'&&imageLoading} onClick={queueProblem} style={{ ...primaryBtn, width: '100%', marginTop: 25 }}>Add problem</button>}
+                     {activeTab !== 'CATALOG' && <button disabled={activeTab==='CUSTOM'&&builderBusy} onClick={queueProblem} style={{ ...primaryBtn, width: '100%', marginTop: 25 }}>Add problem</button>}
                      <button onClick={() => setStep(1)} style={{ ...ghostBtn, width: '100%', marginTop: 15, color: 'var(--text-muted)', borderColor: 'var(--border-color)' }}>← Back to Details</button>
                   </div>
 

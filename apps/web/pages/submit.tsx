@@ -12,6 +12,7 @@ import { useSession } from 'next-auth/react';
 import toast, { Toaster } from 'react-hot-toast';
 import { fetchApi, openSubmissionSocket, waitForSubmissionStatus } from '../lib/api';
 import SubmissionRecovery, {useSubmissionRecovery} from '../components/SubmissionRecovery';
+import AuthoredProblemIllustration from '../components/AuthoredProblemIllustration';
 
 export async function getServerSideProps() { return { props: {} }; }
 
@@ -35,6 +36,7 @@ export default function SubmitPage() {
   const [contest, setContest] = useState<any>(null);
   const [problem, setProblem] = useState<any>(null);
   const [proxiedHtml, setProxiedHtml] = useState<string>('');
+  const [authoredImage,setAuthoredImage]=useState<{id:string;image:string}|null>(null);
   const [code, setCode] = useState(starter);
   const [language, setLanguage] = useState('cpp');
   const [selectedOption, setSelectedOption] = useState<number | null>(null);
@@ -66,6 +68,16 @@ export default function SubmitPage() {
       })
       .catch(() => null);
   }, [contestId, problemId, session, status]);
+
+  useEffect(()=>{
+    setAuthoredImage(null);
+    if(typeof problemId!=='string'||problem?.id!==problemId||status==='loading')return;
+    const controller=new AbortController();
+    fetchApi('/api/v2/problems/'+encodeURIComponent(problemId)+'/redirect',{requireAuth:!!session,signal:controller.signal})
+      .then(data=>{if(!controller.signal.aborted&&typeof data?.imageUrl==='string')setAuthoredImage({id:problemId,image:data.imageUrl});})
+      .catch(()=>{});
+    return ()=>controller.abort();
+  },[problemId,problem?.id,status,session]);
 
   const isMCQ = !!problem?.interviewQuestionId;
   const requiresRedirect = problem?.requiresRedirect === true || Boolean(problem?.externalUrl);
@@ -136,9 +148,7 @@ export default function SubmitPage() {
        <div dangerouslySetInnerHTML={{ __html: proxiedHtml || problem?.customDescription || problem?.description || problem?.problem?.description || 'No description provided.' }} />
     )}
 
-    {problem?.imageUrl && (
-      <img src={problem.imageUrl} alt="Problem" style={{ width: '100%', borderRadius: 8, marginTop: 15 }} />
-    )}
+    {authoredImage&&authoredImage.id===problemId && <AuthoredProblemIllustration image={authoredImage.image}/>}
     
     {requiresRedirect && (
       <div style={{ marginTop: 20, padding: 15, background: 'rgba(56, 189, 248, 0.1)', border: '1px solid #38bdf8', borderRadius: 8, textAlign: 'center' }}>

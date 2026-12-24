@@ -18,6 +18,14 @@ const STALE_MS = 24 * 60 * 60_000;
 let cached: Catalog | undefined;
 let loading: Promise<Catalog> | undefined;
 let retryAfter = 0;
+const noRatings:ReadonlyMap<string,number>=new Map();
+let indexedCatalog:Catalog|undefined;
+let cachedRatings:ReadonlyMap<string,number>=noRatings;
+export function cachedCodeforcesRatings():ReadonlyMap<string,number>{
+  if(!cached||Date.now()-cached.fetchedAt>=STALE_MS)return noRatings;
+  if(indexedCatalog!==cached){indexedCatalog=cached;cachedRatings=new Map(cached.problems.map(p=>[p.id,p.rating]));}
+  return cachedRatings;
+}
 
 // Share the last verified public catalog across processes. A cold or unavailable
 // cache must never block the upstream request or widen the freshness window.

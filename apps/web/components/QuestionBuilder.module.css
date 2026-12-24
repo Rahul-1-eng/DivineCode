@@ -1,0 +1,23 @@
+.builder{display:grid;gap:14px;min-width:0;color:var(--text-main);overflow-wrap:anywhere}
+.builder h3,.builder h4{margin:0}
+.builder p{font-size:13px;color:var(--text-muted);line-height:1.55;margin:5px 0}
+.card{display:grid;gap:10px;background:var(--bg-card);border:1px solid var(--border-color);border-radius:14px;padding:15px;min-width:0}
+.card summary{cursor:pointer;font-weight:750}
+.builder label{display:grid;gap:6px;font-size:13px;font-weight:650}
+.builder input:not([type=checkbox]),.builder textarea{width:100%;min-width:0;box-sizing:border-box;background:var(--bg-panel-solid);border:1px solid var(--border-color);padding:10px;border-radius:9px;color:var(--text-main);font:inherit;font-weight:400}
+.builder textarea{resize:vertical;min-height:76px;font-family:inherit}
+.builder textarea.raw{min-height:148px}
+.builder input[type=checkbox]{accent-color:var(--accent-primary);width:18px;height:18px;flex:none}
+.builder label.check{display:flex;align-items:flex-start;gap:9px}
+.builder button{min-height:40px;text-align:center;padding:8px 12px;border-radius:9px;color:var(--text-main);border:1px solid var(--border-color);font:inherit;font-weight:700;background:var(--bg-panel-solid);cursor:pointer}
+.builder button:disabled{opacity:.6;cursor:not-allowed}
+.builder button:focus-visible,.builder input:focus-visible,.builder textarea:focus-visible,.card summary:focus-visible{outline:3px solid var(--accent-primary);outline-offset:2px}
+.eyebrow{font-size:.7rem;font-weight:800;color:var(--accent-primary);letter-spacing:.08em}
+.columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.case{display:grid;gap:8px;border-top:1px solid var(--border-color);padding-top:12px}
+.labels{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.labels span{font-size:12px;color:var(--text-muted)}
+.preview{white-space:pre-wrap;font-family:inherit;max-width:100%;min-width:0;margin:0;overflow-wrap:anywhere}
+.media{display:block;max-width:100%;max-height:240px;object-fit:contain;margin:0 auto;border-radius:9px}
+.alert{color:var(--tone-danger,#f87171)!important}
+@media(max-width:560px){.columns{grid-template-columns:1fr}}

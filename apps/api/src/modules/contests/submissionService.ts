@@ -7,6 +7,7 @@
 import { SubmissionSource, SubmissionStatus, Verdict, ContestStatus } from '@prisma/client';
 import { prisma } from '../../prisma/client';
 import { findViewerParticipant, ViewerContext, contestHasEnded } from './contestRules';
+import { normalizedJudgeLanguage,parseMcqSubmission } from '../judge/judgeProtocol';
 
 export async function createQueuedContestSubmission(input: {
   contestId: string;
@@ -32,7 +33,7 @@ export async function createQueuedContestSubmission(input: {
   }
 
   const now = Date.now();
-  if (now < contest.startTime.getTime() || now >= contest.endTime.getTime() || contest.status === ContestStatus.ENDED || contest.status === ContestStatus.DRAFT) {
+  if (now < contest.startTime.getTime() || now >= contest.endTime.getTime() || ![ContestStatus.RUNNING,ContestStatus.SCHEDULED,ContestStatus.FROZEN].includes(contest.status as any)) {
     throw new Error('Submissions are only available during the contest window.');
   }
   if (!participant.isOfficial && contest.createdById !== participant.userId) throw new Error('Only approved contest players can submit.');
@@ -40,6 +41,7 @@ export async function createQueuedContestSubmission(input: {
 
   const contestProblem = contest.problems.find((problem) => problem.id === input.contestProblemId);
   if (!contestProblem) throw new Error('Contest problem not found');
+  if(contestProblem.isLocked && contest.createdById!==participant.userId)throw new Error('This problem is locked.');
   
   if (contestProblem.requiresRedirect && contestProblem.externalUrl) {
     return { redirectUrl: contestProblem.externalUrl, status: 'REDIRECT_REQUIRED' };
@@ -48,6 +50,10 @@ export async function createQueuedContestSubmission(input: {
   // Improved Validation
   if (!input.code || input.code.trim().length === 0) throw new Error('Submission code cannot be empty');
   if (!input.language || input.language.trim().length === 0) throw new Error('Language must be specified');
+  const mcq=Boolean(contestProblem.isMCQ||contestProblem.interviewQuestionId);
+  const language=input.language.trim().toLowerCase();
+  if(mcq ? language!=='mcq'||parseMcqSubmission(input.code)===null : !normalizedJudgeLanguage(language))
+    throw new Error('Use the required question type and a supported execution language.');
 
   try {
     const submission = await prisma.submission.create({
@@ -61,7 +67,7 @@ export async function createQueuedContestSubmission(input: {
         source: SubmissionSource.INTERNAL_JUDGE,
         status: SubmissionStatus.QUEUED,
         verdict: Verdict.PENDING,
-        language: input.language.trim(),
+        language,
         code: input.code.trim()
       }
     });
@@ -81,10 +87,10 @@ export async function unlockHiddenTestCase(contestId: string, contestProblemId: 
   if (contest.isRated || contest.status !== ContestStatus.RUNNING || contestHasEnded(contest)) throw new Error("Hidden testcase hints are only available in active unrated contests.");
 
   const participant = findViewerParticipant(contest, viewer);
-  if (!participant) throw new Error("Participant not found");
+  if (!participant || (!participant.isOfficial && contest.createdById!==participant.userId)) throw new Error("Approved participant required");
 
   const contestProblem = await prisma.contestProblem.findUnique({ where: { id: contestProblemId } });
-  if (!contestProblem || contestProblem.contestId !== contestId || !contestProblem.problemId) throw new Error("Problem dataset missing");
+  if (!contestProblem || contestProblem.contestId !== contestId || !contestProblem.problemId || (contestProblem.isLocked && contest.createdById!==participant.userId)) throw new Error("Problem dataset missing");
 
   const hiddenTest = await prisma.testcase.findFirst({
     where: { problemId: contestProblem.problemId, type: 'HIDDEN' },

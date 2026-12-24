@@ -10,6 +10,8 @@ import { CSSProperties, useEffect, useState } from 'react';
 import { useRouter } from 'next/router';
 import { useSession } from 'next-auth/react';
 import toast, { Toaster } from 'react-hot-toast';
+import QuestionBuilder from '../../../components/QuestionBuilder';
+import {blankQuestion,questionIssue,publishedQuestionCases} from '../../../lib/questionBuilder';
 
 export async function getServerSideProps() { return { props: {} }; }
 
@@ -80,16 +82,13 @@ export default function ContestEditPage() {
     generateAiTests: true
   });
 
-  const [customForm, setCustomForm] = useState({
-    title: '',
-    description: '',
-    timeLimit: 0,
-    generateAiTests: true
-  });
+  const [customForm,setCustomForm]=useState(blankQuestion);
+  const [builderBusy,setBuilderBusy]=useState(false);
+  const [builderRevision,setBuilderRevision]=useState(0);
+  const member=!!session?.user?.email&&!session.user.email.toLowerCase().endsWith('@guest.invalid');
 
   // 3. Granular Execution Flags (Prevents UI lockups)
   const [isSavingSettings, setIsSavingSettings] = useState(false);
-  const [isUploadingImage, setIsUploadingImage] = useState(false);
   const [pendingOperations, setPendingOperations] = useState<Set<string>>(new Set());
 
   // --- Initialization Pipeline ---
@@ -232,59 +231,21 @@ export default function ContestEditPage() {
     }
   };
 
-  const handleAddCustomProblem = async () => {
-    if (!customForm.title.trim()) return toast.error('Entity title is required.');
+  const handleAddCustomProblem=async()=>{
+    if(builderBusy||pendingOperations.has('add_custom'))return;
+    const issue=questionIssue(customForm,member);if(issue)return toast.error(issue);
     addPendingOp('add_custom');
-    
     try {
-      const updatedContest = await fetchWithErrorBoundary(`${API_V2_BASE_URL}/contests/${id}/problems/mashup`, {
-        method: 'POST',
-        headers: viewerHeaders(session),
-        body: JSON.stringify({
-          type: 'CUSTOM',
-          customData: {
-            title: customForm.title,
-            description: customForm.description,
-            time: customForm.timeLimit,
-            generateAiTests: customForm.generateAiTests,
-            testcases: [] 
-          }
-        })
+      const updatedContest=await fetchWithErrorBoundary(`${API_V2_BASE_URL}/contests/${id}/problems/mashup`,{
+        method:'POST',headers:viewerHeaders(session),
+        body:JSON.stringify({type:'CUSTOM',customData:{
+          title:customForm.title.trim(),description:customForm.description,time:customForm.timeLimit,
+          imageUrl:customForm.imageUrl||null,generateAiTests:false,testcases:publishedQuestionCases(customForm.tests)
+        }})
       });
-
-      setContest(updatedContest);
-      setCustomForm({ title: '', description: '', timeLimit: 0, generateAiTests: true });
-      toast.success('Custom isolated problem provisioned.');
-    } catch (err: any) {
-      toast.error(err.message);
-    } finally {
-      removePendingOp('add_custom');
-    }
-  };
-
-  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (!e.target.files || e.target.files.length === 0) return;
-    const file = e.target.files[0];
-    const formData = new FormData();
-    formData.append('image', file);
-
-    setIsUploadingImage(true);
-    try {
-      const data = await fetchWithErrorBoundary(`${API_V2_BASE_URL}/upload-image`, {
-        method: 'POST',
-        body: formData 
-      });
-      
-      if (data.success) {
-        setCustomForm(prev => ({ ...prev, description: prev.description + `\n<br /><img src="${API_BASE_URL}${data.url}" alt="Problem Context" style="max-width: 100%; border-radius: 8px;" />\n<br />` }));
-        toast.success("Binary uploaded to block storage.");
-      }
-    } catch (err: any) {
-      toast.error("Upload gateway rejected payload.");
-    } finally {
-      setIsUploadingImage(false);
-      e.target.value = ''; 
-    }
+      setContest(updatedContest);setCustomForm(blankQuestion());setBuilderRevision(v=>v+1);toast.success('Custom problem added.');
+    }catch(err:any){toast.error(err.message);}
+    finally{removePendingOp('add_custom');}
   };
 
   // --- Optimistic Mutations ---
@@ -440,40 +401,10 @@ export default function ContestEditPage() {
           </div>
 
           {/* Custom Construction */}
-          <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: 20 }}>
-            <label style={{ display: 'block', marginBottom: 5, color: 'var(--text-muted)' }}>Module 3: Bespoke Entity Construction</label>
-            <input value={customForm.title} onChange={(e) => setCustomForm(p => ({...p, title: e.target.value}))} placeholder="Node Title Identifier" style={input} />
-            
-            <div style={{ background: 'var(--border-color)', padding: 10, borderRadius: '12px 12px 0 0', display: 'flex', gap: 10, alignItems: 'center' }}>
-              <span style={{ fontSize: 13, color: 'var(--text-muted)' }}>Inject Binary Image Asset:</span>
-              <input 
-                type="file" 
-                accept="image/*" 
-                onChange={handleImageUpload} 
-                style={{ fontSize: 13, color: 'var(--text-main)', width: 220 }} 
-                disabled={isUploadingImage}
-              />
-              {isUploadingImage && <span style={{ color: 'var(--accent-primary)', fontSize: 12 }}>Streaming to block storage...</span>}
-            </div>
-            <textarea 
-              value={customForm.description} 
-              onChange={(e) => setCustomForm(p => ({...p, description: e.target.value}))} 
-              placeholder="Inject HTML/Markdown semantic rules. Use the binary uploader above for seamless CDN linking." 
-              style={{ ...input, minHeight: 140, borderRadius: '0 0 12px 12px' }} 
-            />
-            
-            <div>
-               <label style={{ fontSize: 13, color: 'var(--text-muted)', fontWeight: 'bold' }}>Execution Constraint (0 for unbound O(N))</label>
-               <input type="number" placeholder="120s" value={customForm.timeLimit} onChange={e => setCustomForm(p => ({...p, timeLimit: Number(e.target.value)}))} style={input} />
-            </div>
-
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', color: 'var(--text-muted)', marginTop: 5, marginBottom: 15 }}>
-               <input type="checkbox" checked={customForm.generateAiTests} onChange={e => setCustomForm(p => ({...p, generateAiTests: e.target.checked}))} />
-               🤖 Synthesize comprehensive regression matrix tests via AI Engine
-            </label>
-
-            <button onClick={handleAddCustomProblem} disabled={pendingOperations.has('add_custom')} style={primary}>
-              {pendingOperations.has('add_custom') ? 'Compiling Entity...' : 'Initialize Bespoke Problem'}
+          <div style={{borderTop:'1px solid var(--border-color)',paddingTop:20}}>
+            <QuestionBuilder key={builderRevision} value={customForm} onChange={setCustomForm} member={member} onBusyChange={setBuilderBusy}/>
+            <button onClick={handleAddCustomProblem} disabled={builderBusy||pendingOperations.has('add_custom')} style={{...primary,marginTop:14}}>
+              {pendingOperations.has('add_custom')?'Adding problem…':'Add custom problem'}
             </button>
           </div>
 
