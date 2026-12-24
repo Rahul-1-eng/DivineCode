@@ -10,7 +10,7 @@ export const REFERRAL_CONSENT = 'contest-referral-v1';
 export const referralPilotEnabled = () => process.env.CONTEST_REFERRALS_PILOT_ENABLED === 'true' && !!process.env.BENEFIT_SECRET?.trim();
 // Referral-only scope and HMAC domain; never reuse or mutate another
 // benefit's fingerprint. Return null rather than use a weak/fallback key.
-function referralPhoneKey(phone:string):string|null{
+export function referralPhoneKey(phone:string):string|null{
   const secret=process.env.BENEFIT_SECRET?.trim();
   return secret&&normalizePhone(phone)===phone
     ?createHmac('sha256',secret).update('contest-referral-phone:v1:'+phone).digest('hex'):null;

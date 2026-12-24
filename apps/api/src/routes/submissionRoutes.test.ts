@@ -63,3 +63,16 @@ test('optional external practice requires authenticated viewer and is separate f
  expect(runOnlinePractice).toHaveBeenCalledWith(payload,'fixture-viewer');
  expect(run).not.toHaveBeenCalled();
 });
+
+test('scheduled, pending and locked contest sample routes never invoke the judge; approved active and ended review still work',async()=>{
+ const t=Date.now(),sample={input:'public-input',expectedOutput:'1',isPublic:true,type:'SAMPLE'};
+ const contest={createdById:'owner',status:'RUNNING',startTime:new Date(t-60000),endTime:new Date(t+60000),participants:[{userId:'fixture-viewer',isOfficial:true}]};
+ const request=()=>fetch(base+'/run-samples',{method:'POST',headers:{'content-type':'application/json','x-fixture-auth':'yes'},body:JSON.stringify({problemId:'fixture',code:'test',language:'cpp'})});
+ const fixture={id:'fixture',customTestCases:[sample],contest};
+ for(const row of [{...fixture,contest:{...contest,status:'SCHEDULED',startTime:new Date(t+3600000),endTime:new Date(t+7200000)}},{...fixture,isLocked:true},{...fixture,contest:{...contest,participants:[{userId:'fixture-viewer',isOfficial:false}]}}]){
+  db.contestProblem.findUnique.mockResolvedValue(row);const response=await request();expect(response.status).toBe(403);expect(response.headers.get('cache-control')).toContain('no-store');
+ }
+ expect(run).not.toHaveBeenCalled();expect(db.testcase.findMany).not.toHaveBeenCalled();
+ db.contestProblem.findUnique.mockResolvedValue(fixture);expect((await request()).status).toBe(200);expect(run).toHaveBeenCalledTimes(1);
+ db.contestProblem.findUnique.mockResolvedValue({...fixture,isLocked:true,contest:{...contest,status:'ENDED'}});expect((await request()).status).toBe(200);expect(run).toHaveBeenCalledTimes(2);
+});

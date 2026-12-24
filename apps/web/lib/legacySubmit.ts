@@ -5,6 +5,7 @@ export function submitIds(contestId:unknown,problemId:unknown){
 }
 export function submitEligibility(contest:any,problem:any,authenticated:boolean,now=Date.now()){
  if(!contest||!problem)return 'Select an available contest problem.';
+ if(problem.contentAvailable===false)return 'This problem is not available to your account.';
  if(problem.requiresRedirect||problem.externalUrl)return 'This problem is judged on its official platform.';
  if(!authenticated)return 'Sign in before submitting.';
  const member=contest.viewerMember;

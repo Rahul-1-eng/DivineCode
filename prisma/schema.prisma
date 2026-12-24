@@ -1427,3 +1427,36 @@ model ContestReferralClaim {
   @@index([participantId])
   @@index([referrerParticipantId])
 }
+
+// Separate, disabled review-only referral campaign/credit audit records.
+// No relation cascade deletes a paid credit or an admin approval.
+model ContestReferralCampaign {
+  contestId     String   @id
+  approvedById  String
+  approvedAt    DateTime
+  startTime     DateTime
+  endTime       DateTime
+  invalidatedAt DateTime?
+  closedAt      DateTime?
+}
+model ContestReferralSettlement {
+  contestId    String   @id
+  approvedById String
+  approvedAt   DateTime
+  reviewDigest String
+  paidCoins    Int
+  paidClaims   Int
+  voidClaims   Int
+}
+model ContestReferralCredit {
+  inviteeId             String   @id
+  contestId             String
+  referrerId            String
+  coins                 Int
+  activityLogId         String   @unique
+  inviteeSubmissionIds   String[]
+  referrerSubmissionIds  String[]
+  creditedAt            DateTime
+
+  @@index([contestId])
+}

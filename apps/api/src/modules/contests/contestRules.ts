@@ -1,4 +1,4 @@
-import {contestPublicShareAllowed} from './publicDiscovery';
+import {contestPublicShareAllowed,contestPublishedForDiscovery} from './publicDiscovery';
 import { canPreviewContestCases } from '../problems/contestCasePreview';
 /**
  * @file contestRules.ts
@@ -104,10 +104,40 @@ export function canManageContest(contest: any, viewer: ViewerContext) {
   return isContestOwner(contest, viewer);
 }
 
-export function canSeeProblemMeta(contest: any, viewer: ViewerContext, now = new Date()) {
-  if (canManageContest(contest, viewer)) return true;
-  if (!contest?.hideProblemMetaDuringContest) return true;
-  return contestHasEnded(contest, now);
+// Content access is separate from difficulty/tag visibility and management
+// UI. An email match alone must not reveal an original problem or its cases.
+export function exactContestCreator(contest:any,viewer:ViewerContext) {
+  return typeof viewer.userId==='string'&&!!viewer.userId&&viewer.userId===contest?.createdById;
+}
+function contestWindow(contest:any,now:Date){
+  const t=now.getTime(),start=contest?.startTime?new Date(contest.startTime).getTime():NaN;
+  const end=contest?.endTime?new Date(contest.endTime).getTime():NaN;
+  const timed=Number.isFinite(t)&&Number.isFinite(start)&&Number.isFinite(end)&&end>start;
+  const scheduled=['SCHEDULED','RUNNING','FROZEN'].includes(contest?.status);
+  return {active:timed&&scheduled&&t>=start&&t<end,ended:contest?.status==='ENDED'||(timed&&scheduled&&t>=end)};
+}
+export function canReadContestProblem(contest:any,problem:any,viewer:ViewerContext,now=new Date()):boolean{
+  if(!contest||!problem)return false;
+  if(exactContestCreator(contest,viewer))return true;
+  const window=contestWindow(contest,now);
+  const joined=findViewerParticipant(contest,viewer)?.isOfficial===true;
+  if(window.ended)return contestPublishedForDiscovery(contest)||joined;
+  return window.active&&joined&&!problem.isLocked;
+}
+export function canSeeProblemMeta(contest:any,viewer:ViewerContext,now=new Date()){
+  if(exactContestCreator(contest,viewer))return true;
+  if(!canReadContestProblem(contest,{isLocked:false},viewer,now))return false;
+  return contestWindow(contest,now).ended||!contest.hideProblemMetaDuringContest;
+}
+function lockedProblem(problem:any){
+  const label=problem.label||'Q';
+  return {id:problem.id,index:problem.index,label,points:problem.points||0,isLocked:!!problem.isLocked,
+    isMCQ:!!(problem.isMCQ||problem.interviewQuestionId),contentAvailable:false,
+    title:'Problem '+label,titleSnapshot:'Problem '+label,platform:null,
+    externalId:null,externalUrl:null,url:null,requiresRedirect:false,
+    interviewQuestionId:null,mcqTimeLimitSeconds:0,customDescription:'',customTestCases:[],
+    problem:null,interviewQuestion:null,rating:null,difficulty:null,
+    difficultyEvidence:problemDifficulty({},undefined,false),tags:[],aiCaseDraftAllowed:false};
 }
 
 function sanitizeProblem(problem: any, showMeta: boolean, privileged: boolean, viewer:ViewerContext) {
@@ -115,6 +145,7 @@ function sanitizeProblem(problem: any, showMeta: boolean, privileged: boolean, v
   const difficultyEvidence=problemDifficulty({rating:problem.isMCQ?null:problem.problem?.rating,difficulty:problem.interviewQuestion?.difficulty,platform:problem.platform,url:problem.externalUrl||problem.problem?.url},cachedCodeforcesRatings(),showMeta);
   const base = {
     id: problem.id,
+    contentAvailable:true,
     index: problem.index,
     label: problem.label || 'Q',
     title: problem.titleSnapshot || 'Unknown Problem',
@@ -189,11 +220,13 @@ function sanitizeProblem(problem: any, showMeta: boolean, privileged: boolean, v
 export function sanitizeContestForViewer(contest: any, viewer: ViewerContext, now = new Date()) {
   if (!contest) return null;
   
-  const canManage = canManageContest(contest, viewer);
+  const canManage = exactContestCreator(contest, viewer);
   const canSeeCover=coverIsPublic(contest.status)||(!!viewer.userId&&viewer.userId===contest.createdById);
   const coverRevision=canSeeCover&&validCoverRevision(contest.coverRevision)?contest.coverRevision:null;
   const participant = findViewerParticipant(contest, viewer) || null;
   const showMeta = canSeeProblemMeta(contest, viewer, now);
+  const problems=(contest.problems||[]).filter(Boolean);
+  const allContentAvailable=problems.every((p:any)=>canReadContestProblem(contest,p,viewer,now));
   
   const validParticipants = (contest.participants || []).filter(Boolean);
   const participantById = new Map(validParticipants.map((row: any) => [row.id, row]));
@@ -251,7 +284,7 @@ export function sanitizeContestForViewer(contest: any, viewer: ViewerContext, no
     scoreboardFrozen: canManage && contest.scoreboardFreezeOverride === true,
     durationMinutes: contest.durationMinutes || 120,
     isRated: Boolean(contest.isRated), communityRated: Boolean(contest.communityRated),
-    difficultyEvidence:contestDifficulty((contest.problems||[]).map((p:any)=>({isMCQ:!!p.isMCQ||!!p.interviewQuestionId,rating:p.problem?.rating,platform:p.platform,url:p.externalUrl||p.problem?.url})),cachedCodeforcesRatings(),showMeta),
+    difficultyEvidence:!Array.isArray(contest.problems)&&contest.difficultyEvidence&&(showMeta||contest.difficultyEvidence.state==='hidden')?contest.difficultyEvidence:contestDifficulty(problems.map((p:any)=>({isMCQ:!!p.isMCQ||!!p.interviewQuestionId,rating:p.problem?.rating,platform:p.platform,url:p.externalUrl||p.problem?.url})),cachedCodeforcesRatings(),showMeta&&allContentAvailable),
     allowLateJoin: Boolean(contest.allowLateJoin),
     allowTeamSubmissionView: Boolean(contest.allowTeamSubmissionView),
     createdAt: contest.createdAt,
@@ -306,7 +339,7 @@ export function sanitizeContestForViewer(contest: any, viewer: ViewerContext, no
     participants: members,
     members,
     teams,
-    problems: (contest.problems || []).filter(Boolean).map((problem: any) => ({...sanitizeProblem(problem, showMeta, canManage, viewer),aiCaseDraftAllowed:canPreviewContestCases(viewer,{...problem,contest},now)})),
+    problems: problems.map((problem:any)=>canReadContestProblem(contest,problem,viewer,now)?({...sanitizeProblem(problem,showMeta,canManage,viewer),aiCaseDraftAllowed:canPreviewContestCases(viewer,{...problem,contest},now)}):lockedProblem(problem)),
     standings: (contest.standings || []).map((standing: any) => {
       if (!standing) return null;
       const standingParticipant = standing.participant || participantById.get(standing.participantId) || {};

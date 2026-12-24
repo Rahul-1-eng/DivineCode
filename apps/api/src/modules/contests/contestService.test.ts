@@ -73,3 +73,30 @@ test('actual catalog projection and viewer sanitizer preserve explicit public sh
  // not re-enable a false marker after internal visibility fields were dropped.
  expect(rows.map((row:any)=>[row.id,sanitizeContestForViewer(row,{}).publicShare])).toEqual([['public-round',true],['draft',false],['group',false],['private',false],['invite',false]]);
 });
+
+import {assertCanonicalReferenceAllowed} from './contestService';
+test('private and draft canonical problems may only be attached by their exact author, before any contest write',async()=>{
+ const db=prisma as any,findUnique=jest.fn();
+ db.problem={findUnique};const transaction=jest.fn();db.$transaction=transaction;
+ const input={problemId:'private-problem',title:'Canonical fixture'} as any;
+ await expect(assertCanonicalReferenceAllowed(db,{externalId:'100A',url:'https://codeforces.com/problemset/problem/100/A'},'outsider')).resolves.toBeUndefined();
+ await expect(assertCanonicalReferenceAllowed(db,{title:'Inline custom',description:'Original',testcases:[]},'author')).resolves.toBeUndefined();
+ expect(findUnique).not.toHaveBeenCalled();
+ for(const target of [{visibility:'PRIVATE',authorId:'author'},{visibility:'DRAFT',authorId:'author'},{visibility:'PRIVATE',authorId:null},null,{visibility:'ARCHIVED',authorId:'outsider'}]){
+  findUnique.mockResolvedValue(target);
+  await expect(createContestV2({title:'Fixture',problems:[input],ownerUserId:'outsider'} as any)).rejects.toThrow(/not available/);
+  await expect(addContestProblemV2('contest',input,'outsider')).rejects.toThrow(/not available/);
+  await expect(replaceContestProblemV2('contest','cp',input,'outsider')).rejects.toThrow(/not available/);
+ }
+ expect(transaction).not.toHaveBeenCalled();
+ findUnique.mockResolvedValue({visibility:'DRAFT',authorId:'author'});
+ await expect(assertCanonicalReferenceAllowed(db,input,'author')).resolves.toBeUndefined();
+ findUnique.mockResolvedValue({visibility:'PUBLIC',authorId:'other'});
+ await expect(assertCanonicalReferenceAllowed(db,input,'outsider')).resolves.toBeUndefined();
+ findUnique.mockResolvedValue({visibility:'PRIVATE',authorId:'author'});
+ const create=jest.fn(async({data}:any)=>({...data,id:'cp'}));
+ db.contest={findUnique:jest.fn().mockResolvedValueOnce({id:'contest',problems:[],participants:[]}).mockResolvedValue(null)};
+ db.$transaction=jest.fn(async(cb)=>cb({problem:{findUnique},contestProblem:{create}}));
+ await addContestProblemV2('contest',input,'author');
+ expect(create).toHaveBeenCalledWith({data:expect.objectContaining({problemId:'private-problem',addedById:'author'})});
+});

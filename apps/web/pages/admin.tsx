@@ -11,6 +11,7 @@ import { useSession } from 'next-auth/react';
 import { motion } from 'framer-motion';
 import { fetchApi } from '../lib/api';
 import ContextLoader from '../components/ContextLoader';
+import ReferralAdminReview from '../components/ReferralAdminReview';
 
 export default function AdminDashboard() {
   const { data: session, status } = useSession();
@@ -307,6 +308,7 @@ const handleApproveQuestion = async (questionId: string) => {
             </button>
         </div>
 
+        <ReferralAdminReview key={session?.user?.email||'signed-out'} viewerKey={session?.user?.email||undefined}/>
         {/* Top Metric Cards */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 20, marginBottom: 30 }}>
           {[

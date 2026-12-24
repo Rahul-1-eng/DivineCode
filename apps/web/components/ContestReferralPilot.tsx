@@ -83,7 +83,7 @@ export function ContestReferralPanel({pilot}:{pilot:Pilot}) {
  const s=pilot.status;if(!s?.canGenerate)return null;
  return <section aria-label="Optional contest referral pilot" style={panel}>
   <strong>Contest referral pilot</strong>
-  <p style={note}>{s.coinsPerInvitee} potential coins per qualifying first registration (up to {s.maxPerReferrer}). Pending review, not added to your wallet. No reward for clicks. Referral qualification stops before the contest starts.</p>
+  <p style={note}>{s.coinsPerInvitee} potential coins per qualifying first registration (up to {s.maxPerReferrer}). Pending review, not added to your wallet. Both participants must make genuine internal attempts on two distinct coding problems at least one minute apart and pass administrator review. No reward for clicks. Referral qualification stops before the contest starts.</p>
   <p style={note}>Pending referral coins: {s.ownPendingCoins} · Claims: {s.ownClaims}</p>
   {!pilot.url&&<button type="button" disabled={pilot.busy} onClick={pilot.generate}>Generate optional referral link</button>}
   {pilot.url&&<><input aria-label="Private-to-share referral link" value={pilot.url} readOnly onFocus={e=>e.target.select()} style={{width:'100%',boxSizing:'border-box'}}/><button type="button" onClick={pilot.copy}>Copy referral link</button></>}
@@ -94,8 +94,44 @@ export function ContestReferralConsent({pilot}:{pilot:Pilot}) {
  if(!pilot.status||!pilot.incoming||pilot.status.canGenerate)return null;
  return <section style={panel} aria-label="Referral attribution">
   <label><input type="checkbox" checked={pilot.consent} onChange={e=>pilot.setConsent(e.target.checked)}/> Optionally attribute this registration to the invitation I opened. A qualifying registration can earn its referrer pending coins, subject to review.</label>
-  <p style={note}>Declining has no effect on registration. No wallet reward is guaranteed, no contact details are shared and no automatic messages are sent. The offer expires at contest start.</p>
+  <p style={note}>Declining has no effect on registration. No wallet reward is guaranteed, no contact details are shared and no automatic messages are sent. Both must genuinely attempt two distinct internal coding problems during the contest, at least one minute apart. You can withdraw pending attribution without leaving the contest. The offer expires at contest start.</p>
  </section>;
 }
 const panel={marginTop:12,padding:12,border:'1px solid var(--border-color)',borderRadius:10,background:'var(--bg-panel-solid)',color:'var(--text-main)'};
 const note={fontSize:12,color:'var(--text-muted)',lineHeight:1.5};
+
+// Separate own attribution controls survive cutoff; ordinary public sharing
+// remains unchanged, and no new rewards or referral links appear after start.
+export function ReferralWithdrawal({contestId,viewerKey,membershipKey}:{contestId?:string;viewerKey?:string;membershipKey?:string}){
+ const [state,setState]=useState<{key:string;claim:string|null}|null>(null);
+ const [confirm,setConfirm]=useState(false),[busy,setBusy]=useState(false),[notice,setNotice]=useState('');
+ const key=(contestId||'')+':'+(viewerKey||'');
+ useEffect(()=>{
+   setState(null);setConfirm(false);setNotice('');
+   if(!contestId||!safeId.test(contestId)||!viewerKey)return;
+   let active=true;const controller=new AbortController();
+   fetchApi('/api/v2/contests/'+encodeURIComponent(contestId)+'/referral/my-claim',{signal:controller.signal,cache:'no-store',requireVerifiedAuth:true})
+     .then(x=>{if(active)setState({key,claim:['PENDING_REVIEW','VOID','SETTLED'].includes(x?.claim?.state)?x.claim.state:null});}).catch(()=>{});
+   return ()=>{active=false;controller.abort();};
+ },[key,membershipKey]);
+ if(!state||state.key!==key||!state.claim)return null;
+ async function withdraw(){
+   if(!contestId||!confirm||busy||state?.key!==key||state.claim!=='PENDING_REVIEW')return;
+   setBusy(true);setNotice('');
+   try{
+    const r=await fetchApi('/api/v2/contests/'+encodeURIComponent(contestId)+'/referral/withdraw',{method:'POST',body:JSON.stringify({confirm:'withdraw-pending-referral-v1'}),requireVerifiedAuth:true});
+    if(r?.withdrawn!==true)throw Error('Not pending');
+    setState({key,claim:'VOID'});setConfirm(false);
+   }catch{setNotice('Withdrawal not confirmed. Refresh to check the current attribution status.');}
+   finally{setBusy(false);}
+ }
+ return <section aria-label="My optional referral attribution" style={panel}>
+   <strong>My optional referral attribution</strong>
+   {state.claim==='PENDING_REVIEW'?<>
+    <p style={note}>Pending review. You may withdraw this attribution without changing your contest registration.</p>
+    <label><input type="checkbox" checked={confirm} onChange={e=>setConfirm(e.target.checked)} disabled={busy}/> Withdraw my pending referral attribution</label>{' '}
+    <button type="button" onClick={withdraw} disabled={!confirm||busy}>Confirm withdrawal</button>
+   </>:<p style={note}>{state.claim==='VOID'?'Attribution closed without credit.':'Reviewed referral reward credited to the referrer. No further attribution changes.'}</p>}
+   {notice&&<p role="alert">{notice}</p>}
+ </section>;
+}

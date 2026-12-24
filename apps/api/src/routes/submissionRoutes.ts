@@ -9,7 +9,7 @@ import { prisma } from '../prisma/client';
 import { executeSubmission } from '../modules/judge/judge0Service';
 import { validExecutionInput } from '../modules/judge/judgeProtocol';
 import { getContestSubmissions } from '../modules/contests/submissionService';
-import { resolvedViewerFromRequest,viewerFromRequest } from '../modules/contests/contestRules';
+import { resolvedViewerFromRequest,viewerFromRequest,canReadContestProblem } from '../modules/contests/contestRules';
 import {onlinePracticeEnabled,runOnlinePractice} from '../modules/judge/onlinePractice';
 import { publicTestcases } from '../utils/publicProblemData';
 
@@ -46,11 +46,8 @@ submissionRouter.post('/run-samples', async (req,res)=>{
     let samples:{id:string;input:string;expectedOutput:string}[]=[];
     let baseId=problemId;
     if(contestProblem){
-      const c=contestProblem.contest,t=Date.now(),owner=!!viewer.userId&&viewer.userId===c.createdById;
-      const ended=c.status==='ENDED'||(c.status!=='DRAFT'&&c.status!=='CANCELLED'&&t>=c.endTime.getTime());
-      const started=t>=c.startTime.getTime()&&['RUNNING','FROZEN','SCHEDULED'].includes(c.status);
-      const joined=!!viewer.userId&&c.participants.some(p=>p.userId===viewer.userId&&p.isOfficial);
-      if(!owner&&!ended&&(!started||!joined||contestProblem.isLocked))return res.status(403).json({error:'Contest problem is not available until you have access.'});
+      res.set('Cache-Control','private, no-store');
+      if(!canReadContestProblem(contestProblem.contest,contestProblem,viewer))return res.status(403).json({error:'Contest problem is not available until you have access.'});
       samples=publicTestcases(contestProblem.customTestCases).map((tc,i)=>({id:'contest-sample-'+i,input:tc.input,expectedOutput:tc.expectedOutput}));
       baseId=contestProblem.problemId||'';
     }else{

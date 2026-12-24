@@ -66,7 +66,7 @@ export default function SubmitPage() {
   useEffect(()=>{setCode(starter);setLanguage('cpp');},[contestId,problemId,session?.user?.email]);
   useEffect(()=>{
     setAuthoredImage(null);setRedirectStatement(null);
-    if(typeof problemId!=='string'||problem?.id!==problemId||status==='loading'||loadedKey!==routeKey)return;
+    if(typeof problemId!=='string'||problem?.id!==problemId||problem.contentAvailable===false||status==='loading'||loadedKey!==routeKey)return;
     const controller=new AbortController();
     fetchApi('/api/v2/problems/'+encodeURIComponent(problemId)+'/redirect',{requireAuth:!!session,requireVerifiedAuth:!!session,signal:controller.signal,cache:'no-store'})
       .then(data=>{if(controller.signal.aborted||data?.id!==problemId)return;if(typeof data?.imageUrl==='string')setAuthoredImage({key:routeKey,image:data.imageUrl});if(typeof data?.customDescription==='string')setRedirectStatement({key:routeKey,html:data.customDescription});})
@@ -130,6 +130,7 @@ export default function SubmitPage() {
   if(!ids)return <main style={page}><h1>Select a contest problem</h1><p>Open a contest and select a problem before submitting.</p><a href="/contests">Browse contests ↗</a></main>;
   if(status==='loading'||loading||(!loadError&&loadedKey!==routeKey))return <main style={page} role="status">Loading contest problem…</main>;
   if(loadError||!contest||!problem)return <main style={page}><h1>Problem unavailable</h1><p role="alert">{loadError||'This problem could not be loaded.'}</p><button onClick={()=>setRetry(n=>n+1)} style={submitBtn}>Try again</button> · <a href={'/contests/'+encodeURIComponent(ids.contestId)}>Return to contest</a></main>;
+  if(problem.contentAvailable===false)return <main style={page}><h1>Problem not available yet</h1><p>The contest has not opened, the problem is locked, or this account is not approved to view it.</p><button style={submitBtn} onClick={()=>setRetry(n=>n+1)}>Check access again</button> · <a href={'/contests/'+encodeURIComponent(ids.contestId)}>Return to contest</a><SubmissionRecovery recovery={recovery} contestId={contestId} busy={submitting}/></main>;
   const nativeHtml=[problem.customDescription,redirectStatement?.key===routeKey?redirectStatement.html:null].find(v=>typeof v==='string'&&hasNativeStatement(v))||'';
   const nativeText=typeof problem.problem?.statement==='string'?problem.problem.statement:'';
 
