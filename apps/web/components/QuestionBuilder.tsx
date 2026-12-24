@@ -1,7 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import type {ChangeEvent} from 'react';
 import {fetchApi} from '../lib/api';
-import {applyExtraction,blankCase,blankSections,formatStatement,plainStatement,readExtractedQuestion,validQuestionCases} from '../lib/questionBuilder';
+import {appendReviewedCandidateJson,applyExtraction,blankCase,blankSections,formatStatement,plainStatement,readExtractedQuestion,validQuestionCases} from '../lib/questionBuilder';
 import type {QuestionDraft,ExtractedQuestion} from '../lib/questionBuilder';
 import AuthoredProblemIllustration from './AuthoredProblemIllustration';
 import {prepareQuestionImage} from '../lib/localRaster';
@@ -14,6 +14,7 @@ export default function QuestionBuilder({value,onChange,member,onBusyChange}:Pro
  const [consent,setConsent]=useState(false),[draft,setDraft]=useState<ExtractedQuestion>();
  const [showPreview,setShowPreview]=useState(false);
  const [setterNotes,setSetterNotes]=useState('');
+ const [candidateJson,setCandidateJson]=useState(''),[candidateMessage,setCandidateMessage]=useState(''),[candidateError,setCandidateError]=useState('');
  const revision=useRef(0),request=useRef<AbortController>(),currentValue=useRef(value);
  currentValue.current=value;
  useEffect(()=>{onBusyChange?.(reading||extracting);},[reading,extracting,onBusyChange]);
@@ -86,6 +87,12 @@ export default function QuestionBuilder({value,onChange,member,onBusyChange}:Pro
   <div className={css.card}>
    <h4>Reviewed public and hidden tests</h4>
    <p>Type the exact expected output. Public examples appear to contestants; private tests stay in the judge. This tool does not validate correctness or generate a reference solution.</p>
+   <details className={css.card}><summary>Import reviewed candidate JSON</summary>
+    <p>Paste the reviewed JSON copied from the AI test-case draft workshop. Existing cases are preserved; new cases start hidden and require another full author review before adding the question.</p>
+    <label>Reviewed candidate JSON<textarea rows={5} value={candidateJson} maxLength={300000} onChange={e=>{setCandidateJson(e.target.value);setCandidateError('');setCandidateMessage('');}}/></label>
+    <button type="button" disabled={!candidateJson.trim()} onClick={()=>{try{const next=appendReviewedCandidateJson(currentValue.current,candidateJson);const count=next.tests.length-currentValue.current.tests.length;onChange(next);setCandidateJson('');setCandidateError('');setCandidateMessage(count+' hidden drafts appended. Review again before adding.');}catch(e){setCandidateError((e as Error).message);setCandidateMessage('');}}}>Append reviewed drafts</button>
+    {candidateError&&<p className={css.alert} role="alert">{candidateError}</p>}{candidateMessage&&<p role="status">{candidateMessage}</p>}
+   </details>
    {value.tests.map((test,i)=><div className={css.case} key={i}>
     <div className={css.labels}><strong>Test {i+1}</strong><span>{test.isPublic?'Public sample':'Hidden judge case'}</span><button type="button" aria-label={'Remove test '+(i+1)} onClick={()=>{const tests=value.tests.filter((_,j)=>j!==i);update({tests:tests.length?tests:[blankCase()]})}}>Remove</button></div>
     <div className={css.columns}><label>Test {i+1} input<textarea rows={3} value={test.input} maxLength={64000} onChange={e=>changeCase(i,{input:e.target.value})}/></label><label>Test {i+1} expected output<textarea rows={3} value={test.expectedOutput} disabled={test.emptyOutput===true} maxLength={64000} onChange={e=>changeCase(i,{expectedOutput:e.target.value})}/></label></div>

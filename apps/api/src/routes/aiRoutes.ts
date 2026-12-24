@@ -1,3 +1,6 @@
+import rateLimit from 'express-rate-limit';
+import { previewContestCases, previewMember } from '../modules/problems/contestCasePreview';
+import { viewerFromRequest } from '../modules/contests/contestRules';
 import { safeProblemHtml } from '../utils/safeProblemHtml';
 import {problemDifficulty} from '../modules/ratings/problemDifficulty';
 import {cachedCodeforcesRatings} from '../modules/external-sync/codeforcesCatalog';
@@ -182,25 +185,37 @@ aiRouter.get('/ai-dataset', asyncRoute(async (req, res) => {
   });
 }));
 
-aiRouter.post('/problems/:id/generate-ai-testcases', asyncRoute(async (req, res) => {
-   const cp = await prisma.contestProblem.findUnique({ where: { id: req.params.id }, include: { problem: true } });
-   if (!cp || !cp.problem) return res.status(404).json({ error: 'Problem not found' });
-
-   const description = cp.customDescription || cp.problem.description || cp.titleSnapshot;
-   const testCases = await generateTestCasesWithAI(description, req.body.masterSolution);
-
-   await prisma.testcase.createMany({
-     data: testCases.map((tc: any, i: number) => ({
-       problemId: cp.problemId!,
-       input: tc.input,
-       expectedOutput: tc.expectedOutput,
-       explanation: tc.explanation || '',
-       type: 'HIDDEN',
-       order: i + 10
-     }))
-   });
-   res.json({ success: true, generatedCount: testCases.length });
-}));
+const casePreviewLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000, limit: 3,
+  keyGenerator: req => viewerFromRequest(req).userId!,
+  standardHeaders: true, legacyHeaders: false,
+  message: {error: 'Too many draft requests. Try again in ten minutes.'}
+});
+// Global ceiling in addition to individual limits; one Render API process.
+const casePreviewGlobalLimiter = rateLimit({
+  windowMs:10*60*1000,limit:30,keyGenerator:()=> 'contest-case-preview-global',
+  standardHeaders:false,legacyHeaders:false,
+  message:{error:'AI draft capacity is busy. Try again in ten minutes.'}
+});
+aiRouter.post(['/problems/:id/generate-ai-testcases', '/problems/:id/preview-ai-testcases'],
+  (req, res, next) => {
+    res.set('Cache-Control', 'private, no-store');
+    const viewer = viewerFromRequest(req);
+    if (!viewer.userId) return res.status(401).json({error:'Sign in first.'});
+    if (!previewMember(viewer)) return res.status(403).json({error:'A member account is required.'});
+    next();
+  }, casePreviewLimiter, casePreviewGlobalLimiter, asyncRoute(async (req, res) => {
+    const result = await previewContestCases(viewerFromRequest(req), req.params.id, req.body, {
+      load: (id, owner) => prisma.contestProblem.findFirst({
+        where: { id, contest: {createdById:owner}, OR:[{problem:{authorId:owner}},{problemId:null,addedById:owner}] },
+        select: {id:true,problemId:true,addedById:true,platform:true,externalUrl:true,requiresRedirect:true,isMCQ:true,interviewQuestionId:true,customDescription:true,
+          contest:{select:{createdById:true,status:true,startTime:true}},
+          problem:{select:{id:true,authorId:true,source:true,platform:true,description:true,url:true}}}
+      }),
+      generate: generateTestCasesWithAI
+    });
+    return res.status(result.status).json(result.body);
+  }));
 
 // Recommendations must actually relate to the contest. Scores the dataset
 // against the contest problems' tags and title words instead of dumping the

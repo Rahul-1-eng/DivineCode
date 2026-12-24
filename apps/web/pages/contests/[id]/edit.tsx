@@ -80,7 +80,7 @@ export default function ContestEditPage() {
     platform: 'Codeforces',
     code: '',
     url: '',
-    generateAiTests: true
+    generateAiTests: false
   });
 
   const [coverDraft,setCoverDraft]=useState(blankCover);
@@ -401,10 +401,7 @@ export default function ContestEditPage() {
                 {pendingOperations.has('add_url') ? 'Scraping AST...' : 'Scrape & Mount'}
               </button>
             </div>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', color: 'var(--text-muted)', marginTop: 10 }}>
-               <input type="checkbox" checked={mashupForm.generateAiTests} onChange={e => setMashupForm(p => ({...p, generateAiTests: e.target.checked}))} />
-               🤖 Enable Neural Analyzer to generate advanced edge-case system tests globally
-            </label>
+            <p>External problems use their official judge and public samples. For custom problems, generate and verify candidates in the pre-start draft workshop.</p>
           </div>
 
           {/* Custom Construction */}

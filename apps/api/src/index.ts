@@ -103,6 +103,8 @@ app.get('/api/v2/release',(_req,res)=>{
 });
 app.use('/api/v2/resume', express.json({limit:'96kb'}));
 app.use('/api/v2/question-image', express.json({limit:'600kb'}));
+app.use(['/api/v2/problems/:id/generate-ai-testcases','/api/v2/problems/:id/preview-ai-testcases'], express.json({limit:'96kb'}));
+app.use('/api/v2/submissions/online-practice', express.json({limit:'1mb'}));
 app.use(express.json({ limit: '10mb' }));
 
 app.use(async (req: Request, res: Response, next: NextFunction) => {
@@ -135,7 +137,7 @@ const authLimiter = rateLimit({ windowMs: 60_000, limit: 10, standardHeaders: tr
 app.use('/api/v2/auth', authLimiter);
 app.use('/api/auth/login', authLimiter);
 const executionLimiter = rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: true, legacyHeaders: false });
-app.use(['/api/v2/execute', '/api/v2/submissions/run-samples', '/api/v2/submissions/execute-raw'], executionLimiter);
+app.use(['/api/v2/execute', '/api/v2/submissions/run-samples', '/api/v2/submissions/execute-raw', '/api/v2/submissions/online-practice'], executionLimiter);
 app.use('/api/v2/interview/*/mock', aiLimiter);
 
 // Live telemetry for the admin Monitoring tab: every authenticated request

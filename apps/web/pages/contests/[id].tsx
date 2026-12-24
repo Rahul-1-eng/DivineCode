@@ -1,3 +1,4 @@
+import ContestCaseDraft from '../../components/ContestCaseDraft';
 import {getApiBaseUrlForClient} from '../../lib/api';
 import LiveRating from '../../components/LiveRating';
 import ContestCover from '../../components/ContestCover';
@@ -173,7 +174,8 @@ export default function ContestRoomPage() {
 
   const [standingsMode, setStandingsMode] = useState<'team' | 'individual'>('team');
   const [isRecommending, setIsRecommending] = useState(false);
-  const [generatingTcFor, setGeneratingTcFor] = useState<string | null>(null);
+  const [caseDraft,setCaseDraft] = useState<string | null>(null);
+  useEffect(()=>setCaseDraft(null),[id,session?.user?.email]);
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [updatingScoreboardFreeze, setUpdatingScoreboardFreeze] = useState(false);
   
@@ -501,20 +503,6 @@ export default function ContestRoomPage() {
       toast.error(e.message || 'Could not add problem'); 
     } finally {
       setSyncing(false);
-    }
-  }
-
-  async function generateAITestcases(problemId: string) {
-    const masterSolution = prompt('To generate accurate system test cases, the AI needs a correct Master Solution. Please paste working code here:');
-    if (!masterSolution) return;
-    setGeneratingTcFor(problemId);
-    try {
-      const data = await fetchApi(`/api/v2/problems/${problemId}/generate-ai-testcases`, { method: 'POST', body: JSON.stringify({ masterSolution }) });
-      if (data.success) toast.success(`Successfully generated ${data.generatedCount} new system test cases!`);
-    } catch (e: any) { 
-      toast.error(e.message || 'Failed to generate test cases.'); 
-    } finally { 
-      setGeneratingTcFor(null); 
     }
   }
 
@@ -1522,14 +1510,15 @@ export default function ContestRoomPage() {
                           <a href={safeProblemHref} style={primaryLink}>{isSolvedByTeam ? 'Review problem' : 'Open problem'}</a>
                           {isActuallyOwnerMode && displayStatus !== 'ENDED' && (
                             <>
-                              <button onClick={() => generateAITestcases(p.problemId || p.id)} disabled={generatingTcFor === (p.problemId || p.id)} style={{...ghostButton, color: 'var(--tone-violet, #a5b4fc)', borderColor: 'rgba(99, 102, 241, 0.4)'}}>
-                                {generatingTcFor === (p.problemId || p.id) ? 'Generating...' : '🤖 Generate Hidden Test Cases'}
-                              </button>
+                              {p.aiCaseDraftAllowed===true && ['DRAFT','SCHEDULED'].includes(contest.status) && nowTick<startTimeMs &&
+                                <button onClick={()=>setCaseDraft(p.id)} style={ghostButton}>AI test-case drafts</button>}
                               <button onClick={() => replaceProblem(p.id)} style={ghostButton}>Replace</button>
                               <button onClick={() => removeProblem(p.id)} style={dangerButton}>✖ Delete</button>
                             </>
                           )}
                         </div>}
+                        {caseDraft===p.id && p.aiCaseDraftAllowed===true && isActuallyOwnerMode && !isFinal && ['DRAFT','SCHEDULED'].includes(contest.status) && nowTick<startTimeMs &&
+                          <ContestCaseDraft key={p.id} problemId={p.id} contestId={String(id)} onClose={()=>setCaseDraft(null)}/>}
                       </div>;
                     })}
                   </div>

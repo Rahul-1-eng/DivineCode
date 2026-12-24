@@ -1,0 +1,30 @@
+import {test,expect} from '@playwright/test';
+const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization,content-type','Access-Control-Allow-Methods':'GET,POST,OPTIONS'};
+test('owner reviews generated candidate drafts without calling legacy mutation route',async({page})=>{
+ test.setTimeout(90000);
+ await page.addInitScript(()=>Reflect.deleteProperty(Navigator.prototype,'serviceWorker'));
+ await page.route('**/api/auth/session',r=>r.fulfill({json:{user:{id:'owner',email:'owner@example.test',name:'Owner'},expires:'2099-01-01T00:00:00Z'}}));
+ await page.route('**/api/auth/api-token',r=>r.fulfill({json:{token:'mock-token'}}));
+ await page.route('http://localhost:4000/**',r=>r.fulfill({headers,json:[]}));
+ const contest={id:'draft-fixture',title:'Draft round',status:'SCHEDULED',startTime:'2099-01-01T00:00:00.000Z',durationMinutes:120,canManage:true,problems:[{id:'cp',label:'A',title:'Print one',platform:'DIVINECODE',points:100,aiCaseDraftAllowed:true}],members:[],teams:[],standings:[],viewerMember:{id:'member',role:'OWNER',isOfficial:true}};
+ await page.route(/\/api\/v2\/contests\/draft-fixture(?:\?.*)?$/,r=>r.fulfill({headers,json:contest}));
+ let previewCalls=0,oldCalls=0;
+ await page.route('**/api/v2/problems/cp/generate-ai-testcases',r=>{oldCalls++;return r.fulfill({headers,json:{}})});
+ await page.route('**/api/v2/problems/cp/preview-ai-testcases',r=>{
+  if(r.request().method()==='OPTIONS')return r.fulfill({headers});
+  previewCalls++;expect(r.request().postDataJSON()).toEqual({masterSolution:'print(1)',consent:true});
+  return r.fulfill({headers,json:{success:true,draftOnly:true,requiresReview:true,testcases:[{input:'',expectedOutput:'1',explanation:'Fixture candidate'}]}});
+ });
+ await page.goto('/contests/draft-fixture');
+ await page.getByRole('button',{name:'AI test-case drafts'}).click();
+ const workshop=page.getByRole('region',{name:'AI test-case draft workshop'});
+ await workshop.getByLabel('Your reference solution').fill('print(1)');
+ const generate=workshop.getByRole('button',{name:'Generate candidate drafts'});
+ await expect(generate).toBeDisabled();
+ await workshop.getByLabel(/I consent/).check();await generate.click();
+ const copy=workshop.getByRole('button',{name:/Copy reviewed candidates/});
+ await expect(copy).toBeDisabled();await workshop.getByLabel(/I verified/).check();await expect(copy).toBeEnabled();
+ await workshop.getByLabel('Expected output').fill('2');await expect(copy).toBeDisabled();
+ await expect(workshop.getByRole('link',{name:'manual problem-authoring editor'})).toHaveAttribute('href','/contests/draft-fixture/edit');
+ expect(previewCalls).toBe(1);expect(oldCalls).toBe(0);
+});

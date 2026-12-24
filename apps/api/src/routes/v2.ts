@@ -48,7 +48,6 @@ import {
 import { contestHistoryQuerySchema, serializeContestHistory } from '../modules/contests/contestHistory';
 import { contestRanklistQuerySchema, serializeContestRanklist } from '../modules/contests/contestRanklist';
 import { scrapeProblemFromUrl } from '../modules/external-sync/problemScraper'; 
-import { generateToughTestCases } from '../modules/ai/aiService';
 import { ContestStatus } from '@prisma/client';
 import axios from 'axios';
 import { validateExternalProblemUrl, externalFetchOptions } from '../utils/externalProblemUrl';
@@ -921,7 +920,7 @@ export function mountV2Routes(app: Express, io: Server) {
 
   router.post('/contests/:id/problems/mashup', asyncRoute(async (req, res) => {
     const viewer = await requireContestOwner(req);
-    const { type, url, customData, mcqData, generateAiTests } = req.body;
+    const { type, url, customData, mcqData } = req.body;
     const contestId = req.params.id;
 
     const existingCount = await prisma.contestProblem.count({ where: { contestId } });
@@ -943,7 +942,6 @@ export function mountV2Routes(app: Express, io: Server) {
       let scrapedHtml = `<div style="text-align:center;"><a href="${url}">View Problem Here</a></div>`;
       let platform = 'OTHER';
       let scrapedTestcases: any[] = [];
-      let hasNativeStatement=false;
 
       try {
         const data = await scrapeProblemFromUrl(url);
@@ -951,18 +949,9 @@ export function mountV2Routes(app: Express, io: Server) {
           scrapedTitle = data.title;
           scrapedHtml = data.descriptionHtml;
           platform = data.platform || 'OTHER';
-          scrapedTestcases = data.testcases || [];
-          hasNativeStatement=!!data.success&&!data.requiresRedirect&&!!data.descriptionHtml;
+          scrapedTestcases = (data.testcases || []).filter((c:any)=>c.isPublic !== false && !c.isHidden && c.type !== 'HIDDEN');
         }
       } catch (err) {}
-
-      if (generateAiTests && hasNativeStatement && scrapedHtml.length > 50) {
-         const aiCases = await generateToughTestCases(scrapedHtml);
-         if (aiCases && aiCases.length > 0) {
-             const formattedAiCases = aiCases.map((c: any) => ({ ...c, isPublic: false }));
-             scrapedTestcases = [...scrapedTestcases, ...formattedAiCases];
-         }
-      }
 
       const problem = await prisma.problem.create({
         data: {
@@ -1040,7 +1029,7 @@ export function mountV2Routes(app: Express, io: Server) {
 
       const problem = await prisma.problem.create({
         data: {
-          title: cleanTitle, description: cleanDescription, platform: 'DIVINECODE', source: 'INTERNAL', problemCode: `CUSTOM-${Date.now()}`, visibility: 'PUBLIC',
+          title: cleanTitle, description: cleanDescription, platform: 'DIVINECODE', source: 'INTERNAL', authorId:viewer.userId, problemCode: `CUSTOM-${Date.now()}`, visibility: 'PUBLIC',
           testcases: { 
             create: customCases.map((c: any, i: number) => ({ 
               input: c.input, 
@@ -1059,6 +1048,7 @@ export function mountV2Routes(app: Express, io: Server) {
           problemId: problem.id, 
           points: 100, 
           titleSnapshot: problem.title, 
+          addedById: viewer.userId,
           customDescription: cleanDescription,
           imageUrl: authoredImage,
           index: existingCount, 

@@ -49,7 +49,6 @@ It creates:
 During Blueprint creation, Render asks for:
 
 - `CLIENT_ORIGIN`: your final Vercel URL, for example `https://divinecode.vercel.app`
-- `JUDGE0_URL`: your Judge0 service URL
 
 After the API deploys, copy the API URL, for example:
 
@@ -104,7 +103,7 @@ In Google Cloud Console OAuth credentials, add:
 
 For Codeforces-only contests, the platform can update standings through Codeforces sync.
 
-For internal DivineCode problems, set `JUDGE0_URL`. Without it, internal submissions can be stored but not judged.
+Wandbox is the primary internal code execution provider. An alternate trusted Judge0 CE provider is optional and disabled by default; see [V25 Judge0 fallback](../V25_JUDGE_FALLBACK.md) before opting in.
 
 ## Smoke Test
 

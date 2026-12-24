@@ -1,16 +1,18 @@
 jest.mock('../prisma/client',()=>({prisma:{
   contestProblem:{findUnique:jest.fn()},problem:{findUnique:jest.fn()},testcase:{findMany:jest.fn()},aiProblemDataset:{findUnique:jest.fn()}
 }}));
+jest.mock('../modules/judge/onlinePractice',()=>({onlinePracticeEnabled:jest.fn().mockReturnValue(true),runOnlinePractice:jest.fn()}));
 jest.mock('../modules/judge/judge0Service',()=>({executeSubmission:jest.fn()}));
 jest.mock('../modules/contests/submissionService',()=>({getContestSubmissions:jest.fn()}));
 import express from 'express';
 import {prisma} from '../prisma/client';
 import {executeSubmission} from '../modules/judge/judge0Service';
+import {runOnlinePractice} from '../modules/judge/onlinePractice';
 import {submissionRouter} from './submissionRoutes';
 import type {Server} from 'http';
 const db=prisma as any,run=executeSubmission as jest.Mock;
 let server:Server,base:string;
-beforeAll(async()=>{const app=express();app.use(express.json());app.use('/submissions',submissionRouter);await new Promise<void>(resolve=>{server=app.listen(0,'127.0.0.1',()=>resolve());});const a=server.address() as {port:number};base='http://127.0.0.1:'+a.port+'/submissions';});
+beforeAll(async()=>{const app=express();app.use(express.json());app.use((req,res,next)=>{if(req.headers['x-fixture-auth']==='yes')(req as any).user={id:'fixture-viewer',email:'fixture@example.com'};if(req.headers['x-fixture-auth']==='guest')(req as any).user={id:'guest-viewer',email:'fixture@guest.invalid'};next();});app.use('/submissions',submissionRouter);await new Promise<void>(resolve=>{server=app.listen(0,'127.0.0.1',()=>resolve());});const a=server.address() as {port:number};base='http://127.0.0.1:'+a.port+'/submissions';});
 afterAll(async()=>{server.closeAllConnections?.();await new Promise<void>(resolve=>server.close(()=>resolve()));});
 beforeEach(()=>{jest.clearAllMocks();db.contestProblem.findUnique.mockResolvedValue(null);db.problem.findUnique.mockResolvedValue(null);db.testcase.findMany.mockResolvedValue([]);db.aiProblemDataset.findUnique.mockResolvedValue(null);run.mockResolvedValue({verdict:'ACCEPTED',stdout:'1'});});
 const post=()=>fetch(base+'/run-samples',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({problemId:'fixture',code:'test',language:'cpp'})});
@@ -43,4 +45,21 @@ test('empty sample expectation still requires a judged result',async()=>{
  db.aiProblemDataset.findUnique.mockResolvedValue({testcases:[{input:'visible',expectedOutput:'',isPublic:true,type:'SAMPLE'}]});
  run.mockResolvedValueOnce({verdict:'EXECUTED',stdout:''});const p=await (await post()).json();
  expect(run).toHaveBeenCalledWith('test','cpp','visible','');expect(p.results[0].verdict).toBe('JUDGE_ERROR');
+});
+
+test('optional external practice requires authenticated viewer and is separate from the regular judge',async()=>{
+ const path=base+'/online-practice';
+ const payload={code:'print(42)',language:'python',stdin:'',consent:'onlinecompiler-practice-retention-v1'};
+ expect((await fetch(path)).status).toBe(200);
+ expect(await (await fetch(path)).json()).toEqual({enabled:false});
+ const postExternal=(auth:boolean)=>fetch(path,{method:'POST',headers:{'content-type':'application/json','x-fixture-auth':auth?'yes':'no'},body:JSON.stringify(payload)});
+ expect((await postExternal(false)).status).toBe(401);
+ expect(await (await fetch(path,{headers:{'x-fixture-auth':'guest'}})).json()).toEqual({enabled:false});
+ expect((await fetch(path,{method:'POST',headers:{'content-type':'application/json','x-fixture-auth':'guest'},body:JSON.stringify(payload)})).status).toBe(403);
+ expect(runOnlinePractice).not.toHaveBeenCalled();
+ (runOnlinePractice as jest.Mock).mockResolvedValueOnce({http:200,result:{provider:'OnlineCompiler.io',judged:false,stdout:'42'}});
+ const response=await postExternal(true);
+ expect(response.status).toBe(200);expect(await response.json()).toEqual({provider:'OnlineCompiler.io',judged:false,stdout:'42'});
+ expect(runOnlinePractice).toHaveBeenCalledWith(payload,'fixture-viewer');
+ expect(run).not.toHaveBeenCalled();
 });

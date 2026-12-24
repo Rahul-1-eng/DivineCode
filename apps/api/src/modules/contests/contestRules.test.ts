@@ -45,3 +45,20 @@ test('preserves unrated eligibility and derives stored problem rating only when 
  const hidden=sanitizeContestForViewer(contest,{userId:'candidate'},now);expect(hidden.isRated).toBe(false);expect(hidden.difficultyEvidence.state).toBe('hidden');expect(hidden.problems[0].rating).toBeNull();expect(hidden.problems[0].problem).toMatchObject({rating:null,difficultyRating:null,difficultyLabel:null,tags:[]});
  const owner=sanitizeContestForViewer(contest,{userId:'owner'},now);expect(owner.isRated).toBe(false);expect(owner.problems[0].rating).toBe(1400);expect(owner.difficultyEvidence).toMatchObject({state:'estimated',median:1500,known:2,total:2});
 });
+
+test('contest owner sees local cases but only canonical hidden cases for their own authored library problem',()=>{
+ const {sanitizeContestForViewer}=require('./contestRules');
+ const sample={input:'sample',expectedOutput:'1',isPublic:true,type:'SAMPLE'};
+ const hidden={input:'secret',expectedOutput:'2',isPublic:false,type:'HIDDEN'};
+ const local={...hidden,input:'local-secret'};
+ const problem={id:'cp',customTestCases:[sample,local],problem:{id:'p',authorId:'other',testcases:[sample,hidden]}};
+ const contest={id:'contest',createdById:'owner',status:'SCHEDULED',startTime:'2099-01-01',problems:[problem],participants:[]};
+ const read=(viewer:string)=>sanitizeContestForViewer(contest,{userId:viewer}).problems[0];
+ expect(read('owner').problem.testcases).toEqual([sample]);
+ expect(read('owner').customTestCases).toEqual([sample,local]);
+ expect(read('other').problem.testcases).toEqual([sample]);
+ expect(read('other').customTestCases).toEqual([sample]);
+ problem.problem.authorId='owner';
+ expect(read('owner').problem.testcases).toEqual([sample,hidden]);
+ expect(read('other').problem.testcases).toEqual([sample]);
+});

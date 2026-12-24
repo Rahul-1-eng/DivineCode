@@ -1,3 +1,4 @@
+import { canPreviewContestCases } from '../problems/contestCasePreview';
 /**
  * @file contestRules.ts
  * @author Rahul Kumar Sahoo
@@ -108,7 +109,7 @@ export function canSeeProblemMeta(contest: any, viewer: ViewerContext, now = new
   return contestHasEnded(contest, now);
 }
 
-function sanitizeProblem(problem: any, showMeta: boolean, privileged: boolean) {
+function sanitizeProblem(problem: any, showMeta: boolean, privileged: boolean, viewer:ViewerContext) {
   if (!problem) return null;
   const difficultyEvidence=problemDifficulty({rating:problem.isMCQ?null:problem.problem?.rating,difficulty:problem.interviewQuestion?.difficulty,platform:problem.platform,url:problem.externalUrl||problem.problem?.url},cachedCodeforcesRatings(),showMeta);
   const base = {
@@ -132,6 +133,7 @@ function sanitizeProblem(problem: any, showMeta: boolean, privileged: boolean) {
 
 
 
+  const canonicalAuthor = privileged && !!viewer.userId && problem.problem?.authorId === viewer.userId;
   const problemData = problem.problem
     ? {
         id: problem.problem.id,
@@ -148,9 +150,11 @@ function sanitizeProblem(problem: any, showMeta: boolean, privileged: boolean) {
         tags:showMeta?(problem.problem.tags||[]):[],
         timeLimitMs: problem.problem.timeLimitMs,
         memoryLimitMb: problem.problem.memoryLimitMb,
-        testcases: publicTestcases(problem.problem.testcases, privileged),
-        editorial: privileged ? problem.problem.editorial || null : null,
-        officialSolutions: privileged ? problem.problem.officialSolutions || [] : []
+        testcases: publicTestcases(problem.problem.testcases, canonicalAuthor).map(tc=>({
+          input:tc.input,expectedOutput:tc.expectedOutput,isPublic:tc.isPublic,type:tc.type
+        })),
+        editorial: canonicalAuthor ? problem.problem.editorial || null : null,
+        officialSolutions: canonicalAuthor ? problem.problem.officialSolutions || [] : []
       }
     : null;
 
@@ -300,7 +304,7 @@ export function sanitizeContestForViewer(contest: any, viewer: ViewerContext, no
     participants: members,
     members,
     teams,
-    problems: (contest.problems || []).map((problem: any) => sanitizeProblem(problem, showMeta, canManage)).filter(Boolean),
+    problems: (contest.problems || []).filter(Boolean).map((problem: any) => ({...sanitizeProblem(problem, showMeta, canManage, viewer),aiCaseDraftAllowed:canPreviewContestCases(viewer,{...problem,contest},now)})),
     standings: (contest.standings || []).map((standing: any) => {
       if (!standing) return null;
       const standingParticipant = standing.participant || participantById.get(standing.participantId) || {};
