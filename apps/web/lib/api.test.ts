@@ -32,3 +32,19 @@ test('cancelled retry leaves no pending backoff and sends no further requests',a
   await jest.runAllTimersAsync();
   expect(global.fetch).toHaveBeenCalledTimes(1);
 });
+
+test('protected dispatch fails closed on missing token and sends no backend request',async()=>{
+  const mock=jest.fn().mockResolvedValue(Response.json({error:'not signed in'},{status:401}));
+  global.fetch=mock;
+  await expect(fetchApi('/protected',{method:'POST',body:'{}',requireVerifiedAuth:true})).rejects.toMatchObject({status:401,data:{code:'MEMBER_TOKEN_UNAVAILABLE'}});
+  expect(mock).toHaveBeenCalledTimes(2);
+  expect(mock.mock.calls.every(args=>args[0]==='/api/auth/api-token')).toBe(true);
+});
+test('protected dispatch retries only token acquisition, then sends one authenticated POST',async()=>{
+  const mock=jest.fn().mockResolvedValueOnce(Response.json({token:null})).mockResolvedValueOnce(Response.json({token:'fresh.fixture.token'})).mockResolvedValueOnce(Response.json({error:'expired'},{status:401}));
+  global.fetch=mock;
+  await expect(fetchApi('/protected',{method:'POST',body:'{}',requireVerifiedAuth:true})).rejects.toMatchObject({status:401});
+  expect(mock).toHaveBeenCalledTimes(3);
+  expect(mock.mock.calls[2][0]).toMatch(/\/protected$/);
+  expect(mock.mock.calls[2][1].headers.get('Authorization')).toBe('Bearer fresh.fixture.token');
+});
