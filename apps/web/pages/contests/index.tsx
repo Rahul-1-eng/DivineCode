@@ -10,6 +10,7 @@ import { motion } from 'framer-motion';
 import { fetchApi, fetchApiWithRetry, guestDemosEnabled, phase0RecoveryEnabled } from '../../lib/api';
 import ContextLoader, { ServerWakingBanner } from '../../components/ContextLoader';
 import ContestCover from '../../components/ContestCover';
+import PublicShare from '../../components/PublicShare';
 
 const contestHistoryEnabled = process.env.NEXT_PUBLIC_CONTEST_HISTORY_ENABLED === 'true';
 
@@ -25,12 +26,8 @@ function getDynamicStatus(contest: any) {
 // Keep card identity stable across the periodic status refresh; otherwise
 // lazy cover requests and loading state restart on every render.
 const ContestCard = ({ contest }: { contest: any }) => (
-    <motion.a
-      href={`/contests/${encodeURIComponent(contest.id)}`}
-      aria-label={`Open contest: ${contest.title}`}
-      whileHover={{ scale: 1.02, borderColor: 'var(--accent-primary)' }}
-      style={{ ...cardStyle, display: 'block', textDecoration: 'none' }}
-    >
+    <motion.article whileHover={{scale:1.01,borderColor:'var(--accent-primary)'}} style={{...cardStyle,minWidth:0}}>
+      <a href={`/contests/${encodeURIComponent(contest.id)}`} aria-label={`Open contest: ${contest.title}`} style={{display:'block',textDecoration:'none'}}>
       <ContestCover contest={contest}/>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
         <h3 style={{ margin: 0, color: 'var(--text-main)', fontSize: 20 }}>{contest.title}</h3>
@@ -49,7 +46,9 @@ const ContestCard = ({ contest }: { contest: any }) => (
         <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>👥 {contest.membersCount || 0} Players</span>
         <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>📝 {contest.problemsCount || 0} Problems</span>
       </div>
-    </motion.a>
+    </a>
+    <PublicShare item={contest}/>
+    </motion.article>
   );
 
 export default function ContestsList() {

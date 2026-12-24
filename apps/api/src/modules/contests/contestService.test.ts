@@ -55,3 +55,21 @@ test('legacy URL AI flag imports only public examples onto contest-local row, ne
  expect(create).toHaveBeenCalledWith({data:expect.objectContaining({customTestCases:[{...sample,type:'SAMPLE'}],requiresRedirect:true,problemId:null})});
  expect(forbiddenCanonicalWrite).not.toHaveBeenCalled();
 });
+
+
+test('actual catalog projection and viewer sanitizer preserve explicit public share permission and denial',async()=>{
+ const {listContestsV2}=require('./contestService');
+ const {sanitizeContestForViewer}=require('./contestRules');
+ const db=prisma as any;
+ const base={id:'public-round',title:'Public round',status:'SCHEDULED',type:'SOLO',startTime:new Date('2099-01-01'),durationMinutes:60,participants:[],problems:[]};
+ db.contest={findMany:jest.fn().mockResolvedValue([
+   base,{...base,id:'draft',status:'DRAFT'},{...base,id:'group',type:'GROUP'},
+   {...base,id:'private',isPrivate:true},{...base,id:'invite',inviteOnly:true}
+ ])};
+ db.contestCover={findMany:jest.fn().mockResolvedValue([])};
+ const rows=await listContestsV2();
+ expect(rows.map((row:any)=>[row.id,row.publicShare])).toEqual([['public-round',true],['draft',false],['group',false],['private',false],['invite',false]]);
+ // The actual GET /contests route sanitizes the list projection. It must
+ // not re-enable a false marker after internal visibility fields were dropped.
+ expect(rows.map((row:any)=>[row.id,sanitizeContestForViewer(row,{}).publicShare])).toEqual([['public-round',true],['draft',false],['group',false],['private',false],['invite',false]]);
+});

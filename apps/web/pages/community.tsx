@@ -1,3 +1,4 @@
+import PublicShare from '../components/PublicShare';
 import {getApiBaseUrlForClient} from '../lib/api';
 /**
  * @file community.tsx
@@ -360,6 +361,7 @@ export default function CommunityHubPage() {
                       <span style={tag}>Tutorial</span>
                       <a href={`/practice/${post.id}`} style={ghostBtn}>Open Workspace →</a>
                     </div>
+                    <PublicShare item={post} kind="community"/>
                   </div>
                 </div>
               );

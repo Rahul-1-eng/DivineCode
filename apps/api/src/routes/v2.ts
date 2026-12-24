@@ -1,3 +1,4 @@
+import {announceContestDiscovery} from '../modules/contests/publicDiscovery';
 import {incidentRouter} from './incidentRoutes';
 import { resumeRouter } from './resumeRoutes';
 import { learningRouter } from './learningRoutes';
@@ -73,7 +74,7 @@ import communityRoutes from './communityRoutes';
 import { liveRouter } from './liveRoutes';
 import { coinRouter } from './coinRoutes';
 import { feedbackRouter } from './feedbackRoutes';
-import { mailContestRegistered, broadcastContestCreated, emailHealth, adminEmail } from '../modules/email/emailService';
+import { mailContestRegistered, emailHealth, adminEmail } from '../modules/email/emailService';
 
 const PLATFORM_OWNER_EMAIL = (process.env.PLATFORM_OWNER_EMAIL || '').trim().toLowerCase();
 
@@ -811,28 +812,9 @@ export function mountV2Routes(app: Express, io: Server) {
       catch { return res.status(400).json({ error: 'Unable to validate the selected catalog problems. Refresh the catalog and try again.' }); }
     }
     const contest = await createContestV2(payload);
-    req.app.get('io')?.emit('global_ticker', `⚡ Mashup Room Created: "${contest.title}" by ${viewer.name}`);
-
-    // Everyone hears about the new contest — bell notification + email blast.
-    const creatorName = viewer.name || 'A DivineCode user';
-    prisma.user.upsert({
-      where: { id: 'ALL' },
-      update: {},
-      create: { id: 'ALL', username: 'system_broadcast', email: 'system@divinecode.local', name: 'System Broadcast' }
-    }).then(() => prisma.notification.create({
-      data: {
-        userId: 'ALL',
-        title: '🏆 New Contest Created',
-        message: `${creatorName} created "${contest.title}" — register now!`,
-        link: `/contests/${contest.id}`,
-        type: 'INFO',
-        isRead: false
-      }
-    })).then(notification => {
-      req.app.get('io')?.emit('new_notification', notification);
-    }).catch(err => console.error('[Contest Broadcast Notification Error]', err?.message));
-
-    broadcastContestCreated({ id: contest.id, title: contest.title, startTime: contest.startTime }, creatorName, viewer.email);
+    // Published contest announcements stay inside DivineCode.
+    void announceContestDiscovery(contest,viewer.name||'A DivineCode user',req.app.get('io'),prisma)
+      .catch(err=>console.error('[Contest Broadcast Notification Error]',err?.message));
 
     res.status(201).json(sanitizeContestForViewer(contest, viewer));
   }));

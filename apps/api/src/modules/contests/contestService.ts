@@ -1,3 +1,4 @@
+import {contestPublicShareAllowed} from './publicDiscovery';
 /**
  * @file contestService.ts
  * @description Core contest state machine and orchestration layer. 
@@ -422,6 +423,8 @@ export async function listContestsV2() {
       isRated: contest.isRated, communityRated: contest.communityRated,
       difficultyEvidence:contestDifficulty(contest.problems.map(p=>({isMCQ:p.isMCQ||!!p.interviewQuestionId,rating:p.problem?.rating,platform:p.platform,url:p.externalUrl||p.problem?.url})),cachedCodeforcesRatings(),!contest.hideProblemMetaDuringContest||contest.status==='ENDED'),
       status: contest.status,
+      type: contest.type,
+      publicShare: contestPublicShareAllowed(contest),
       coverRevision:revisions.get(contest.id)||null,
       membersCount: participantsCount, 
       participantsCount,

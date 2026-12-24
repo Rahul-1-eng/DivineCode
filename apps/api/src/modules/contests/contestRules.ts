@@ -1,3 +1,4 @@
+import {contestPublicShareAllowed} from './publicDiscovery';
 import { canPreviewContestCases } from '../problems/contestCasePreview';
 /**
  * @file contestRules.ts
@@ -240,6 +241,7 @@ export function sanitizeContestForViewer(contest: any, viewer: ViewerContext, no
     description: contest.description || '',
     type: contest.type || 'GROUP',
     status: contest.status || 'DRAFT',
+    publicShare: contestPublicShareAllowed(contest),
     hasCustomCover:!!coverRevision,
     coverRevision,
     resultsReady: contest.status === 'ENDED' && !!contest.rewardsProcessedAt,
