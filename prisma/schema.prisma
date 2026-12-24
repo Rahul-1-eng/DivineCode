@@ -1496,3 +1496,12 @@ model IsolatedJudgeCase {
   @@index([state, createdAt, jobId])
   @@index([state, expiresAt])
 }
+
+// Review-only readiness records, scoped to an immutable trusted failover pool.
+model IsolatedJudgeReadiness {
+  poolKey String
+  workerId String
+  readyUntil DateTime @db.Timestamptz(3)
+
+  @@id([poolKey, workerId])
+}
