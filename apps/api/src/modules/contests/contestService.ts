@@ -17,6 +17,7 @@ import { getSharedRedisConnection } from '../../queues/redis';
 import { orderContestStandingsFromSortedSet } from '../standings/contestStandingsSortedSet';
 import {coverRevisions,coverMember,parseContestCoverInput,CoverInput} from './contestCoverService';
 import {randomUUID} from 'node:crypto';
+import {lockReferralRegistration,reserveReferral} from './contestReferral';
 
 export type MemberInput = { 
   username?: string; 
@@ -29,6 +30,8 @@ export type MemberInput = {
   codeforcesHandle?: string; 
   ratingBefore?: number; 
   isOfficial?: boolean; 
+  referralToken?: unknown;
+  referralConsent?: unknown;
 };
 
 export type ProblemInput = { 
@@ -257,6 +260,7 @@ export async function registerForContestV2(contestId: string, input: MemberInput
   if (!input.userId) throw new Error('Registration requires a valid userId.');
 
   await prisma.$transaction(async (tx) => {
+    await lockReferralRegistration(tx,contestId);
     // Check if participant already exists for THIS user ID, regardless of name/handle
     const existing = await tx.contestParticipant.findFirst({ 
       where: { contestId, userId: input.userId } 
@@ -281,7 +285,7 @@ export async function registerForContestV2(contestId: string, input: MemberInput
       teamId = team.id;
     }
 
-    await tx.contestParticipant.create({
+    const participant = await tx.contestParticipant.create({
       data: { 
         contestId: contest.id, 
         userId: user.id, 
@@ -292,6 +296,7 @@ export async function registerForContestV2(contestId: string, input: MemberInput
         isOfficial: true 
       }
     });
+    if (!teamId) await reserveReferral(tx,contest.id,user.id,participant.id,input.referralToken,input.referralConsent);
   });
 
   void recomputeContestStandings(contestId).catch(err => console.error("Standings failed:", err));

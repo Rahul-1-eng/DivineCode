@@ -1,0 +1,72 @@
+import {test,expect} from '@playwright/test';
+const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization,content-type','Access-Control-Allow-Methods':'GET,POST,OPTIONS'};
+const base={id:'referral-round',title:'Referral fixture',type:'SOLO',status:'SCHEDULED',publicShare:true,startTime:'2099-01-01T00:00:00Z',endTime:'2099-01-01T01:00:00Z',durationMinutes:60,isRated:false,members:[],participants:[],problems:[],standings:[],teams:[],inviteCode:'INTERNAL',ownerEmail:'private@example.invalid'};
+const token='A'.repeat(32);
+async function fixture(page:any){
+ await page.addInitScript(()=>{Reflect.deleteProperty(Navigator.prototype,'serviceWorker');Object.defineProperty(navigator,'clipboard',{value:{writeText:async(s:string)=>{(window as any).copied=s}},configurable:true})});
+ let external=0;await page.route('https://**/*',(r:any)=>{external++;return r.abort()});
+ await page.route('**/api/auth/session',(r:any)=>r.fulfill({json:{user:{id:'fixture',name:'Fixture',email:'fixture@example.invalid'},expires:'2099-01-01T00:00:00Z'}}));
+ await page.route('**/api/auth/api-token',(r:any)=>r.fulfill({json:{token:'fixture-token'}}));
+ await page.route('http://localhost:4000/**',(r:any)=>r.fulfill({headers,json:[]}));
+ return ()=>external;
+}
+const open=(canGenerate:boolean)=>({enabled:true,canGenerate,coinsPerInvitee:5,maxPerReferrer:3,deadline:'2099-01-01T00:00:00Z',ownPendingCoins:5,ownClaims:1});
+test('referrer explicit generation, fragment-only link and plain share after start',async({page})=>{
+ test.setTimeout(90000);
+ await fixture(page);
+ let started=false,issues=0;
+ await page.route('**/api/v2/contests/referral-round',r=>r.fulfill({headers,json:{...base,viewerMember:{id:'p',userId:'fixture',isOfficial:true,role:'PARTICIPANT'},...(started?{status:'RUNNING',startTime:'2020-01-01T00:00:00Z'}:{})}}));
+ await page.route('**/api/v2/contests/referral-round/referral',r=>r.fulfill({headers,json:started?{enabled:false}:open(true)}));
+ await page.route('**/api/v2/contests/referral-round/referral/link',r=>{if(r.request().method()==='POST')issues++;return r.fulfill({headers,json:{path:'/contests/referral-round#ref='+token,deadline:open(true).deadline}})});
+ await page.goto('/contests/referral-round');
+ const generate=page.getByRole('button',{name:'Generate optional referral link'});
+ await expect(generate).toBeVisible({timeout:20000});expect(issues).toBe(0);
+ await generate.click();
+ const link='https://divine-code-web.vercel.app/contests/referral-round#ref='+token;
+ await expect(page.getByLabel('Private-to-share referral link')).toHaveValue(link);
+ await page.getByRole('button',{name:'Copy referral link'}).click();
+ expect(await page.evaluate(()=>(window as any).copied)).toBe(link);expect(issues).toBe(1);
+ started=true;await page.reload();
+ await expect(generate).toHaveCount(0);
+ await expect(page.getByRole('button',{name:'Share public contest'})).toBeVisible();
+ await page.getByRole('button',{name:'Share public contest'}).click();
+ await expect(page.getByLabel('Public share link')).toHaveValue('https://divine-code-web.vercel.app/contests/referral-round');
+ expect(issues).toBe(1);
+});
+test('incoming attribution unchecked and explicit; declined registration contains no token',async({page})=>{
+ test.setTimeout(90000);
+ await fixture(page);
+ const payloads:any[]=[];
+ await page.route('**/api/v2/contests/referral-round',r=>r.fulfill({headers,json:base}));
+ await page.route('**/api/v2/contests/referral-round/referral',r=>r.fulfill({headers,json:open(false)}));
+ await page.route('**/api/v2/contests/referral-round/register',r=>{
+  if(r.request().method()==='POST')payloads.push(r.request().postDataJSON());
+  return r.fulfill({headers,status:400,json:{error:'Synthetic registration fixture; no actual registrations'}});
+ });
+ await page.goto('/contests/referral-round#ref='+token);
+ const check=page.getByRole('checkbox',{name:/Optionally attribute this registration/});
+ await expect(check).toBeVisible({timeout:20000});
+ await expect(check).not.toBeChecked();
+ expect(await page.evaluate(()=>window.location.hash)).toBe('');
+ await page.getByPlaceholder('tourist').fill('fixture');
+ await page.getByRole('button',{name:'Complete Registration'}).click();
+ await expect.poll(()=>payloads.length).toBe(1);
+ expect(payloads[0]).not.toHaveProperty('referralToken');
+ await expect(page.getByRole('button',{name:'Complete Registration'})).toBeEnabled();await check.check();
+ await page.getByRole('button',{name:'Complete Registration'}).click();
+ await expect.poll(()=>payloads.length).toBe(2);
+ expect(payloads[1]).toMatchObject({referralToken:token,referralConsent:'contest-referral-v1'});
+});
+test('signed-out invitation remains in fragment with explicit re-open guidance',async({page})=>{
+ test.setTimeout(90000);
+ await fixture(page);
+ await page.route('**/api/auth/session',r=>r.fulfill({json:{}}));
+ await page.route('**/api/v2/contests/referral-round',r=>r.fulfill({headers,json:base}));
+ let requests=0;
+ await page.route('**/api/v2/contests/referral-round/referral',r=>{requests++;return r.fulfill({headers,json:{enabled:false}})});
+ await page.goto('/contests/referral-round#ref='+token);
+ await expect(page.getByText(/reopen your original invitation link/)).toBeVisible({timeout:20000});
+ expect(await page.evaluate(()=>window.location.hash)).toBe('#ref='+token);
+ await expect(page.getByRole('checkbox',{name:/Optionally attribute/})).toHaveCount(0);
+ expect(requests).toBe(0);
+});

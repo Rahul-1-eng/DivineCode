@@ -10,6 +10,7 @@ import rateLimit from 'express-rate-limit';
 import { projectMentorRouter } from './projectMentorRoutes';
 import { questionImageRouter } from './questionImageRoutes';
 import {contestCoverRouter} from './contestCoverRoutes';
+import {contestReferralRouter} from './contestReferralRoutes';
 import {coverMember,parseContestCoverInput} from '../modules/contests/contestCoverService';
 import {problemDifficulty} from '../modules/ratings/problemDifficulty';
 // apps/api/src/routes/v2.ts
@@ -1306,6 +1307,7 @@ export function mountV2Routes(app: Express, io: Server) {
   app.use('/uploads', express.static(path.join(process.cwd(), 'public', 'uploads')));
   app.use('/api/v2/search', searchRouter);
   app.use('/api/v2/contests',contestCoverRouter);
+  app.use('/api/v2/contests',contestReferralRouter);
   app.use('/api/v2', router);
   app.use('/api/v2/submissions', submissionRouter); 
   app.use('/api/v2/interview', interviewRouter);

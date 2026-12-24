@@ -61,6 +61,7 @@ jobs:
           curl --fail --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:4000/health
           node tests/integration/member.cjs
           node tests/integration/resume.cjs
+          node tests/integration/referrals.cjs
       - run: npx tsc --noEmit -p apps/web/tsconfig.json
       - run: npm exec --workspace apps/api -- jest --runInBand --forceExit
       - run: npm run test:web

@@ -1374,3 +1374,56 @@ model BenefitClaim {
   @@id([scope, phoneKey])
   @@unique([scope, accountId])
 }
+
+// Disabled-by-default referral reservation pilot. Scalar IDs intentionally
+// retain audit evidence when a contest participant is removed or re-registers.
+model ContestReferralPilot {
+  contestId          String   @id
+  enabled            Boolean  @default(false)
+  approvedById       String?
+  approvedAt         DateTime?
+  deadline           DateTime
+  coinsPerInvitee    Int      @default(5)
+  maxPerReferrer     Int      @default(3)
+  maxContestCoins    Int      @default(100)
+  createdAt          DateTime @default(now())
+}
+
+model ContestReferralCode {
+  tokenHash   String   @id
+  contestId   String
+  referrerId  String
+  createdAt   DateTime @default(now())
+
+  @@index([contestId, referrerId])
+}
+
+model ContestReferralRegistration {
+  contestId          String
+  userId             String
+  firstParticipantId String
+  firstRegisteredAt  DateTime @default(now())
+
+  @@id([contestId, userId])
+}
+
+model ContestReferralClaim {
+  inviteeId             String   @id
+  contestId             String
+  referrerId            String
+  referrerPhoneKey      String
+  participantId         String
+  referrerParticipantId String
+  tokenHash             String
+  coins                 Int
+  consentVersion        String
+  qualifiedAt           DateTime
+  state                 String   @default("PENDING_REVIEW")
+  auditReason           String?
+
+  @@index([contestId, referrerId])
+  @@index([contestId, state])
+  @@index([contestId, referrerPhoneKey])
+  @@index([participantId])
+  @@index([referrerParticipantId])
+}
