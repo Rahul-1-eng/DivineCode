@@ -38,6 +38,10 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r labs/isolate-runner/requirements-stage.txt
       - run: npm ci
       - run: npm run prisma:generate
       - run: npm run prisma:validate
@@ -64,6 +68,7 @@ jobs:
           node tests/integration/referrals.cjs
           node tests/integration/referralSettlement.cjs
           node tests/integration/isolatedJudgeQueue.cjs
+          node tests/integration/isolatedJudgeStage.cjs
       - run: npx tsc --noEmit -p apps/web/tsconfig.json
       - run: npm exec --workspace apps/api -- jest --runInBand --forceExit
       - run: npm run test:web

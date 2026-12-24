@@ -92,18 +92,23 @@ async function expireLocked(tx:QueueTx,row:Pick<CaseRow,'jobId'|'submissionId'>)
 
 // The worker identity must be authenticated by the separate transport first.
 // A lost claim response is not retried/requeued: expire to UNKNOWN.
-export async function claimIsolatedCase(db:QueueDb,workerId:string){
+export async function claimIsolatedCase(db:QueueDb,workerId:string,scope?:{jobId:string;requestDigest:string}){
   if(typeof workerId!=='string'||!WORKER.test(workerId))throw Error('invalid worker identity');
+  if(scope&&(!ID.test(scope.jobId)||!/^([a-f0-9]{64})$/.test(scope.requestDigest)))throw Error('invalid claim scope');
   return db.transaction(async tx=>{
     await tx.query('SELECT 1 AS locked FROM (SELECT pg_advisory_xact_lock(hashtextextended($1, 719)) ) AS a',[workerId]);
     const [active]=await tx.query<CaseRow>('SELECT '+CASE_FIELDS+' FROM "IsolatedJudgeCase" WHERE "workerId"=$1 AND "state"=\'LEASED\' FOR UPDATE',[workerId]);
     if(active){
+      if(scope&&(active.jobId!==scope.jobId||active.request.requestDigest!==scope.requestDigest))return {kind:'busy'} as const;
       if(!active.expired)return {kind:'busy'} as const;
       await expireLocked(tx,active);
       // An unresolved prior execution is a stop condition for supervised review.
       return {kind:'unknown'} as const;
     }
-    const [row]=await tx.query<Pick<CaseRow,'jobId'|'request'>>('SELECT "jobId","request" FROM "IsolatedJudgeCase" WHERE "state"=\'QUEUED\' ORDER BY "createdAt","jobId" LIMIT 1 FOR UPDATE SKIP LOCKED');
+    const [row]=await tx.query<Pick<CaseRow,'jobId'|'request'>>(
+      'SELECT "jobId","request" FROM "IsolatedJudgeCase" WHERE "state"=\'QUEUED\''+
+      (scope?' AND "jobId"=$1 AND "request"->>\'requestDigest\'=$2':'')+' ORDER BY "createdAt","jobId" LIMIT 1 FOR UPDATE SKIP LOCKED',
+      scope?[scope.jobId,scope.requestDigest]:[]);
     if(!row)return {kind:'idle'} as const;
     const leaseId=randomBytes(16).toString('hex');
     const [lease]=await tx.query<{expiresAt:Date}>('UPDATE "IsolatedJudgeCase" SET "state"=\'LEASED\',"workerId"=$2,"leaseId"=$3,"expiresAt"=clock_timestamp()+($4::int*INTERVAL \'1 second\') WHERE "jobId"=$1 AND "state"=\'QUEUED\' RETURNING "expiresAt"',[row.jobId,workerId,leaseId,LEASE_SECONDS]);
