@@ -247,7 +247,9 @@ class Broker:
 
 
 def rpc(endpoint,key,op,body):
-    """Only a local fixed broker subprocess; no listener or network transport."""
+    """Local broker by default; explicit callable transport for a gated lab."""
+    if callable(endpoint):
+        return endpoint(key,op,body)
     broker_state,keyfile=endpoint
     req={"protocol":PROTOCOL,"worker":WORKER,"nonce":secrets.token_hex(16),
          "ts":int(time.time()),"op":op,"body":body}
