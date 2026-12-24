@@ -17,6 +17,8 @@ import { fetchApi } from '../../lib/api';
 import PracticeVideoPanel from '../../components/PracticeVideoPanel';
 import { NativeProblemStatement, OriginalProblemResource, PracticeConceptVisual } from '../../components/ProblemPresentation';
 import { hasNativeStatement } from '../../lib/problemPresentation';
+import {problemDifficultyDisplay} from '../../lib/problemDifficultyDisplay';
+import AuthoredProblemIllustration from '../../components/AuthoredProblemIllustration';
 import {safeProblemSource,comparePracticeOutput,practiceNoteKey,parsePracticeNotes} from '../../lib/practiceResources';
 
 const Editor = dynamic(() => import('../../lib/monaco'), { ssr: false, loading: () => <div style={{padding: 20, color: 'var(--text-muted)'}}>Provisioning Editor Environment...</div> });
@@ -26,7 +28,9 @@ interface Problem {
   id?: string;
   title: string;
   videoUrl?: string;
+  imageUrl?: string;
   difficulty?: string;
+  difficultyEvidence?: unknown;
   rating?: number;
   descriptionHtml?: string;
   description?: string;
@@ -154,8 +158,10 @@ export default function ProblemWorkspace() {
             id: data.id,
             title: data.title,
             videoUrl: data.videoUrl,
+            imageUrl: data.imageUrl,
             difficulty: data.difficulty,
             rating: data.rating,
+            difficultyEvidence:data.difficultyEvidence,
             descriptionHtml: realDescription,
             description: realDescription,
             content: realDescription,
@@ -199,6 +205,8 @@ export default function ProblemWorkspace() {
     if (!problem || problem.error) return;
     setRunning(true);
     setCustomMatch(null);
+    setOutputs([]);
+    setCopyNotice('');
     setConsoleTab('output');
     
     try {
@@ -236,14 +244,14 @@ export default function ProblemWorkspace() {
         setOutputs(data.results || []);
         if(data.truncated) setCopyNotice('The first '+data.results.length+' public samples ran. Use the official judge for complete validation.');
         
-        const allAccepted = data.results?.length > 0 && data.results.every((r: ExecutionResult) => r.verdict === 'ACCEPTED');
+        const allAccepted = data.truncated!==true && data.results?.length > 0 && data.results.every((r: ExecutionResult) => r.verdict === 'ACCEPTED');
         if (allAccepted) {
           playSuccessAudio();
         }
       }
     } catch (err: any) {
       console.error('[ProblemWorkspace] Run code error:', err);
-      alert(`Execution fault: ${err.message}`);
+      setOutputs([{verdict:'JUDGE_ERROR',stderr:err.message||'The execution service did not return a result. Please retry.'}]);
     } finally {
       setRunning(false);
     }
@@ -374,12 +382,13 @@ export default function ProblemWorkspace() {
                   {problemLoadError}
                 </div>
               )}
-              {!problem.error && <div style={{ color: 'var(--accent-primary)', fontSize: 13, marginBottom: 20 }}>Complexity Floor: {problem.difficulty || problem.rating || 'Unrated'}</div>}
+              {!problem.error && <div style={{ color: 'var(--accent-primary)', fontSize: 13, marginBottom: 20 }} title={problemDifficultyDisplay(problem).hint}>Difficulty: {problemDifficultyDisplay(problem).label}</div>}
               
               {hasDescription && <>
                 <NativeProblemStatement key={loadedRoute} html={problemDescriptionHtml} source={problem.originalUrl}/>
-                <PracticeConceptVisual html={problemDescriptionHtml}/>
+                {!problem.imageUrl&&<PracticeConceptVisual html={problemDescriptionHtml}/>}
               </>}
+              <AuthoredProblemIllustration image={problem.imageUrl}/>
               {problem.originalUrl ? <OriginalProblemResource source={problem.originalUrl} native={hasDescription}
                 notice={copyNotice} onWalkthrough={()=>setWorkspaceTab('video')} copy={async()=>{try{await navigator.clipboard.writeText(code);setCopyNotice('Code copied. Paste it into the official editor.')}catch{setCopyNotice('Clipboard is unavailable. Select and copy your code in the editor manually.')}}}/>
               : !hasDescription && <div className="practice-resource-card"><strong>Problem details unavailable</strong><p>This problem has no stored statement or official source link yet. You can still use the editor and run your own test input.</p></div>}

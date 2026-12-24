@@ -19,6 +19,7 @@ import { fetchApi, openSubmissionSocket, waitForSubmissionStatus } from '../../.
 import SubmissionRecovery, {useSubmissionRecovery} from '../../../../components/SubmissionRecovery';
 import { NativeProblemStatement, OriginalProblemResource, ContestLinkedVideo } from '../../../../components/ProblemPresentation';
 import { hasNativeStatement } from '../../../../lib/problemPresentation';
+import AuthoredProblemIllustration from '../../../../components/AuthoredProblemIllustration';
 import { safeProblemSource } from '../../../../lib/practiceResources';
 
 export async function getServerSideProps() { return { props: {} }; }
@@ -80,6 +81,8 @@ export default function ContestProblemWorkspace() {
   const [customInput, setCustomInput] = useState<string>('');
   
   const [testcases, setTestcases] = useState<TestCase[]>([]);
+  const runningExamples=useRef(false);
+  const [executionBusy,setExecutionBusy]=useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [judgeVerdict, setJudgeVerdict] = useState<{ status: string, message: string } | null>(null);
   
@@ -212,30 +215,17 @@ export default function ContestProblemWorkspace() {
     if (!problem || isMCQ) return;
     let tcs = [];
     try {
-      if (problem.customTestCases) tcs = typeof problem.customTestCases === 'string' ? JSON.parse(problem.customTestCases) : problem.customTestCases;
+      if (redirectInfo?.customTestCases?.length) tcs=redirectInfo.customTestCases;
+      else if (problem.customTestCases) tcs = typeof problem.customTestCases === 'string' ? JSON.parse(problem.customTestCases) : problem.customTestCases;
       else if (problem.problem?.testcases) tcs = typeof problem.problem.testcases === 'string' ? JSON.parse(problem.problem.testcases) : problem.problem.testcases;
       else if (problem.testcases) tcs = typeof problem.testcases === 'string' ? JSON.parse(problem.testcases) : problem.testcases;
     } catch (e) {}
 
-    if (tcs && tcs.length > 0) {
-      setTestcases(tcs.map((tc: any, i: number) => ({
-        id: Date.now() + i.toString(),
-        input: tc.input || '',
-        expectedOutput: tc.expectedOutput || '',
-        output: '',
-        status: 'idle',
-        isPublic: tc.isPublic !== false 
-      })));
-    } else {
-      setTestcases([{ id: '1', input: '', expectedOutput: '', output: '', status: 'idle', isPublic: true }]);
-    }
-  }, [problem, isMCQ]);
-
-  const isTerminalMode = useMemo(() => {
-    if (isMCQ) return false;
-    const hasTestcases = problem?.customTestCases || problem?.testcases || problem?.problem?.testcases;
-    return (!hasTestcases || (typeof hasTestcases === 'string' && JSON.parse(hasTestcases).length === 0) || (Array.isArray(hasTestcases) && hasTestcases.length === 0));
-  }, [isMCQ, problem]);
+    // Only an explicitly public, valid example belongs in the sample runner.
+    const publicCases=Array.isArray(tcs)?tcs.filter(tc=>tc&&typeof tc.input==='string'&&typeof tc.expectedOutput==='string'&&
+      (tc.isPublic===true||(tc.isPublic!==false&&tc.type==='SAMPLE'))&&tc.type!=='HIDDEN').slice(0,30):[];
+    setTestcases(publicCases.map((tc:any,i:number)=>({id:String(i),input:tc.input,expectedOutput:tc.expectedOutput,output:'',status:'idle',isPublic:true})));
+  }, [problem, isMCQ,redirectInfo]);
 
   const cleanupAudioElement = (socketId: string) => {
     const audio = document.getElementById(`audio-${socketId}`) as HTMLAudioElement;
@@ -463,73 +453,57 @@ export default function ContestProblemWorkspace() {
   };
 
   const runCustomCode = async () => {
+    if(runningExamples.current)return;
     if (code.trim() === '' || code.trim() === '// Write your solution here...') {
-       return alert("Please write your code in the editor before running the terminal.");
+      return alert("Please write your code in the editor before running the terminal.");
     }
+    runningExamples.current=true;setExecutionBusy(true);
     setActiveTab('terminal');
     setTerminalOutput(`> Compiling and running...\n`);
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 20000);
     try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 15000); 
-
-      const data = await fetchApi(`/api/v2/execute`, {
-        method: 'POST', 
-        body: JSON.stringify({ sourceCode: code, language, input: customInput }),
-        signal: controller.signal
-      });
-      clearTimeout(timeoutId);
-
-      if (data.verdict === 'COMPILATION_ERROR') setTerminalOutput(`> COMPILATION ERROR:\n\n${data.compileError}`);
-      else if (data.verdict === 'RUNTIME_ERROR' || data.verdict === 'TIME_LIMIT_EXCEEDED') setTerminalOutput(`> ${data.verdict}:\n\n${data.stderr || ''}`);
-      else setTerminalOutput(`> EXECUTED SUCCESSFULLY:\n\n${data.stdout || '[No Output]'}`);
-    } catch (e: any) {
-      if (e.name === 'AbortError') setTerminalOutput(`> Error: Execution timed out (>15s). Check for infinite loops.`);
-      else setTerminalOutput(`> Error: ${e.message || 'Execution engine unreachable.'}`);
-    }
+      const data=await fetchApi('/api/v2/execute',{method:'POST',body:JSON.stringify({sourceCode:code,language,input:customInput}),signal:controller.signal});
+      if(data.verdict==='COMPILATION_ERROR')setTerminalOutput(`> COMPILATION ERROR:\n\n${data.compileError||''}`);
+      else if(data.verdict==='RUNTIME_ERROR'||data.verdict==='TIME_LIMIT_EXCEEDED')setTerminalOutput(`> ${data.verdict}:\n\n${data.stderr||''}`);
+      else if(data.verdict==='EXECUTED'&&typeof data.stdout==='string')setTerminalOutput(`> EXECUTION COMPLETED (not judged):\n\n${data.stdout||'[No output]'}${data.stderr?'\n\nStandard error:\n'+data.stderr:''}`);
+      else setTerminalOutput(`> JUDGE ERROR:\n\n${data.stderr||'The execution service did not return a valid result. Please retry.'}`);
+    }catch(e:any){
+      setTerminalOutput(e.name==='AbortError'?'> Judge connection timed out. Your code may not have been evaluated. Retry later.':`> Error: ${e.message||'Execution engine unreachable.'}`);
+    }finally{clearTimeout(timeoutId);runningExamples.current=false;setExecutionBusy(false);}
   };
 
   const runAllTestcases = async () => {
+    if(runningExamples.current)return;
     if (code.trim() === '' || code.trim() === '// Write your solution here...') {
-       return alert("Please write your code in the editor before running test cases.");
+      return alert("Please write your code in the editor before running test cases.");
     }
-    setActiveTab('cph');
-    for (let i = 0; i < testcases.length; i++) {
-      const newCases = [...testcases];
-      newCases[i].status = 'running';
-      newCases[i].output = '';
-      setTestcases(newCases);
-
-     try {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 45000); // Extended to 45 seconds
-
-        const data = await fetchApi(`/api/v2/execute`, {
-          method: 'POST', 
-          body: JSON.stringify({ sourceCode: code, language, input: newCases[i].input }),
-          signal: controller.signal
-        });
-        clearTimeout(timeoutId);
-        
-        let actualOut = '';
-        if (data.verdict === 'COMPILATION_ERROR') {
-          actualOut = data.compileError || 'Compilation Error';
-          newCases[i].status = 'error';
-        } else if (data.verdict === 'RUNTIME_ERROR' || data.verdict === 'TIME_LIMIT_EXCEEDED') {
-          actualOut = `[${data.verdict}]\n${data.stderr || ''}`;
-          newCases[i].status = 'error';
-        } else {
-          actualOut = data.stdout || '';
-          const expectedOut = newCases[i].expectedOutput.trim();
-          newCases[i].status = (actualOut.trim() === expectedOut || !expectedOut) ? 'passed' : 'failed';
-        }
-        newCases[i].output = actualOut.trim();
-      } catch (e: any) {
-        newCases[i].status = 'error';
-        if (e.name === 'AbortError') newCases[i].output = '[TIME_LIMIT_EXCEEDED] Execution took too long.';
-        else newCases[i].output = e.message || 'Network error connecting to execution engine.';
+    if(!testcases.length){setActiveTab('terminal');setTerminalOutput('> No public examples available. Run your own input in the terminal.');return;}
+    runningExamples.current=true;setExecutionBusy(true);setActiveTab('cph');
+    const newCases:TestCase[]=testcases.map(tc=>({...tc,status:'idle',output:''}));
+    setTestcases([...newCases]);
+    try{
+      for(let i=0;i<newCases.length;i++){
+        const tc=newCases[i];
+        newCases[i]={...tc,status:'running',output:''};setTestcases([...newCases]);
+        const controller=new AbortController();
+        const timeoutId=setTimeout(()=>controller.abort(),20000);
+        let stop=false;
+        try{
+          const data=await fetchApi('/api/v2/execute',{method:'POST',body:JSON.stringify({sourceCode:code,language,input:tc.input,expectedOutput:tc.expectedOutput}),signal:controller.signal});
+          if((data.verdict==='ACCEPTED'||data.verdict==='WRONG_ANSWER')&&typeof data.stdout==='string'){
+            newCases[i]={...tc,status:data.verdict==='ACCEPTED'?'passed':'failed',output:typeof data.stdout==='string'?data.stdout:'[Output unavailable]'};
+          } else {
+            newCases[i]={...tc,status:'error',output:`[${data.verdict==='EXECUTED'?'JUDGE_ERROR':data.verdict||'JUDGE_ERROR'}] ${data.compileError||data.stderr||'No validated sample result.'}`};
+            stop=data.verdict==='COMPILATION_ERROR'||data.verdict==='JUDGE_ERROR'||data.verdict==='EXECUTED'||!data.verdict||data.verdict==='ACCEPTED'||data.verdict==='WRONG_ANSWER';
+          }
+        }catch(e:any){
+          newCases[i]={...tc,status:'error',output:e.name==='AbortError'?'[JUDGE_ERROR] Judge connection timed out. No result confirmed.':e.message||'Network error connecting to execution engine.'};
+          stop=true;
+        }finally{clearTimeout(timeoutId);}
+        setTestcases([...newCases]);if(stop)break;
       }
-      setTestcases([...newCases]);
-    }
+    }finally{runningExamples.current=false;setExecutionBusy(false);}
   };
 
   const handleSyncCodeforces = async () => {
@@ -791,8 +765,8 @@ export default function ContestProblemWorkspace() {
                 <option value="java">Java</option>
               </select>
               <button onClick={sendToCPH} style={{...ghostBtn, borderColor: '#10b981', color: 'var(--tone-positive, #10b981)'}}>⚡ Send to CPH</button>
-              <button onClick={runAllTestcases} style={ghostBtn}>Run Test Cases</button>
-              <button onClick={runCustomCode} style={runBtn}>Terminal ▶</button>
+              <button onClick={runAllTestcases} disabled={executionBusy} style={ghostBtn}>{executionBusy?'Running…':'Run Test Cases'}</button>
+              <button onClick={runCustomCode} disabled={executionBusy} style={runBtn}>Terminal ▶</button>
               <button onClick={handleSubmitCode} disabled={submitting || recovery.blocked || !online || !code.trim()} style={submitBtn}>{submitting ? 'Judging...' : 'Submit 🚀'}</button>
             </>
           )}
@@ -841,6 +815,7 @@ export default function ContestProblemWorkspace() {
             {problemDescriptionHtml?<NativeProblemStatement key={problemIdStr} html={problemDescriptionHtml} source={externalUrl}/>:nativeText?<div style={{color:'var(--text-main)',lineHeight:1.7,whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{nativeText}
               {(['inputFormat','outputFormat','constraints'] as const).map((field,i)=>typeof problem.problem[field]==='string'&&problem.problem[field].trim()?<section key={field}><h3>{['Input','Output','Constraints'][i]}</h3><p>{problem.problem[field]}</p></section>:null)}
               </div>:!externalUrl&&<div style={{padding:16,border:'1px solid var(--border-color)',borderRadius:12,background:'var(--bg-card)'}}><strong>Problem description unavailable</strong><p style={{color:'var(--text-muted)'}}>The problem’s editor is still available.</p></div>}
+            <AuthoredProblemIllustration image={redirectInfo?.imageUrl}/>
             <ContestLinkedVideo key={problemIdStr} raw={problem?.videoUrl||problem?.problem?.videoUrl} available={!contest?.isRated||(contest?.status==='ENDED')}/>
           </section>
           
@@ -910,6 +885,7 @@ export default function ContestProblemWorkspace() {
                 <button onClick={() => setActiveTab('terminal')} style={activeTab === 'terminal' ? activeTabStyle : inactiveTabStyle}>TERMINAL</button>
               </div>
               <div style={{ padding: 15, height: 'calc(100% - 40px)', overflowY: 'auto' }}>
+                {activeTab==='cph'&&!testcases.length&&<p style={{color:'var(--text-muted)'}}>No public examples available. Use the terminal for custom input.</p>}
                 {activeTab === 'cph' && testcases.map((tc, index) => (
                   <div key={tc.id} style={{ marginBottom: 15, padding: 12, background: 'var(--bg-panel-solid)', border: `1px solid ${tc.status === 'passed' ? '#4ade80' : tc.status === 'failed' ? '#f87171' : tc.status === 'running' ? '#eab308' : 'var(--border-color)'}`, borderRadius: 8 }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
@@ -929,7 +905,7 @@ export default function ContestProblemWorkspace() {
                       <>
                         <div style={{ color: 'var(--text-muted)', fontSize: 12, marginTop: 8, marginBottom: 4 }}>Actual Output:</div>
                         <pre style={{ margin: 0, padding: 8, background: tc.status === 'passed' ? 'rgba(74, 222, 128, 0.1)' : 'rgba(248, 113, 113, 0.1)', border: `1px solid ${tc.status === 'passed' ? '#4ade80' : '#f87171'}`, borderRadius: 4, color: tc.status === 'passed' ? 'var(--tone-positive, #4ade80)' : 'var(--tone-danger, #f87171)', fontSize: 12, whiteSpace: 'pre-wrap' }}>
-                          {tc.output || '[No Output / Execution Failed]'}
+                          {tc.output || (tc.status==='running'?'[Running]':tc.status==='error'?'[No validated result]':'[Empty output]')}
                         </pre>
                       </>
                     )}

@@ -4,9 +4,11 @@ import { learningRouter } from './learningRoutes';
 import { competitionRouter } from './competitionRoutes';
 import { trainingRouter } from './trainingRoutes';
 import { upcomingContests } from '../modules/external-sync/contestSchedule';
-import { catalogQuery, filterCatalog, getCodeforcesCatalog, resolveCatalogProblems, catalogContestInput } from '../modules/external-sync/codeforcesCatalog';
+import { catalogQuery, filterCatalog, getCodeforcesCatalog, resolveCatalogProblems, catalogContestInput, cachedCodeforcesRatings } from '../modules/external-sync/codeforcesCatalog';
 import rateLimit from 'express-rate-limit';
 import { projectMentorRouter } from './projectMentorRoutes';
+import { questionImageRouter } from './questionImageRoutes';
+import {problemDifficulty} from '../modules/ratings/problemDifficulty';
 // apps/api/src/routes/v2.ts
 import { Express, NextFunction, Request, Response, Router } from 'express';
 import { Server } from 'socket.io';
@@ -32,6 +34,7 @@ import {
 import { syncCodeforcesContest } from '../modules/external-sync/codeforcesSyncService';
 import { createQueuedContestSubmission, unlockHiddenTestCase } from '../modules/contests/submissionService';
 import { judgeQueuedSubmission, executeSubmission } from '../modules/judge/judge0Service';
+import { validExecutionInput } from '../modules/judge/judgeProtocol';
 import { recomputeContestStandings } from '../modules/standings/standingService';
 import { processContestRewards } from '../modules/ratings/ratingService';
 import { previewGlicko2Placement } from '../modules/ratings/glicko2';
@@ -49,6 +52,7 @@ import axios from 'axios';
 import { validateExternalProblemUrl, externalFetchOptions } from '../utils/externalProblemUrl';
 import { publicTestcases } from '../utils/publicProblemData';
 import { safeProblemHtml } from '../utils/safeProblemHtml';
+import {validateAuthoredProblemImage} from '../utils/authoredProblemImage';
 import { z } from 'zod';
 import multer from 'multer';
 import path from 'path';
@@ -195,6 +199,7 @@ export function mountV2Routes(app: Express, io: Server) {
   router.use('/training', trainingRouter);
   router.use('/incidents', incidentRouter);
   router.use('/resume', resumeRouter);
+  router.use('/question-image', questionImageRouter);
   router.use('/learning', learningRouter);
   router.use('/competition', competitionRouter);
   router.get('/proxy/live-contests', asyncRoute(async (_req, res) => {
@@ -671,6 +676,7 @@ export function mountV2Routes(app: Express, io: Server) {
             mcqData: p.mcqData ? JSON.parse(JSON.stringify(p.mcqData)) : undefined,
             mcqTimeLimitSeconds: p.mcqTimeLimitSeconds,
             customDescription: p.customDescription,
+            imageUrl:validateAuthoredProblemImage(p.imageUrl),
             customTestCases: p.customTestCases ? JSON.parse(JSON.stringify(p.customTestCases)) : undefined,
             order: p.order
           }))
@@ -1006,15 +1012,27 @@ export function mountV2Routes(app: Express, io: Server) {
     }
 
     if (type === 'CUSTOM' && customData) {
+      // Preserve optional authored images in the existing contest-only field.
+      // Do not put them in public problem rows, summaries or remote upload storage.
+      let authoredImage:string|null=null;
+      if(customData.imageUrl!==undefined&&customData.imageUrl!==null&&customData.imageUrl!==''){
+        if(!viewer.email||viewer.email.endsWith('@guest.invalid'))return res.status(403).json({error:'A member account is required to attach an image.'});
+        authoredImage=validateAuthoredProblemImage(customData.imageUrl);
+        if(!authoredImage)return res.status(400).json({error:'Invalid illustration. Choose a bounded PNG or JPEG image.'});
+        if(existingCount>=26)return res.status(400).json({error:'This contest already contains 26 problems.'});
+      }
+      const cleanTitle=typeof customData.title==='string'?customData.title.trim():'';
+      const cleanDescription=safeProblemHtml(customData.description);
+      if(!cleanTitle||cleanTitle.length>180||typeof customData.description!=='string'||customData.description.length>24000||!cleanDescription.trim())return res.status(400).json({error:'Provide a title and readable statement within the authoring limits.'});
       let customCases = customData.testcases || [];
       
-      if (!Array.isArray(customCases) || !customCases.length || customCases.length > 100 || customCases.some((c: any) => typeof c?.input !== 'string' || typeof c?.expectedOutput !== 'string')) {
+      if (!Array.isArray(customCases) || !customCases.length || customCases.length > 100 || customCases.some((c: any) => typeof c?.input !== 'string' || typeof c?.expectedOutput !== 'string' || c.input.length>64000 || c.expectedOutput.length>64000)) {
         return res.status(400).json({ error: 'Provide 1–100 reviewed test cases with expected outputs before publishing.' });
       }
 
       const problem = await prisma.problem.create({
         data: {
-          title: customData.title, description: safeProblemHtml(customData.description), platform: 'DIVINECODE', source: 'INTERNAL', problemCode: `CUSTOM-${Date.now()}`, visibility: 'PUBLIC',
+          title: cleanTitle, description: cleanDescription, platform: 'DIVINECODE', source: 'INTERNAL', problemCode: `CUSTOM-${Date.now()}`, visibility: 'PUBLIC',
           testcases: { 
             create: customCases.map((c: any, i: number) => ({ 
               input: c.input, 
@@ -1033,7 +1051,8 @@ export function mountV2Routes(app: Express, io: Server) {
           problemId: problem.id, 
           points: 100, 
           titleSnapshot: problem.title, 
-          customDescription: safeProblemHtml(customData.description),
+          customDescription: cleanDescription,
+          imageUrl: authoredImage,
           index: existingCount, 
           label: nextLabel, 
           platform: 'DIVINECODE',
@@ -1134,7 +1153,17 @@ export function mountV2Routes(app: Express, io: Server) {
       });
     }
 
-    const state = await getJudgeSubmissionJobState(req.params.id);
+    let state:string|null;
+    // A Redis outage must not silently leave a confirmed submission waiting forever.
+    // If async judging might already own the job, don't concurrently grade when
+    // queue state cannot be verified. The receipt remains recoverable.
+    let queueTimer:ReturnType<typeof setTimeout>|undefined;
+    try {
+      state=await Promise.race([getJudgeSubmissionJobState(req.params.id),new Promise<never>((_,reject)=>{queueTimer=setTimeout(()=>reject(new Error('queue status timeout')),3000);})]);
+    }catch{
+      if(process.env.ASYNC_SUBMISSIONS_ENABLED==='true')return res.status(202).json({ok:true,queued:true,submission:persistedSubmission,standings:null,error:'Queue status unavailable. Check your saved submission receipt shortly.'});
+      state=null;
+    }finally{if(queueTimer)clearTimeout(queueTimer);}
     if (isJudgeSubmissionInFlight(state)) {
       const deadline = Date.now() + 20000;
       let submission = null;
@@ -1158,9 +1187,8 @@ export function mountV2Routes(app: Express, io: Server) {
     }
 
     const result = await judgeQueuedSubmission(req.params.id);
-    if (result.submission.contestId) {
-      const standings = await recomputeContestStandings(result.submission.contestId,{forceRefresh:true,participantId:result.submission.participantId});
-      io.to(`contest:${result.submission.contestId}`).emit('standings:update', { contestId: result.submission.contestId, standings });
+    if (result.submission.contestId && result.standings) {
+      io.to(`contest:${result.submission.contestId}`).emit('standings:update', { contestId: result.submission.contestId, standings:result.standings });
     }
     io.to(`submission:${result.submission.id}`).emit('submission:judged', result.submission);
     res.json({ ok: true, ...result });
@@ -1181,7 +1209,8 @@ export function mountV2Routes(app: Express, io: Server) {
   }));
 
   router.post('/execute', asyncRoute(async (req, res) => {
-    const { sourceCode, language, input, expectedOutput } = req.body;
+    const { sourceCode, language, input, expectedOutput } = req.body||{};
+    if(!validExecutionInput(sourceCode,language,input,expectedOutput))return res.status(400).json({error:'Valid code, a supported language, and bounded input are required.'});
     const result = await executeSubmission(sourceCode, language, input || '', expectedOutput);
     res.json(result);
   }));
@@ -1191,7 +1220,7 @@ export function mountV2Routes(app: Express, io: Server) {
       where: { id: req.params.id },
       include: { problem: { include: { testcases: { where: { isPublic: true, type: 'SAMPLE' }, orderBy: {order:'asc'}, take: 30 } } },
         interviewQuestion: true,
-        contest: { select: { createdById:true,status:true,startTime:true,endTime:true,participants:{select:{userId:true,isOfficial:true}} } } }
+        contest: { select: { createdById:true,status:true,startTime:true,endTime:true,hideProblemMetaDuringContest:true,participants:{select:{userId:true,isOfficial:true}} } } }
     });
 
     if (!problem) {
@@ -1200,7 +1229,9 @@ export function mountV2Routes(app: Express, io: Server) {
       });
 
       if (aiProblem) {
+        const difficultyEvidence=problemDifficulty({difficulty:aiProblem.difficulty,platform:aiProblem.platform,url:aiProblem.originalUrl},cachedCodeforcesRatings());
         return res.json({
+          rating:difficultyEvidence.rating,difficulty:difficultyEvidence.label,difficultyEvidence,
           id: aiProblem.id,
           title: aiProblem.title,
           videoUrl: (aiProblem as any).videoUrl || null,
@@ -1221,7 +1252,9 @@ export function mountV2Routes(app: Express, io: Server) {
       if (baseProblem) {
         const viewer=viewerFromRequest(req);
         if(baseProblem.visibility!=='PUBLIC'&&viewer.userId!==baseProblem.authorId)return res.status(404).json({error:'Problem not found'});
+        const difficultyEvidence=problemDifficulty({rating:baseProblem.rating,platform:baseProblem.platform,url:baseProblem.url},cachedCodeforcesRatings());
         return res.json({
+          rating:difficultyEvidence.rating,difficulty:difficultyEvidence.label,difficultyEvidence,
           id: baseProblem.id,
           title: baseProblem.title,
           videoUrl: (baseProblem as any).videoUrl || null,
@@ -1243,8 +1276,13 @@ export function mountV2Routes(app: Express, io: Server) {
     const started=now>=contest.startTime.getTime()&&['RUNNING','FROZEN','SCHEDULED'].includes(contest.status);
     const joined=!!viewer.userId&&contest.participants.some(p=>p.userId===viewer.userId&&p.isOfficial);
     if(!owner&&(!ended&&(!started||!joined||problem.isLocked)))return res.status(403).json({error:'Contest problem is not available until you have access.'});
+    const showDifficulty=owner||ended||!contest.hideProblemMetaDuringContest;
+    const difficultyEvidence=problemDifficulty({rating:problem.isMCQ?null:problem.problem?.rating,difficulty:problem.interviewQuestion?.difficulty,platform:problem.platform,url:problem.externalUrl||problem.problem?.url},cachedCodeforcesRatings(),showDifficulty);
     const attachedSamples=publicTestcases(problem.customTestCases);
+    const authoredImage=validateAuthoredProblemImage(problem.imageUrl);
+    if(authoredImage)res.set('Cache-Control','private, no-store');
     const response: any = {
+      rating:difficultyEvidence.rating,difficulty:difficultyEvidence.label,difficultyEvidence,
       id: problem.id,
       title: problem.titleSnapshot,
       type: problem.isMCQ ? 'MCQ' : problem.externalUrl ? 'EXTERNAL' : 'INTERNAL',
@@ -1252,6 +1290,7 @@ export function mountV2Routes(app: Express, io: Server) {
       platform: problem.platform,
       externalUrl: problem.externalUrl || null,
       customDescription: safeProblemHtml(problem.customDescription || problem.problem?.description),
+      ...(authoredImage?{imageUrl:authoredImage}:{}),
       customTestCases: attachedSamples.length?attachedSamples:publicTestcases(problem.problem?.testcases)
     };
 

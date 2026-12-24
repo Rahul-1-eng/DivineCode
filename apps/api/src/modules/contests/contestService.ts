@@ -11,6 +11,8 @@ import { recomputeContestStandings } from '../standings/standingService';
 import { scrapeProblemFromUrl } from '../external-sync/problemScraper';
 import { generateToughTestCases } from '../ai/aiService';
 import { processContestRewards } from '../ratings/ratingService';
+import { contestDifficulty } from '../ratings/problemDifficulty';
+import { cachedCodeforcesRatings } from '../external-sync/codeforcesCatalog';
 import { getSharedRedisConnection } from '../../queues/redis';
 import { orderContestStandingsFromSortedSet } from '../standings/contestStandingsSortedSet';
 
@@ -391,7 +393,7 @@ export async function listContestsV2() {
     include: { 
       createdBy: true, 
       participants: { select: { id: true, isOfficial: true, role: true, teamId: true, userId: true } },
-      problems: { select: { id: true, isMCQ: true } },
+      problems: { select: { id:true,isMCQ:true,interviewQuestionId:true,platform:true,externalUrl:true,problem:{select:{rating:true,url:true}} } },
       _count: { select: { participants: true, problems: true } } 
     }, 
     orderBy: { createdAt: 'desc' }, 
@@ -410,7 +412,8 @@ export async function listContestsV2() {
       description: contest.description || '', 
       startTime: contest.startTime, 
       durationMinutes: contest.durationMinutes, 
-      isRated: contest.isRated, communityRated: contest.communityRated, 
+      isRated: contest.isRated, communityRated: contest.communityRated,
+      difficultyEvidence:contestDifficulty(contest.problems.map(p=>({isMCQ:p.isMCQ||!!p.interviewQuestionId,rating:p.problem?.rating,platform:p.platform,url:p.externalUrl||p.problem?.url})),cachedCodeforcesRatings(),!contest.hideProblemMetaDuringContest||contest.status==='ENDED'),
       status: contest.status, 
       membersCount: participantsCount, 
       participantsCount,
