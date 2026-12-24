@@ -1,5 +1,3 @@
-import {getApiBaseUrlForClient} from '../lib/api';
-import { fetchApiResponse } from '../lib/api';
 /**
  * @file submit.tsx
  * @author Rahul Kumar Sahoo
@@ -13,20 +11,14 @@ import toast, { Toaster } from 'react-hot-toast';
 import { fetchApi, openSubmissionSocket, waitForSubmissionStatus } from '../lib/api';
 import SubmissionRecovery, {useSubmissionRecovery} from '../components/SubmissionRecovery';
 import AuthoredProblemIllustration from '../components/AuthoredProblemIllustration';
+import {NativeProblemStatement,OriginalProblemResource} from '../components/ProblemPresentation';
+import {safeProblemSource} from '../lib/practiceResources';
+import {hasNativeStatement} from '../lib/problemPresentation';
+import {submitIds,submitEligibility,SUBMIT_LANGUAGES,mcqTimerSeconds,mcqSelection,validLegacyPayload} from '../lib/legacySubmit';
 
 export async function getServerSideProps() { return { props: {} }; }
 
-const API_BASE_URL = getApiBaseUrlForClient();
-const API_V2_BASE_URL = `${API_BASE_URL}/api/v2`;
-
 const starter = `#include <bits/stdc++.h>\nusing namespace std;\n\nint main() {\n    ios::sync_with_stdio(false);\n    cin.tie(nullptr);\n    return 0;\n}\n`;
-
-function viewerQuery(session: any) {
-  const query = new URLSearchParams();
-  if (session?.user?.email) query.set('viewerEmail', session.user.email);
-  if (session?.user?.name) query.set('viewerName', session.user.name);
-  return query.toString() ? `?${query.toString()}` : '';
-}
 
 export default function SubmitPage() {
   const router = useRouter();
@@ -35,52 +27,59 @@ export default function SubmitPage() {
   
   const [contest, setContest] = useState<any>(null);
   const [problem, setProblem] = useState<any>(null);
-  const [proxiedHtml, setProxiedHtml] = useState<string>('');
-  const [authoredImage,setAuthoredImage]=useState<{id:string;image:string}|null>(null);
+  const ids=submitIds(contestId,problemId);
+  const [loading,setLoading]=useState(true),[loadError,setLoadError]=useState(''),[retry,setRetry]=useState(0);
+  const [now,setNow]=useState(Date.now());
+  const [loadedKey,setLoadedKey]=useState('');
+  const routeKey=ids?JSON.stringify([ids.contestId,ids.problemId,status,session?.user?.email]):'';
+  const [authoredImage,setAuthoredImage]=useState<{key:string;image:string}|null>(null);
+  const [redirectStatement,setRedirectStatement]=useState<{key:string;html:string}|null>(null);
   const [code, setCode] = useState(starter);
   const [language, setLanguage] = useState('cpp');
-  const [selectedOption, setSelectedOption] = useState<number | null>(null);
+  const [selectedOptions, setSelectedOptions] = useState<number[]>([]);
   const [verdict, setVerdict] = useState<any>(null);
   const [submitting, setSubmitting] = useState(false);
   const [timeLeft, setTimeLeft] = useState(120);
   const recovery=useSubmissionRecovery(session?.user?.email,contestId,problemId);
   const autoSubmitted=useRef<string|null>(null);
   
-  useEffect(() => {
-    if (!contestId || status === 'loading') return;
-    fetchApiResponse(`${API_V2_BASE_URL}/contests/${contestId}${viewerQuery(session)}`)
-      .then((r) => r.json())
-      .then((data) => { 
-        setContest(data); 
-        const p = data.problems?.find((p: any) => p.id === problemId);
-        
-        if (p && p.interviewQuestion) {
-          p.mcqData = p.interviewQuestion;
-        }
-        
-        setProblem(p);
-        if (p?.externalUrl && p?.requiresRedirect) {
-           fetchApiResponse(`${API_V2_BASE_URL}/proxy/problem?url=${encodeURIComponent(p.externalUrl)}`)
-             .then(res => res.json())
-             .then((data) => { if (data.html) setProxiedHtml(data.html); })
-             .catch(() => {});
-        }
-      })
-      .catch(() => null);
-  }, [contestId, problemId, session, status]);
-
   useEffect(()=>{
-    setAuthoredImage(null);
-    if(typeof problemId!=='string'||problem?.id!==problemId||status==='loading')return;
+    if(!router.isReady||status==='loading')return;
+    setContest(null);setProblem(null);setLoadedKey('');setLoadError('');setSelectedOptions([]);setVerdict(null);setTimeLeft(120);autoSubmitted.current=null;
+    if(!ids){setLoading(false);return;}
     const controller=new AbortController();
-    fetchApi('/api/v2/problems/'+encodeURIComponent(problemId)+'/redirect',{requireAuth:!!session,signal:controller.signal})
-      .then(data=>{if(!controller.signal.aborted&&typeof data?.imageUrl==='string')setAuthoredImage({id:problemId,image:data.imageUrl});})
+    const timer=setTimeout(()=>controller.abort(),20000);
+    let active=true;setLoading(true);
+    fetchApi('/api/v2/contests/'+encodeURIComponent(ids.contestId),{requireAuth:status==='authenticated',requireVerifiedAuth:status==='authenticated',signal:controller.signal,cache:'no-store'})
+      .then(data=>{
+        if(!active)return;
+        if(data?.id!==ids.contestId||!Array.isArray(data.problems))throw Error('Unexpected contest response.');
+        const p=data.problems.find((item:any)=>item?.id===ids.problemId);
+        if(!p)throw Error('This problem is not part of the selected contest.');
+        setContest(data);setProblem(p);setTimeLeft(mcqTimerSeconds(p));setLoadedKey(routeKey);
+      })
+      .catch(e=>{if(active)setLoadError(controller.signal.aborted?'Contest is taking too long to connect. Try again.':e.message||'Could not load the contest problem.');})
+      .finally(()=>{clearTimeout(timer);if(active)setLoading(false);});
+    return()=>{active=false;clearTimeout(timer);controller.abort();};
+  },[router.isReady,routeKey,retry]);
+  useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(timer);},[]);
+  useEffect(()=>{setCode(starter);setLanguage('cpp');},[contestId,problemId,session?.user?.email]);
+  useEffect(()=>{
+    setAuthoredImage(null);setRedirectStatement(null);
+    if(typeof problemId!=='string'||problem?.id!==problemId||status==='loading'||loadedKey!==routeKey)return;
+    const controller=new AbortController();
+    fetchApi('/api/v2/problems/'+encodeURIComponent(problemId)+'/redirect',{requireAuth:!!session,requireVerifiedAuth:!!session,signal:controller.signal,cache:'no-store'})
+      .then(data=>{if(controller.signal.aborted||data?.id!==problemId)return;if(typeof data?.imageUrl==='string')setAuthoredImage({key:routeKey,image:data.imageUrl});if(typeof data?.customDescription==='string')setRedirectStatement({key:routeKey,html:data.customDescription});})
       .catch(()=>{});
     return ()=>controller.abort();
-  },[problemId,problem?.id,status,session]);
+  },[problemId,problem?.id,routeKey,loadedKey]);
 
-  const isMCQ = !!problem?.interviewQuestionId;
+  const isMCQ = !!(problem?.isMCQ||problem?.interviewQuestionId);
+  const mcq=problem?.interviewQuestion;
+  const options=Array.isArray(mcq?.options)&&mcq.options.every((v:unknown)=>typeof v==='string')?mcq.options:[];
+  const eligibility=loadedKey===routeKey&&!loading?submitEligibility(contest,problem,status==='authenticated',now):'Loading problem…';
   const requiresRedirect = problem?.requiresRedirect === true || Boolean(problem?.externalUrl);
+  const officialUrl=safeProblemSource(problem?.externalUrl);
 
   const playSuccessAudio = () => {
     try {
@@ -91,33 +90,28 @@ export default function SubmitPage() {
   };
 
   useEffect(() => {
-    if (isMCQ && timeLeft > 0) {
-      const timer = setTimeout(() => setTimeLeft(prev => prev - 1), 1000);
-      return () => clearTimeout(timer);
-    } else if (isMCQ && timeLeft === 0 && !submitting && !verdict && !recovery.blocked && autoSubmitted.current!==recovery.key) {
+    if(!isMCQ||eligibility||!recovery.ready||recovery.blocked||submitting||verdict||!options.length)return;
+    if(timeLeft>0){const timer=setTimeout(()=>setTimeLeft(prev=>Math.max(0,prev-1)),1000);return()=>clearTimeout(timer);}
+    if(!recovery.receipt&&autoSubmitted.current!==recovery.key){
       autoSubmitted.current=recovery.key;
       toast.error("Time's up!");
-      submitCode();
+      void submitCode(true);
     }
-  }, [isMCQ, timeLeft, submitting, verdict,recovery.blocked,recovery.key]);
+  },[isMCQ,timeLeft,submitting,verdict,recovery.blocked,recovery.ready,recovery.key,recovery.receipt,eligibility,options.length]);
 
-  async function submitCode() {
-   if (requiresRedirect && problem?.externalUrl) {
-    toast.success("Redirecting to external platform...");
-    window.location.href = problem.externalUrl;
-    return;
-   }
-
+  async function submitCode(expired=false){
+    if(requiresRedirect||loadedKey!==routeKey||submitEligibility(contest,problem,status==='authenticated',Date.now())||
+       !validLegacyPayload(code,language,isMCQ,selectedOptions,options.length,expired)||(!expired&&isMCQ&&timeLeft<=0))return;
     if(submitting)return;
     const attempt=recovery.begin();if(!attempt)return;
     setSubmitting(true);setVerdict(null);
     const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),90000);
     try{
-      const data=await fetchApi(`/api/v2/contests/${contestId}/submissions`,{method:'POST',body:JSON.stringify({code:isMCQ?String(selectedOption):code,language:isMCQ?'mcq':language,contestProblemId:problemId}),signal:controller.signal});
+      const data=await fetchApi(`/api/v2/contests/${encodeURIComponent(ids!.contestId)}/submissions`,{method:'POST',requireVerifiedAuth:true,body:JSON.stringify({code:isMCQ?JSON.stringify(selectedOptions):code,language:isMCQ?'mcq':language,contestProblemId:ids!.problemId}),signal:controller.signal});
       if(!recovery.confirmed(attempt,data?.id))throw new Error('Missing submission reference.');
       let jData;
       if(data.queued===true){const socket=await openSubmissionSocket(data.id);try{jData=await waitForSubmissionStatus(data.id,{socket,signal:controller.signal});}finally{socket?.disconnect();}}
-      else jData=await fetchApi(`/api/v2/submissions/${data.id}/judge?wait=true`,{method:'POST',signal:controller.signal});
+      else jData=await fetchApi(`/api/v2/submissions/${data.id}/judge?wait=true`,{method:'POST',requireVerifiedAuth:true,signal:controller.signal});
       const receipt=recovery.result(attempt,jData?.submission);
       if(!recovery.isCurrent(attempt))return;
       if(receipt?.state==='terminal'){
@@ -125,12 +119,20 @@ export default function SubmitPage() {
         if(receipt.verdict==='ACCEPTED'){playSuccessAudio();toast.success('System Tests Passed!',{icon:'🏆'});}
         else toast.error('Final verdict received.');
       }else toast('Result pending. Use the submission receipt to check again.');
-    }catch{
-      if(recovery.isCurrent(attempt))toast.error(attempt.receipt.submissionId?'Result not confirmed. Check submission status.':'Delivery was not confirmed. Check contest submission history before trying again.');
+    }catch(e:any){
+      if(recovery.isCurrent(attempt)&&e?.data?.code==='MEMBER_TOKEN_UNAVAILABLE'&&!attempt.receipt.submissionId){
+        recovery.end(attempt);recovery.allowNew();toast.error('Your session could not be verified. No submission was sent. Sign in again.');
+      }else if(recovery.isCurrent(attempt))toast.error(attempt.receipt.submissionId?'Result not confirmed. Check submission status.':'Delivery was not confirmed. Check contest submission history before trying again.');
     }finally{clearTimeout(timer);recovery.end(attempt);setSubmitting(false);}
   }
 
-  if (status === 'loading') return <main style={page}>Checking auth...</main>;
+  if(!router.isReady)return <main style={page} role="status">Preparing submission page…</main>;
+  if(!ids)return <main style={page}><h1>Select a contest problem</h1><p>Open a contest and select a problem before submitting.</p><a href="/contests">Browse contests ↗</a></main>;
+  if(status==='loading'||loading||(!loadError&&loadedKey!==routeKey))return <main style={page} role="status">Loading contest problem…</main>;
+  if(loadError||!contest||!problem)return <main style={page}><h1>Problem unavailable</h1><p role="alert">{loadError||'This problem could not be loaded.'}</p><button onClick={()=>setRetry(n=>n+1)} style={submitBtn}>Try again</button> · <a href={'/contests/'+encodeURIComponent(ids.contestId)}>Return to contest</a></main>;
+  const nativeHtml=[problem.customDescription,redirectStatement?.key===routeKey?redirectStatement.html:null].find(v=>typeof v==='string'&&hasNativeStatement(v))||'';
+  const nativeText=typeof problem.problem?.statement==='string'?problem.problem.statement:'';
+
 
   return (
     <main style={page}>
@@ -142,19 +144,16 @@ export default function SubmitPage() {
   </div>
    
   <div style={problemArea}>
-    <h2 style={{ color: 'var(--tone-ink, #fff)' }}>{isMCQ ? problem?.mcqData?.prompt : 'Description'}</h2>
+    <h2 style={{ color: 'var(--tone-ink, #fff)' }}>{isMCQ ? mcq?.prompt : 'Description'}</h2>
     
     {!isMCQ && (
-       <div dangerouslySetInnerHTML={{ __html: proxiedHtml || problem?.customDescription || problem?.description || problem?.problem?.description || 'No description provided.' }} />
+       nativeHtml?<NativeProblemStatement html={nativeHtml} source={officialUrl}/>:<p style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{nativeText||'No native statement available.'}</p>
     )}
 
-    {authoredImage&&authoredImage.id===problemId && <AuthoredProblemIllustration image={authoredImage.image}/>}
+    {authoredImage&&authoredImage.key===routeKey && <AuthoredProblemIllustration image={authoredImage.image}/>}
     
-    {requiresRedirect && (
-      <div style={{ marginTop: 20, padding: 15, background: 'rgba(56, 189, 248, 0.1)', border: '1px solid #38bdf8', borderRadius: 8, textAlign: 'center' }}>
-        <a href={problem.externalUrl} target="_blank" rel="noreferrer" style={{ color: 'var(--tone-ink, #fff)', textDecoration: 'underline' }}>View Original Problem ↗</a>
-      </div>
-    )}
+    {requiresRedirect&&(officialUrl?<OriginalProblemResource source={officialUrl} native={!!(nativeHtml||nativeText)} contest/>:<p role="alert">The official source link could not be verified. Return to the contest for details.</p>)}
+
   </div>
 </aside>
 
@@ -166,22 +165,26 @@ export default function SubmitPage() {
             Select Answer 
             <span style={{ color: timeLeft < 30 ? 'var(--tone-danger, #ef4444)' : 'var(--tone-gold, #fbbf24)' }}>⏳ {Math.floor(timeLeft / 60)}:{(timeLeft % 60).toString().padStart(2, '0')}</span>
         </h3>
-        {problem?.mcqData?.options?.map((opt: string, i: number) => (
-           <button key={i} onClick={() => setSelectedOption(i)} style={selectedOption === i ? selectedOptionStyle : optionStyle}>{opt}</button>
+        {options.map((opt: string, i: number) => (
+           <button key={i} aria-pressed={selectedOptions.includes(i)} disabled={!!eligibility||submitting||recovery.blocked||timeLeft===0} onClick={() => setSelectedOptions(prev=>mcqSelection(prev,i,!!mcq?.isMultiple))} style={selectedOptions.includes(i) ? selectedOptionStyle : optionStyle}>{opt}</button>
         ))}
       </div>
     ) : (
       <div style={{ flex: 1 }}>
         <h3 style={{ color: 'var(--tone-link, #67e8f9)', padding: '10px 0' }}>Coding Workspace</h3>
-        {!requiresRedirect && <textarea value={code} onChange={(e) => setCode(e.target.value)} style={editor} />}
+        {!requiresRedirect && <><label>Language <select aria-label="Submission language" value={language} onChange={e=>setLanguage(e.target.value)}>{SUBMIT_LANGUAGES.map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label><textarea aria-label="Submission code" maxLength={100000} value={code} onChange={(e) => setCode(e.target.value)} style={editor}/></>}
       </div>
     )}
   </div>
    
   <SubmissionRecovery recovery={recovery} contestId={contestId} busy={submitting}/>
-  <button onClick={submitCode} style={submitBtn} disabled={submitting || (!requiresRedirect && recovery.blocked)}>
-    {requiresRedirect ? 'Open Platform to Submit ↗' : submitting ? 'Processing...' : 'Submit Response'}
-  </button>
+  {requiresRedirect?officialUrl&&<a href={officialUrl} target="_blank" rel="noopener noreferrer" style={{...submitBtn,textAlign:'center'}}>Open official judge ↗</a>:<>
+   {eligibility&&<p role="status">{eligibility} {status!=='authenticated'&&<a href="/signin">Sign in</a>}</p>}
+   <button onClick={()=>void submitCode()} style={submitBtn} disabled={!!eligibility||submitting||recovery.blocked||!validLegacyPayload(code,language,isMCQ,selectedOptions,options.length)||(isMCQ&&timeLeft===0)}>
+    {submitting?'Processing…':'Submit Response'}
+   </button>
+  </>}
+
   
   {verdict && (
     <div style={{...verdictBox, borderColor: verdict.verdict === 'ACCEPTED' ? '#22c55e' : '#ef4444', background: verdict.verdict === 'ACCEPTED' ? 'rgba(34, 197, 94, 0.1)' : 'rgba(239, 68, 68, 0.1)'}}>

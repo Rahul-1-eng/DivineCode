@@ -34,6 +34,7 @@ export default function InterviewPage() {
   const [progress, setProgress] = useState<Record<string, string>>({});
   
   const [loading, setLoading] = useState(true);
+  const [loadError,setLoadError]=useState(''),[accountError,setAccountError]=useState(''),[pendingError,setPendingError]=useState(''),[pendingLoading,setPendingLoading]=useState(false),[retry,setRetry]=useState(0);
   const [viewMode, setViewMode] = useState<'PRACTICE' | 'ADMIN'>('PRACTICE');
   
   // Filters
@@ -53,45 +54,45 @@ export default function InterviewPage() {
 
   const isPlatformOwner = profile?.role === 'ADMIN';
 
-  useEffect(() => {
-    if (status === 'loading') return;
-
-    if (session?.user) {
-      fetchApi('/api/v2/profile/me')
-        .then(p => {
-          if (!p.error) {
-            setProfile(p);
-            if (p.role === 'ADMIN') fetchPending();
-          }
-        }).catch(() => null);
-    }
-
-    Promise.all([
-      fetchApi('/api/v2/interview/tracks', { requireAuth: false }).catch(() => []),
-      fetchApi('/api/v2/interview/questions', { requireAuth: false }).catch(() => []),
-      session?.user ? fetchApi('/api/v2/interview/progress').catch(() => []) : Promise.resolve([])
-    ]).then(([trackData, qData, progData]) => {
-      setTracks(Array.isArray(trackData) ? trackData : []);
-      setQuestions(Array.isArray(qData) ? qData : []);
-      
-      const progMap: Record<string, string> = {};
-      if (Array.isArray(progData)) {
-        progData.forEach((p: any) => progMap[p.questionId] = p.status);
-      }
-      setProgress(progMap);
-
-      if (Array.isArray(trackData) && trackData.length > 0) {
-        setNewQ(prev => ({ ...prev, trackId: trackData[0].id }));
-      }
-      setLoading(false);
-    }).catch(console.error);
-  }, [session, status]);
-
-  const fetchPending = () => {
-    fetchApi('/api/v2/interview/pending')
-      .then(d => { if (d.success) setPendingQs(d.questions); })
-      .catch(() => null);
-  };
+  useEffect(()=>{
+    if(status==='loading')return;
+    let active=true;const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),20000);
+    setLoading(true);setLoadError('');setAccountError('');setPendingError('');setPendingLoading(false);
+    setProfile(null);setProgress({});setPendingQs([]);setViewMode('PRACTICE');
+    const validList=(data:any,label:string)=>{if(!Array.isArray(data)||data.some(row=>!row||typeof row.id!=='string'))throw Error('Unexpected '+label+' response.');return data;};
+    const signal=controller.signal;
+    const curriculum=Promise.all([
+      fetchApi('/api/v2/interview/tracks',{requireAuth:false,signal,cache:'no-store'}),
+      fetchApi('/api/v2/interview/questions',{requireAuth:false,signal,cache:'no-store'})
+    ]).then(([t,q])=>{
+      const trackData=validList(t,'tracks'),qData=validList(q,'questions');
+      if(trackData.some((row:any)=>typeof row.title!=='string')||qData.some((row:any)=>typeof row.prompt!=='string'||typeof row.trackId!=='string'||!Array.isArray(row.options)||row.options.some((v:unknown)=>typeof v!=='string')))throw Error('Unexpected curriculum response.');
+      if(!active)return;
+      setTracks(trackData);setQuestions(qData);
+      setNewQ(prev=>({...prev,trackId:trackData.some((row:any)=>row.id===prev.trackId)?prev.trackId:trackData[0]?.id||''}));
+      setSelectedTrack(prev=>trackData.some((row:any)=>row.id===prev)?prev:'All');
+    }).catch(e=>{if(active)setLoadError(signal.aborted?'The curriculum took too long to respond.':e.message||'Could not load the curriculum.');})
+      .finally(()=>{if(active)setLoading(false);});
+    const personal=status==='authenticated'?Promise.allSettled([
+      fetchApi('/api/v2/profile/me',{signal,cache:'no-store'}).then(async p=>{
+        if(!active)return;
+        if(!p||typeof p.role!=='string')throw Error('Unexpected profile response.');
+        setProfile(p);
+        if(p.role==='ADMIN'){
+          setPendingLoading(true);
+          try{const d=await fetchApi('/api/v2/interview/pending',{signal,cache:'no-store'});if(!d?.success)throw Error('Unexpected moderation response.');const rows=validList(d.questions,'moderation');if(active)setPendingQs(rows);}
+          catch{if(active)setPendingError('Could not load the moderation queue.');}
+          finally{if(active)setPendingLoading(false);}
+        }
+      }),
+      fetchApi('/api/v2/interview/progress',{signal,cache:'no-store'}).then(rows=>{
+        if(!Array.isArray(rows)||rows.some(p=>typeof p?.questionId!=='string'||typeof p.status!=='string'))throw Error('Unexpected progress response.');
+        if(active)setProgress(Object.fromEntries(rows.map(p=>[p.questionId,p.status])));
+      })
+    ]).then(results=>{if(active&&results.some(r=>r.status==='rejected'))setAccountError('Account or saved progress could not be loaded. Public practice remains available. Retry before relying on progress filters.');}):Promise.resolve();
+    void Promise.allSettled([curriculum,personal]).finally(()=>clearTimeout(timeout));
+    return()=>{active=false;clearTimeout(timeout);controller.abort();};
+  },[status,session?.user?.email,retry]);
 
   const filtered = useMemo(() => {
     let list = selectedTrack === 'All' ? questions : questions.filter(q => q.trackId === selectedTrack);
@@ -139,22 +140,16 @@ export default function InterviewPage() {
   }
 
   const updateProgress = async (qId: string, progressStatus: string) => {
-    setProgress(prev => ({ ...prev, [qId]: progressStatus }));
-    if (!session?.user) return; 
-    
-    try {
-      await fetchApi(`/api/v2/interview/progress/${qId}`, {
-        method: 'POST',
-        body: JSON.stringify({ status: progressStatus })
-      });
-    } catch (e) {
-      console.error("Failed to update progress", e);
-    }
+    if(!session?.user){setProgress(prev=>({...prev,[qId]:progressStatus}));return;}
+    try{
+      await fetchApi('/api/v2/interview/progress/'+encodeURIComponent(qId),{method:'POST',requireVerifiedAuth:true,body:JSON.stringify({status:progressStatus})});
+      setProgress(prev=>({...prev,[qId]:progressStatus}));
+    }catch{toast.error('Progress could not be saved. Try again.');}
   };
 
   const approveQuestion = async (qId: string) => {
     try {
-      await fetchApi(`/api/v2/interview/questions/${qId}/approve`, { method: 'PATCH' });
+      await fetchApi(`/api/v2/interview/questions/${qId}/approve`, { method: 'PATCH',requireVerifiedAuth:true });
       toast.success("Question approved and live!");
       setPendingQs(prev => prev.filter(q => q.id !== qId));
       
@@ -169,7 +164,7 @@ export default function InterviewPage() {
   const handleDeleteQuestion = async (qId: string) => {
     if (!confirm("Completely wipe this interview question from the database? This action is absolute.")) return;
     try {
-      await fetchApi(`/api/v2/interview/questions/${qId}`, { method: 'DELETE' });
+      await fetchApi(`/api/v2/interview/questions/${qId}`, { method: 'DELETE',requireVerifiedAuth:true });
       toast.success("Question removed permanently.");
       setQuestions(prev => prev.filter(q => q.id !== qId));
       setSelectedOption(null);
@@ -196,7 +191,7 @@ export default function InterviewPage() {
 
     try {
       await fetchApi('/api/v2/interview/questions', {
-        method: 'POST',
+        method: 'POST',requireVerifiedAuth:true,
         body: JSON.stringify(payload)
       });
       toast.success("Thanks! Your question is pending owner approval.");
@@ -208,7 +203,8 @@ export default function InterviewPage() {
   }
 
   const handleAiSuccess = () => {
-    toast.success('AI FAANG Interviewer passed your response! Marked as Mastered.', { icon: '💼' });
+    if(!currentQ)return;
+    toast.success('AI interviewer accepted your response. Saving your progress…', { icon: '💼' });
     updateProgress(currentQ.id, 'MASTERED');
   };
 
@@ -225,7 +221,7 @@ export default function InterviewPage() {
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
             {profile?.role === 'ADMIN' && (
               <button onClick={() => setViewMode(viewMode === 'ADMIN' ? 'PRACTICE' : 'ADMIN')} style={{...pill, background: viewMode === 'ADMIN' ? 'var(--accent-primary)' : 'var(--bg-panel-solid)', color: viewMode === 'ADMIN' ? 'var(--on-accent, #000)' : 'var(--text-main)', cursor: 'pointer'}}>
-                🛡️ Admin ({pendingQs.length})
+                🛡️ Admin ({pendingLoading?'…':pendingError?'?':pendingQs.length})
               </button>
             )}
             <button onClick={() => setShowSubmitModal(true)} style={ghostBtn}>+ Contribute</button>
@@ -233,10 +229,11 @@ export default function InterviewPage() {
           </div>
         </nav>
 
+        {accountError&&<div style={card}><p role="alert">{accountError}</p><button style={ghostBtn} onClick={()=>setRetry(n=>n+1)}>Retry account and curriculum</button></div>}
         {viewMode === 'ADMIN' ? (
           <div style={hero}>
             <h2 style={{marginTop: 0, color: 'var(--accent-primary)'}}>Questions Pending Approval</h2>
-            {pendingQs.length === 0 ? <p style={{color: 'var(--text-muted)'}}>Queue is clean! No questions pending.</p> : (
+            {pendingLoading?<p role="status">Loading moderation queue…</p>:pendingError?<div><p role="alert">{pendingError}</p><button onClick={()=>setRetry(n=>n+1)} style={ghostBtn}>Try again</button></div>:pendingQs.length === 0 ? <p style={{color: 'var(--text-muted)'}}>Queue is clean! No questions pending.</p> : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
                 {pendingQs.map(q => (
                   <div key={q.id} style={card}>
@@ -282,15 +279,17 @@ export default function InterviewPage() {
                 <option value="MASTERED">Mastered</option>
               </select>
               <strong style={{ marginLeft: 'auto', fontSize: 16, color: 'var(--accent-primary)', background: 'var(--accent-glow)', padding: '8px 16px', borderRadius: 12, border: '1px solid var(--accent-primary)', whiteSpace: 'nowrap' }}>
-                {filtered.length > 0 ? `Q ${currentIndex + 1} of ${filtered.length}` : '0 Questions'}
+                {loading?'Loading…':loadError?'Unavailable':filtered.length > 0 ? `Q ${currentIndex + 1} of ${filtered.length}` : '0 Questions'}
               </strong>
             </div>
 
             <div style={{ display: 'grid', gap: 16 }}>
               {loading ? (
                 <div style={{...card, minHeight: 300, display: 'flex', alignItems: 'center', justifyContent: 'center'}}><ContextLoader context="interview" label="Loading the curriculum…" /></div>
+              ) : loadError ? (
+                <div style={card}><h2>Curriculum unavailable</h2><p role="alert">{loadError}</p><button style={ghostBtn} onClick={()=>setRetry(n=>n+1)}>Try again</button></div>
               ) : !currentQ ? (
-                <div style={{...card, textAlign: 'center', color: 'var(--text-muted)', padding: 60}}>No questions match your current filters.</div>
+                <div style={{...card, textAlign: 'center', color: 'var(--text-muted)', padding: 40}}>{questions.length?'No questions match your current filters.':'No interview questions have been published yet.'}{questions.length>0&&<p><button style={ghostBtn} onClick={()=>{setSelectedTrack('All');setFilterStatus('All');}}>Clear filters</button></p>}</div>
               ) : (
                 <section style={card}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 20, alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
