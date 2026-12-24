@@ -2,9 +2,17 @@ export const RETENTION_CONSENT='onlinecompiler-practice-retention-v1';
 export const ONLINE_PRIVACY_URL='https://onlinecompiler.io/privacy';
 const runtimes:Record<string,string>={cpp:'g++-15','c++':'g++-15',c:'gcc-15',python:'python-3.14',java:'openjdk-25',javascript:'nodejs-24'};
 export const practiceRuntime=(language:string)=>Object.prototype.hasOwnProperty.call(runtimes,language)?runtimes[language]:null;
+export function externalPracticeIssue(code:string,language:string,stdin:string,consent:boolean){
+  if(!practiceRuntime(language))return 'Select a supported language in the editor.';
+  if(!code.trim())return 'Enter source code in the main code editor, not in program input.';
+  if(code.includes('\0')||stdin.includes('\0'))return 'Remove NUL characters from the source code or program input.';
+  if(new TextEncoder().encode(code).length>100000)return 'Source code exceeds the 100 KB limit.';
+  if(new TextEncoder().encode(stdin).length>64000)return 'Program input exceeds the 64 KB limit.';
+  if(!consent)return 'Tick the consent checkbox before running externally.';
+  return null;
+}
 export function externalPracticePayload(code:string, language:string, stdin:string, consent:boolean){
-  if(!consent||!practiceRuntime(language)||!code.trim()||new TextEncoder().encode(code).length>100000||
-    new TextEncoder().encode(stdin).length>64000||code.includes('\0')||stdin.includes('\0'))return null;
+  if(externalPracticeIssue(code,language,stdin,consent))return null;
   return {code,language,stdin,consent:RETENTION_CONSENT};
 }
 export type ExternalPracticeResult={

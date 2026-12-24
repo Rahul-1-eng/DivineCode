@@ -1,0 +1,5 @@
+# V26 — Clearer external practice execution
+
+The Universal Playground makes the separate optional external runner prominent and distinguishes the original DivineCode-judge buttons. Program source belongs in the main code editor; custom stdin is optional. The external run control gives actionable validation rather than a silently disabled cursor; invalid source, unsupported language, oversized input, or missing per-run consent never dispatches a request. Consent is bound to the exact source, language and input and consumed for each execution. An existing primary-judge failure does not disable the independent ungraded runner.
+
+These UI changes reuse V25's member-only endpoint, server-side quota and data-retention consent. They do not affect official grading, ratings, schema, deployed secrets or billing. Browser regression fixtures exercise the primary judge returning JUDGE_ERROR, validation without POST, changes revoking consent, and successful independent output on desktop and mobile. No real provider request is used for development tests.
