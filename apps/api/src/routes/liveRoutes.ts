@@ -10,7 +10,7 @@
 import { Router } from 'express';
 import { prisma } from '../prisma/client';
 import { resolvedViewerFromRequest } from '../modules/contests/contestRules';
-import { broadcastLiveStarted } from '../modules/email/emailService';
+import {contestPublishedForDiscovery} from '../modules/contests/publicDiscovery';
 
 export const liveRouter = Router();
 
@@ -96,8 +96,9 @@ liveRouter.post('/rooms', async (req, res) => {
     }
 
     if (contestId) {
-      const contest = await prisma.contest.findUnique({ where: { id: String(contestId) }, select: { id: true } });
+      const contest = await prisma.contest.findUnique({ where: { id: String(contestId) }, select: { id: true, status:true } });
       if (!contest) return res.status(400).json({ error: 'That contest does not exist.' });
+      if(!contestPublishedForDiscovery(contest))return res.status(403).json({error:'Only published contests can be linked to a public stream.'});
     }
 
     await prisma.liveRoom.updateMany({
@@ -114,33 +115,33 @@ liveRouter.post('/rooms', async (req, res) => {
       },
       include: {
         host: { select: { username: true, name: true, avatarUrl: true, rating: true } },
-        contest: { select: { id: true, title: true } }
+        contest: { select: { id: true, title: true, status:true } }
       }
     });
 
-    // Same broadcast pattern as community uploads — bell notification + ticker
-    // + a live event so open community pages update without a refresh.
-    const notification = await prisma.notification.create({
-      data: {
-        userId: 'ALL',
-        title: '🔴 LIVE on DivineCode',
-        message: `${user.name || user.username} is live: ${room.title}`,
-        link: `/live/${room.id}`,
-        type: 'INFO',
-        isRead: false
-      }
-    });
+    // Recheck the stored linked contest state after room creation, not only
+    // the preflight check, before emitting any global discovery event.
+    if(!contestId||contestPublishedForDiscovery(room.contest)){
+      // Same broadcast pattern as community uploads — bell notification + ticker
+      // + a live event so open community pages update without a refresh.
+      const notification = await prisma.notification.create({
+        data: {
+          userId: 'ALL',
+          title: '🔴 LIVE on DivineCode',
+          message: `${user.name || user.username} is live: ${room.title}`,
+          link: `/live/${room.id}`,
+          type: 'INFO',
+          isRead: false
+        }
+      });
 
-    const io = req.app.get('io');
-    if (io) {
-      io.emit('new_notification', notification);
-      io.emit('live_room_started', room);
-      io.emit('global_ticker', `🔴 ${user.username || user.name} just went LIVE: ${room.title}`);
+      const io = req.app.get('io');
+      if (io) {
+        io.emit('new_notification', notification);
+        io.emit('live_room_started', room);
+        io.emit('global_ticker', `🔴 ${user.username || user.name} just went LIVE: ${room.title}`);
+      }
     }
-
-    // Every user also gets the stream link by email — the bell only reaches
-    // whoever is already on the platform.
-    broadcastLiveStarted({ id: room.id, title: room.title }, user.name || user.username, user.email);
 
     res.status(201).json({ success: true, room });
   } catch (err: any) {

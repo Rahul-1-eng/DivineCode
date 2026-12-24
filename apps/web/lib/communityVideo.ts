@@ -1,5 +1,5 @@
 import {youtubeId} from './practiceResources';
-export type Tutorial={id:string;title?:string;description?:string;tags?:string[];createdAt?:string;videoUrl?:string|null;authorId?:string|null;author?:{username?:string;name?:string;id?:string}|null};
+export type Tutorial={publicShare?:true;id:string;title?:string;description?:string;tags?:string[];createdAt?:string;videoUrl?:string|null;authorId?:string|null;author?:{username?:string;name?:string;id?:string}|null};
 export function videoSource(raw:unknown):{link:string;embed?:string;provider:string}|null{
   if(typeof raw!=='string'||raw.length>2048)return null;
   try{
@@ -36,7 +36,7 @@ export function normalizeTutorial(raw:unknown):Tutorial|null{
   if(p.visibility!==undefined&&p.visibility!=='PUBLIC')return null;
   if(p.approved===false||p.isCommunity===false)return null;
   const a=p.author;
-  return {id:p.id,title:p.title,description:typeof p.description==='string'?p.description:'',
+  return {...(p.visibility==='PUBLIC'&&p.approved===true&&p.isCommunity===true?{publicShare:true as const}:{}),id:p.id,title:p.title,description:typeof p.description==='string'?p.description:'',
     tags:Array.isArray(p.tags)?p.tags.filter((t:unknown)=>typeof t==='string'):[],createdAt:typeof p.createdAt==='string'?p.createdAt:'',
     videoUrl:typeof p.videoUrl==='string'?p.videoUrl:null,authorId:typeof p.authorId==='string'?p.authorId:null,
     author:a&&typeof a==='object'?{id:typeof a.id==='string'?a.id:undefined,username:typeof a.username==='string'?a.username:undefined,name:typeof a.name==='string'?a.name:undefined}:null};

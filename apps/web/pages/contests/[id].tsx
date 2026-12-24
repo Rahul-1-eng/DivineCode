@@ -1,3 +1,4 @@
+import PublicShare from '../../components/PublicShare';
 import ContestCaseDraft from '../../components/ContestCaseDraft';
 import {getApiBaseUrlForClient} from '../../lib/api';
 import LiveRating from '../../components/LiveRating';
@@ -1013,6 +1014,7 @@ export default function ContestRoomPage() {
             
             <h1 style={{ fontSize: 46, margin: 0 }}>{contest.title}</h1>
             <div style={{marginTop:14}}><ContestCover contest={contest} large/></div>
+            <PublicShare item={contest}/>
             
             {viewerMember?.teamInviteCode && (
               <div style={{ background: 'var(--bg-card)', border: '1px dashed var(--accent-primary)', padding: '8px 16px', borderRadius: 8, display: 'inline-block', marginTop: 12 }}>

@@ -8,7 +8,6 @@
  */
 
 import nodemailer from 'nodemailer';
-import { prisma } from '../../prisma/client';
 
 // The platform's Gmail (the linked account). GMAIL_APP_PASSWORD is a Google
 // "App Password" (Account → Security → 2-Step Verification → App passwords),
@@ -116,58 +115,8 @@ export async function emailHealth(sendTestTo?: string): Promise<{ configured: bo
   return { configured: true, verified: true };
 }
 
-// -----------------------------------------------------------------------------
-// Broadcast (all-users) delivery — recipients ride BCC so nobody sees anyone
-// else's address. Chunked because Gmail rejects oversized recipient lists.
-// -----------------------------------------------------------------------------
-
-const BCC_CHUNK = 80;
-
-export function sendMailBroadcast(recipients: string[], subject: string, title: string, bodyHtml: string, cta?: { label: string; url: string }): void {
-  const t = getTransporter();
-  const unique = [...new Set(recipients.filter(e => e && e.includes('@')))];
-  if (unique.length === 0) return;
-  if (!t) {
-    console.warn(`[Email] Skipped broadcast "${subject}" → ${unique.length} users (GMAIL_USER / GMAIL_APP_PASSWORD not configured)`);
-    return;
-  }
-  for (let i = 0; i < unique.length; i += BCC_CHUNK) {
-    const chunk = unique.slice(i, i + BCC_CHUNK);
-    t.sendMail({
-      from: `"DivineCode" <${GMAIL_USER}>`,
-      to: GMAIL_USER,
-      bcc: chunk.join(', '),
-      subject,
-      html: brandedHtml(title, bodyHtml, cta)
-    }).then(() => {
-      console.log(`[Email] Broadcast "${subject}" → ${chunk.length} users (batch ${Math.floor(i / BCC_CHUNK) + 1})`);
-    }).catch((err: any) => {
-      console.error(`[Email] Broadcast failed "${subject}":`, err?.message);
-    });
-  }
-}
-
-// Placeholder/test accounts (seeded recruiters, example.com testers) bounce on
-// every broadcast, and repeated bounces erode the Gmail account's sending
-// reputation — deliver only to domains that can actually receive.
-function isDeliverableEmail(email: string): boolean {
-  const domain = email.split('@')[1] || '';
-  if (!domain.includes('.')) return false;
-  if (/\.(local|test|invalid|localhost)$/i.test(domain)) return false;
-  if (/(^|\.)example\.(com|org|net)$/i.test(domain)) return false;
-  return true;
-}
-
-// Every real account on the platform, minus the system broadcast user and the
-// actor who triggered the event (they already know — they did it).
-async function allUserEmails(excludeEmails: Array<string | null | undefined> = []): Promise<string[]> {
-  const skip = new Set(excludeEmails.filter(Boolean).map(e => String(e).toLowerCase()));
-  const users = await prisma.user.findMany({
-    where: { NOT: { id: 'ALL' } },
-    select: { email: true }
-  });
-  return users.map(u => u.email).filter(e => e && e.includes('@') && isDeliverableEmail(e) && !skip.has(e.toLowerCase()));
-}
+// Discovery announcements are in-app only. External marketing requires
+// a separate verified opt-in subscription system, not this transactional mailer.
 
 // -----------------------------------------------------------------------------
 // Recruiter booking lifecycle
@@ -312,44 +261,6 @@ export function mailContestRegistered(to: string, contest: { id: string; title: 
     'Contest registration confirmed',
     `You are registered for <strong>${contest.title}</strong>. It begins at <strong>${when}</strong> — be on the platform a few minutes early. Good luck! 🚀`,
     { label: 'Open Contest', url: `${SITE_URL}/contests/${contest.id}` });
-}
-
-// Every user hears about a new contest the moment it goes up.
-export function broadcastContestCreated(contest: { id: string; title: string; startTime?: Date | null }, creatorName: string, creatorEmail?: string | null): void {
-  const when = contest.startTime
-    ? new Date(contest.startTime).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) + ' IST'
-    : 'soon';
-  allUserEmails([creatorEmail]).then(recipients => {
-    sendMailBroadcast(recipients,
-      `New contest on DivineCode: ${contest.title}`,
-      'A new contest just went live 🏆',
-      `<strong>${creatorName}</strong> created a new contest: <strong>${contest.title}</strong>, starting <strong>${when}</strong>. Grab your spot before the timer hits zero.`,
-      { label: 'View & Register', url: `${SITE_URL}/contests/${contest.id}` });
-  }).catch((err: any) => console.error('[Email] Contest broadcast failed:', err?.message));
-}
-
-// -----------------------------------------------------------------------------
-// DivineLive & Community broadcasts
-// -----------------------------------------------------------------------------
-
-export function broadcastLiveStarted(room: { id: string; title: string }, hostName: string, hostEmail?: string | null): void {
-  allUserEmails([hostEmail]).then(recipients => {
-    sendMailBroadcast(recipients,
-      `🔴 ${hostName} is LIVE on DivineCode`,
-      `${hostName} just went live`,
-      `<strong>${hostName}</strong> is streaming right now: <strong>${room.title}</strong>. Drop in to watch, or hop on camera and discuss face to face.`,
-      { label: '🔴 Watch Live', url: `${SITE_URL}/live/${room.id}` });
-  }).catch((err: any) => console.error('[Email] Live broadcast failed:', err?.message));
-}
-
-export function broadcastCommunityUpload(postTitle: string, authorName: string, authorEmail?: string | null): void {
-  allUserEmails([authorEmail]).then(recipients => {
-    sendMailBroadcast(recipients,
-      `New community tutorial: ${postTitle}`,
-      'Fresh content in the Community Hub 🎬',
-      `<strong>${authorName}</strong> just published: <strong>${postTitle}</strong>. It is live in the Community Hub now.`,
-      { label: 'Watch It', url: `${SITE_URL}/community` });
-  }).catch((err: any) => console.error('[Email] Community broadcast failed:', err?.message));
 }
 
 // -----------------------------------------------------------------------------

@@ -8,7 +8,6 @@ import { Router } from 'express';
 import { prisma } from '../prisma/client';
 // Import the secure JWT verifier
 import { resolvedViewerFromRequest } from '../modules/contests/contestRules';
-import { broadcastCommunityUpload } from '../modules/email/emailService';
 import { getSharedRedisConnection } from '../queues/redis';
 import { communityPublicSelect, publicCommunityPost, communityVideoUrl, communityText } from '../modules/problems/communityPublicPost';
 import {
@@ -105,41 +104,40 @@ communityRouter.post('/upload', async (req, res) => {
       select: communityPublicSelect
     });
 
-    const systemUser = await prisma.user.upsert({
-      where: { id: 'ALL' },
-      update: {}, 
-      create: {
-        id: 'ALL',
-        username: 'system_broadcast',
-        email: 'system@divinecode.local',
-        name: 'System Broadcast'
-      }
-    });
-
-    const notification = await prisma.notification.create({
-      data: {
-        userId: 'ALL',
-        title: "New Community Tutorial! 🎬",
-        message: `${user.name || user.username} just uploaded: ${title}.`,
-        link: '/community',
-        type: "INFO",
-        isRead: false
-      }
-    });
     await invalidateCommunityProblemsIfEnabled();
+    if(newPost.approved===true&&newPost.isCommunity===true&&newPost.visibility==='PUBLIC'){
+      await prisma.user.upsert({
+        where: { id: 'ALL' },
+        update: {},
+        create: {
+          id: 'ALL',
+          username: 'system_broadcast',
+          email: 'system@divinecode.local',
+          name: 'System Broadcast'
+        }
+      });
 
-    const io = req.app.get('io');
-    if (io) {
-      console.log("[Community Hub]: Emitting new post to sockets");
-      io.emit('new_notification', notification);
-      io.emit('new_community_post', publicCommunityPost(newPost));
-      io.emit('global_ticker', `🌐 ${user.username || user.name} published a new tutorial: ${title}`);
-    } else {
-      console.warn("[Community Hub Warning]: Socket.io instance not found.");
+      const notification = await prisma.notification.create({
+        data: {
+          userId: 'ALL',
+          title: "New Community Tutorial! 🎬",
+          message: `${user.name || user.username} just uploaded: ${title}.`,
+          link: '/community',
+          type: "INFO",
+          isRead: false
+        }
+      });
+
+      const io = req.app.get('io');
+      if (io) {
+        console.log("[Community Hub]: Emitting new post to sockets");
+        io.emit('new_notification', notification);
+        io.emit('new_community_post', publicCommunityPost(newPost));
+        io.emit('global_ticker', `🌐 ${user.username || user.name} published a new tutorial: ${title}`);
+      } else {
+        console.warn("[Community Hub Warning]: Socket.io instance not found.");
+      }
     }
-
-    // Email blast so the upload reaches users who are not currently online.
-    broadcastCommunityUpload(title, user.name || user.username, user.email);
 
     res.status(201).json({ success: true, post: publicCommunityPost(newPost) });
   } catch (error: any) {
