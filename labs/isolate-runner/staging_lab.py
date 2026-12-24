@@ -172,14 +172,25 @@ class StageRPC:
         try:
             conn.request(method,path,body=body,headers={"Content-Type":"application/json","Connection":"close"})
             res=conn.getresponse()
-            if res.status!=200 or res.getheader("Content-Type")!="application/json" or res.getheader("Transfer-Encoding"):
+            if res.status!=200 or res.getheader("Content-Type")!="application/json" or res.getheader("Content-Encoding","identity").lower()!="identity":
                 raise lab.LabError("stage request rejected")
-            length=int(res.getheader("Content-Length","-1"))
-            if not 1<=length<=lab.MAX_FRAME:
-                raise lab.LabError("invalid response size")
-            data=res.read(length)
-            if len(data)!=length:
-                raise lab.LabError("short response")
+            transfer=res.getheader("Transfer-Encoding")
+            length_header=res.getheader("Content-Length")
+            if transfer is not None:
+                # Render's HTTPS edge may replace Content-Length with chunked
+                # framing. HTTPResponse decodes chunks; cap decoded bytes.
+                if transfer.lower()!="chunked" or length_header is not None:
+                    raise lab.LabError("ambiguous response framing")
+                data=res.read(lab.MAX_FRAME+1)
+                if not 1<=len(data)<=lab.MAX_FRAME:
+                    raise lab.LabError("invalid response size")
+            else:
+                length=int(length_header or "-1")
+                if not 1<=length<=lab.MAX_FRAME:
+                    raise lab.LabError("invalid response size")
+                data=res.read(length)
+                if len(data)!=length:
+                    raise lab.LabError("short response")
             return lab.decode(data)
         finally:
             conn.close()

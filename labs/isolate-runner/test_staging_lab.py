@@ -1,6 +1,7 @@
 import base64
 import contextlib
 import http.client
+import io
 import os
 from pathlib import Path
 import secrets
@@ -43,6 +44,39 @@ class StageTests(unittest.TestCase):
             self.assertEqual(stage.check_sig(stage.public_key(pub),"s","i",sig),{"fixture":"python-42"})
             with self.assertRaises(FileExistsError):
                 stage.make_key(p)
+
+    def test_render_chunked_response_framing(self):
+        class Wire:
+            def __init__(self, data):
+                self.data=data
+            def makefile(self,*_):
+                return io.BytesIO(self.data)
+
+        class Conn:
+            def __init__(self,wire):
+                self.wire=wire
+            def request(self,*_,**__):
+                pass
+            def getresponse(self):
+                res=http.client.HTTPResponse(Wire(self.wire))
+                res.begin()
+                return res
+            def close(self):
+                pass
+
+        rpc=stage.StageRPC.__new__(stage.StageRPC)
+        payload=b'{"status":"ready"}\n'
+        head=b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n"
+        def wire(message, extra=b""):
+            return head+extra+b"\r\n"+format(len(message),"x").encode()+b"\r\n"+message+b"\r\n0\r\n\r\n"
+        rpc.connect=lambda:Conn(wire(payload))
+        self.assertEqual(rpc.request("GET","/health"),{"status":"ready"})
+        rpc.connect=lambda:Conn(wire(b"x"*(lab.MAX_FRAME+1)))
+        with self.assertRaises(lab.LabError):
+            rpc.request("GET","/health")
+        rpc.connect=lambda:Conn(wire(payload,b"Content-Length: 20\r\n"))
+        with self.assertRaises(lab.LabError):
+            rpc.request("GET","/health")
 
     def test_real_https_staging_worker(self):
         with tempfile.TemporaryDirectory() as d, patch.dict(os.environ,{stage.GATE:"true"},clear=True):
