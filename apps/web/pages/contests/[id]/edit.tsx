@@ -11,6 +11,7 @@ import { useRouter } from 'next/router';
 import { useSession } from 'next-auth/react';
 import toast, { Toaster } from 'react-hot-toast';
 import QuestionBuilder from '../../../components/QuestionBuilder';
+import ContestCoverEditor,{blankCover} from '../../../components/ContestCoverEditor';
 import {blankQuestion,questionIssue,publishedQuestionCases} from '../../../lib/questionBuilder';
 
 export async function getServerSideProps() { return { props: {} }; }
@@ -82,6 +83,7 @@ export default function ContestEditPage() {
     generateAiTests: true
   });
 
+  const [coverDraft,setCoverDraft]=useState(blankCover);
   const [customForm,setCustomForm]=useState(blankQuestion);
   const [builderBusy,setBuilderBusy]=useState(false);
   const [builderRevision,setBuilderRevision]=useState(0);
@@ -340,6 +342,11 @@ export default function ContestEditPage() {
           <p style={eyebrow}>Orchestration Control Plane</p>
           <h1 style={{ margin: 0, fontSize: 44, color: 'var(--text-main)' }}>{contest.title}</h1>
         </div>
+
+        <section style={panel}>
+          <ContestCoverEditor key={String(id)} contest={contest} member={member} value={coverDraft} onChange={setCoverDraft}
+            onSaved={metadata=>setContest(prev=>({...prev,...metadata}))}/>
+        </section>
 
         {/* Global Configurations Block */}
         <section style={panel}>

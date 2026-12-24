@@ -1,5 +1,6 @@
 import {getApiBaseUrlForClient} from '../../lib/api';
 import LiveRating from '../../components/LiveRating';
+import ContestCover from '../../components/ContestCover';
 import { getApiSocketToken, keepSocketAuthFresh } from '../../lib/api';
 import { chatScope, useContestChat } from '../../lib/contestChat';
 /**
@@ -1023,6 +1024,7 @@ export default function ContestRoomPage() {
             </div>
             
             <h1 style={{ fontSize: 46, margin: 0 }}>{contest.title}</h1>
+            <div style={{marginTop:14}}><ContestCover contest={contest} large/></div>
             
             {viewerMember?.teamInviteCode && (
               <div style={{ background: 'var(--bg-card)', border: '1px dashed var(--accent-primary)', padding: '8px 16px', borderRadius: 8, display: 'inline-block', marginTop: 12 }}>

@@ -1,5 +1,7 @@
-import { useId } from 'react';
-import { contestCover, CoverInput, CoverMotif } from '../lib/contestCover';
+import { useEffect,useId,useRef,useState } from 'react';
+import { contestCover, remoteContestCover, CoverInput, CoverMotif } from '../lib/contestCover';
+import {fetchApiResponse,getApiBaseUrlForClient} from '../lib/api';
+import {MAX_CONTEST_COVER_BYTES,coverDataSource} from '../lib/localRaster';
 import styles from './ContestCover.module.css';
 
 function Mark({ motif }: { motif: CoverMotif }) {
@@ -15,12 +17,14 @@ const palette = {
   arena: ['#091a35','#1a4067','#70d9ed'], official: ['#181c3a','#3e3658','#f6cf86'],
   community: ['#1c163a','#403b76','#c3b6ff'], practice: ['#082f3b','#175363','#7ee5ce'],
 } as const;
-export default function ContestCover({ contest, arena = false }: { contest: CoverInput; arena?: boolean }) {
+export default function ContestCover({ contest, arena = false, large=false, preview }: { contest: CoverInput; arena?: boolean; large?:boolean; preview?:string }) {
   const style = contestCover(contest, arena);
   const uid = 'contest-'+useId().replace(/:/g,'');
   const [start,end,accent] = palette[style.kind];
   const cx = 280 + style.variant*9;
-  return <div className={arena?styles.hero:styles.cover} data-contest-cover={style.kind} data-cover-motif={style.motif} data-cover-variant={style.variant} aria-hidden="true">
+  const local=coverDataSource(preview);
+  const remote=arena||local?undefined:remoteContestCover(contest);
+  return <div className={arena||large?styles.hero:styles.cover} data-contest-cover={style.kind} data-cover-motif={style.motif} data-cover-variant={style.variant} aria-hidden="true">
     <svg viewBox="0 0 480 150" preserveAspectRatio="xMidYMid slice" focusable="false" aria-hidden="true">
       <defs><linearGradient id={uid+'bg'} x1="0" y1="0" x2="1" y2="1"><stop stopColor={start}/><stop offset="1" stopColor={end}/></linearGradient><pattern id={uid+'dots'} width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill={accent} opacity=".17"/></pattern></defs>
       <rect width="480" height="150" fill={'url(#'+uid+'bg)'}/><rect width="480" height="150" fill={'url(#'+uid+'dots)'}/>
@@ -29,5 +33,29 @@ export default function ContestCover({ contest, arena = false }: { contest: Cove
       <g fill={accent}><rect x="22" y="22" width="39" height="3" rx="1.5" opacity=".85"/><rect x="22" y="30" width="24" height="2" rx="1" opacity=".43"/>{Array.from({length:4},(_,i)=><circle key={i} cx={26+i*10} cy="126" r="2.3" opacity={i === style.variant%4 ? .95 : .28}/>)}</g>
       <path d="M454 125v-10h10M454 125h10v-10" stroke={accent} fill="none" opacity=".6"/>
     </svg>
+    {local?<CoverRaster key={local} directSource={local}/>:remote?<CoverRaster key={remote.path+':'+remote.private} resource={remote}/>:null}
   </div>;
+}
+function CoverRaster({directSource,resource}:{directSource?:string;resource?:{path:string;private:boolean}}){
+ const root=useRef<HTMLSpanElement>(null);
+ const [source,setSource]=useState(directSource||(!resource?.private&&resource?getApiBaseUrlForClient()+resource.path:''));
+ const [loaded,setLoaded]=useState(false),[failed,setFailed]=useState(false);
+ useEffect(()=>{
+  if(!resource?.private)return;
+  const ctrl=new AbortController();let objectUrl='',observer:IntersectionObserver|undefined,started=false;
+  async function load(){
+   if(started||ctrl.signal.aborted)return;started=true;observer?.disconnect();
+   try{
+    const response=await fetchApiResponse(resource!.path,{signal:ctrl.signal,cache:'no-store'});
+    if(!response.ok||!['image/png','image/jpeg'].includes(response.headers.get('content-type')?.split(';')[0]||''))return;
+    const blob=await response.blob();
+    if(blob.size>MAX_CONTEST_COVER_BYTES||ctrl.signal.aborted)return;
+    objectUrl=URL.createObjectURL(blob);setSource(objectUrl);
+   }catch{/* generated cover remains */}
+  }
+  if(typeof IntersectionObserver==='undefined'||!root.current)void load();
+  else{observer=new IntersectionObserver(entries=>{if(entries.some(e=>e.isIntersecting))void load();},{rootMargin:'160px'});observer.observe(root.current);}
+  return()=>{ctrl.abort();observer?.disconnect();if(objectUrl)URL.revokeObjectURL(objectUrl);};
+ },[resource?.path,resource?.private]);
+ return <span className={styles.raster} ref={root}>{source&&!failed&&<img src={source} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onLoad={()=>setLoaded(true)} onError={()=>setFailed(true)} data-custom-cover={loaded?'loaded':'pending'} style={{opacity:loaded?1:0}}/>}</span>;
 }

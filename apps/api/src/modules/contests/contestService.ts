@@ -15,6 +15,8 @@ import { contestDifficulty } from '../ratings/problemDifficulty';
 import { cachedCodeforcesRatings } from '../external-sync/codeforcesCatalog';
 import { getSharedRedisConnection } from '../../queues/redis';
 import { orderContestStandingsFromSortedSet } from '../standings/contestStandingsSortedSet';
+import {coverRevisions,coverMember,parseContestCoverInput,CoverInput} from './contestCoverService';
+import {randomUUID} from 'node:crypto';
 
 export type MemberInput = { 
   username?: string; 
@@ -66,6 +68,7 @@ export type CreateContestInput = {
   members?: MemberInput[]; 
   problems?: ProblemInput[]; 
   requireUnsolvedByAll?: boolean; 
+  cover?:CoverInput;
 };
 
 const LABELS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
@@ -239,7 +242,9 @@ export async function loadContestForViewer(contestId: string) {
         console.warn('[Contest standings] Sorted-set read failed; using database order:', error);
       }
     }
-    return contest;
+    if(!contest)return null;
+    const revisions=await coverRevisions([contest.id]);
+    return {...contest,coverRevision:revisions.get(contest.id)||null};
   } catch (error) { throw error; }
 }
 
@@ -330,6 +335,12 @@ export async function createContestV2(input: CreateContestInput) {
       }
     });
 
+    if(input.cover){
+      const cover=parseContestCoverInput(input.cover);
+      if(!cover||!coverMember({userId:owner.id,email:owner.email}))throw Error('Invalid or unauthorized contest cover.');
+      await tx.contestCover.create({data:{contestId:created.id,imageData:cover.image,revision:randomUUID()}});
+    }
+
     const uniqueTeamNames = [...new Set(members.map(m => m.teamName).filter(n => n && n !== 'Individuals' && n !== 'Solo'))];
     for (const tName of uniqueTeamNames) {
       await tx.contestTeam.create({ data: { contestId: created.id, name: tName!, inviteCode: inviteCode(tName!) } });
@@ -400,6 +411,7 @@ export async function listContestsV2() {
     take: 40
   });
   
+  const revisions=await coverRevisions(contests.map(contest=>contest.id));
   return contests.map((contest) => {
     const mcqCount = contest.problems.filter(p => p.isMCQ).length;
     const codingCount = contest.problems.filter(p => !p.isMCQ).length;
@@ -414,7 +426,8 @@ export async function listContestsV2() {
       durationMinutes: contest.durationMinutes, 
       isRated: contest.isRated, communityRated: contest.communityRated,
       difficultyEvidence:contestDifficulty(contest.problems.map(p=>({isMCQ:p.isMCQ||!!p.interviewQuestionId,rating:p.problem?.rating,platform:p.platform,url:p.externalUrl||p.problem?.url})),cachedCodeforcesRatings(),!contest.hideProblemMetaDuringContest||contest.status==='ENDED'),
-      status: contest.status, 
+      status: contest.status,
+      coverRevision:revisions.get(contest.id)||null,
       membersCount: participantsCount, 
       participantsCount,
       problemsCount: totalProblems,

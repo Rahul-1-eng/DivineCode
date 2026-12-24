@@ -1,5 +1,7 @@
-.cover,.hero{overflow:hidden;background:#102a44;border:1px solid var(--border-color);border-radius:12px;min-width:0;line-height:0;}
+.cover,.hero{position:relative;overflow:hidden;background:#102a44;border:1px solid var(--border-color);border-radius:12px;min-width:0;line-height:0;}
 .cover{height:112px;margin-bottom:16px;}
 .hero{width:100%;max-width:520px;aspect-ratio:16/5;height:auto;border-radius:16px;}
 .cover svg,.hero svg{width:100%;height:100%;display:block;}
 @media(max-width:480px){.cover{height:100px;margin-bottom:14px;}}
+
+.raster{position:absolute;inset:0;display:block;pointer-events:none}.raster img{display:block;width:100%;height:100%;object-fit:cover;object-position:center}

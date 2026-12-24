@@ -1,4 +1,4 @@
-export type CoverInput = { id?: string; title?: string; isRated?: unknown; communityRated?: unknown; mcqCount?: unknown; codingProblemsCount?: unknown };
+export type CoverInput = { id?: string; title?: string; isRated?: unknown; communityRated?: unknown; mcqCount?: unknown; codingProblemsCount?: unknown; status?:unknown; hasCustomCover?:unknown; coverRevision?:unknown; canManage?:unknown };
 export type CoverKind = 'arena' | 'official' | 'community' | 'practice';
 export type CoverMotif = 'graph' | 'sequence' | 'circuit' | 'grid' | 'mixed' | 'brackets';
 const motifs: CoverMotif[] = ['graph','sequence','circuit','grid','brackets'];
@@ -21,4 +21,11 @@ export function contestCover(input: CoverInput, arena = false) {
   else if (/\b(bit|bits|xor|binary|math|number theory)\b/i.test(title)) motif = 'circuit';
   else if (/\b(dp|dynamic programming|matrix|grid|grids)\b/i.test(title)) motif = 'grid';
   return { kind, motif, format, variant: seed % 7 };
+}
+
+export function remoteContestCover(contest:CoverInput){
+ if(contest.hasCustomCover!==true||typeof contest.id!=='string'||!contest.id||typeof contest.coverRevision!=='string'||! /^[A-Za-z0-9-]{1,64}$/.test(contest.coverRevision))return;
+ const publiclyVisible=['SCHEDULED','RUNNING','FROZEN','ENDED'].includes(String(contest.status||''));
+ if(!publiclyVisible&&contest.canManage!==true)return;
+ return {path:'/api/v2/contests/'+encodeURIComponent(contest.id)+'/cover?rev='+encodeURIComponent(contest.coverRevision),private:!publiclyVisible};
 }

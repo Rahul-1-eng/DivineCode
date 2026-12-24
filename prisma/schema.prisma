@@ -410,10 +410,20 @@ model Contest {
   similaritySignals            SubmissionSimilaritySignal[]
   announcements                ContestAnnouncement[]
   clarifications               ContestClarification[]
+  cover                        ContestCover?
 
   @@index([status, startTime])
   @@index([status, endTime])
   @@index([createdById])
+}
+
+// Optional contest artwork; fetched independently from contest summaries.
+model ContestCover {
+  contestId String   @id
+  imageData String   @db.Text
+  revision  String
+  updatedAt DateTime @updatedAt
+  contest   Contest  @relation(fields: [contestId], references: [id], onDelete: Cascade)
 }
 
 model ContestAnnouncement {

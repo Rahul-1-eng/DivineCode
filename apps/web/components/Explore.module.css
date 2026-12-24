@@ -45,3 +45,6 @@
 .section .pin{border:1px solid var(--border-color);border-radius:12px}
 .section input,.section .tabs button{min-height:44px}
 @media(max-width:540px){.section .card{padding:19px 18px}}
+.section .pin{right:26px;top:28px;background:var(--bg-panel-solid);color:var(--text-main);box-shadow:0 3px 10px rgba(0,0,0,.16);z-index:1}
+.section .pin:hover,.section .pin[aria-pressed=true]{background:var(--bg-panel-solid);color:var(--tone-gold,#f4be68)}
+@media(max-width:540px){.section .pin{top:25px;right:24px}}
