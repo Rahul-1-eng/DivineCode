@@ -1,3 +1,4 @@
+import {comparePracticeOutput} from './practiceResources';
 export const RETENTION_CONSENT='onlinecompiler-practice-retention-v1';
 export const ONLINE_PRIVACY_URL='https://onlinecompiler.io/privacy';
 const runtimes:Record<string,string>={cpp:'g++-15','c++':'g++-15',c:'gcc-15',python:'python-3.14',java:'openjdk-25',javascript:'nodejs-24'};
@@ -27,4 +28,13 @@ export function readExternalPracticeResult(data:unknown, language:string):Extern
   (d.exitCode===0)!==(d.status==='completed')||typeof d.stdout!=='string'||typeof d.stderr!=='string'||
   typeof d.truncated!=='boolean'||(d.signal!==null&&(!Number.isInteger(d.signal)||d.signal<1||d.signal>127||d.exitCode!==128+d.signal)))return null;
   return d;
+}
+
+// A local comparison for visible public/custom examples only. The provider
+// receives source and stdin, never the expectation or any case identifier.
+export function externalCaseOutcome(result:ExternalPracticeResult,expectedOutput:string){
+  if(result.status!=='completed'||result.exitCode!==0||result.signal!==null)return 'Program error (ungraded)';
+  if(result.truncated)return 'Output incomplete (ungraded)';
+  if(expectedOutput==='')return 'Ran with no expected output (ungraded)';
+  return comparePracticeOutput(result.stdout,expectedOutput)?'Match (ungraded)':'Different (ungraded)';
 }

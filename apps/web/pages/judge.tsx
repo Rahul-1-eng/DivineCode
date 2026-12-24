@@ -19,7 +19,7 @@ import toast, { Toaster } from 'react-hot-toast';
 const API_BASE_URL = getApiBaseUrlForClient();
 const API_V2_BASE_URL = `${API_BASE_URL}/api/v2`;
 
-type TestCase = { id: string; input: string; expectedOutput: string; output: string; status: 'idle' | 'running' | 'passed' | 'failed' | 'error' | 'executed' };
+type TestCase = { id: string; origin:'custom'|'public'|'generated'; input: string; expectedOutput: string; output: string; status: 'idle' | 'running' | 'passed' | 'failed' | 'error' | 'executed' };
 
 export default function JudgePage() {
   const router=useRouter();
@@ -52,7 +52,8 @@ function Playground({sample,title,back}:{sample?:ReturnType<typeof example>;titl
   const [busy,setBusy]=useState(false);
   const [activeTab, setActiveTab] = useState<'cph' | 'ai'>('cph');
   const [testcases,setTestcases]=useState<TestCase[]>(()=>
-    (sample?.cases||[{input:'',expectedOutput:''}]).map((item,i)=>({...item,id:String(i+1),output:'',status:'idle'})));
+    (sample?.cases||[{input:'',expectedOutput:''}]).map((item,i)=>({...item,id:String(i+1),origin:sample?'public':'custom',output:'',status:'idle'})));
+  const [externalCaseId,setExternalCaseId]=useState<string|null>(null);
   const [cfUrl, setCfUrl] = useState('');
   const [externalProblemLink,setExternalProblemLink]=useState('');
   const [imageBase64, setImageBase64] = useState('');
@@ -163,9 +164,9 @@ function Playground({sample,title,back}:{sample?:ReturnType<typeof example>;titl
          return;
       }
       if (!res.ok || !Array.isArray(data.testcases)) throw new Error();
-      const newCases:TestCase[]=data.testcases.filter((c:any)=>c&&typeof c.input==='string'&&typeof c.expectedOutput==='string').slice(0,30).map((c:any,i:number)=>({id:Date.now().toString()+i,input:c.input,expectedOutput:c.expectedOutput,output:'',status:'idle' as const}));
+      const newCases:TestCase[]=data.testcases.filter((c:any)=>c&&typeof c.input==='string'&&typeof c.expectedOutput==='string').slice(0,30).map((c:any,i:number)=>({id:Date.now().toString()+i,origin:'public',input:c.input,expectedOutput:c.expectedOutput,output:'',status:'idle' as const}));
       if(!newCases.length){toast.error("No public sample tests found. Your current tests were preserved.");return;}
-      setTestcases(newCases);
+      setExternalCaseId(null);setTestcases(newCases);
       toast.success(newCases.length+" public sample cases loaded.");
     } catch (error) {
       toast.error("Public examples unavailable. Enter your own cases or open the official source.");
@@ -190,9 +191,9 @@ function Playground({sample,title,back}:{sample?:ReturnType<typeof example>;titl
       const data = await res.json();
       if (res.ok && data.testcases) {
         const generated: TestCase[] = data.testcases.map((tc: any, i: number) => ({
-          id: 'gen' + i, input: tc.input, expectedOutput: tc.expectedOutput, output: '', status: 'idle' as const
+          id: 'gen' + i, origin:'generated', input: tc.input, expectedOutput: tc.expectedOutput, output: '', status: 'idle' as const
         }));
-        setTestcases(generated);
+        setExternalCaseId(null);setTestcases(generated);
         setActiveTab('cph');
         toast.success("AI generated hidden test cases!");
       } else {
@@ -273,6 +274,7 @@ function Playground({sample,title,back}:{sample?:ReturnType<typeof example>;titl
                 </div>
 
                 <div style={{ padding: 15 }}>
+                  <p style={{fontSize:13,color:'var(--text-muted)',margin:'0 0 10px'}}>If the DivineCode judge is unavailable, choose external practice for one visible custom or public case. The expected output is compared locally; no official verdict or rating is awarded.</p>
                   <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap', marginBottom: 15 }}>
                      {testcases.map((tc, idx) => (
                         <div key={`dot-${idx}`} style={{ width: 10, height: 10, borderRadius: '50%', background: tc.status === 'passed' ? '#22c55e' : tc.status === 'failed' || tc.status === 'error' ? '#ef4444' : tc.status === 'running' ? '#eab308' : 'var(--text-muted)' }} title={`Test ${idx+1}`} />
@@ -290,15 +292,19 @@ function Playground({sample,title,back}:{sample?:ReturnType<typeof example>;titl
                         <div style={{ flex: '1 1 200px' }}><div style={tcLabel}>Expected</div><textarea readOnly={busy} aria-label={'Expected output '+(idx+1)} value={tc.expectedOutput} onChange={e=>changeCase(idx,'expectedOutput',e.target.value)} style={tcBox} /></div>
                       </div>
                       <div style={{ padding: '0 10px 10px' }}>
-                        <div style={tcLabel}>Actual Output</div>
+                        <div style={tcLabel}>Actual Output (DivineCode judge)</div>
                         <pre style={{...tcBox, height: 60, margin: 0, overflow: 'auto', background: tc.status === 'failed' ? 'rgba(248,113,113,0.1)' : 'var(--bg-main)'}}>{tc.output}</pre>
                       </div>
                       <button disabled={busy} onClick={() => runTests([tc])} style={{ width: '100%', padding: 10, background: 'var(--bg-panel-solid)', color: 'var(--text-main)', border: 'none', borderTop: '1px solid var(--border-color)', cursor: 'pointer', fontWeight: 'bold', transition: '0.2s' }} onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-card)'} onMouseLeave={e => e.currentTarget.style.background = 'var(--bg-panel-solid)'}>
                         {tc.status === 'running' ? 'Running...' : '▶ Run this case (DivineCode judge)'}
                       </button>
+                      {tc.origin!=='generated'?<>
+                        <button type="button" disabled={busy} aria-expanded={externalCaseId===tc.id} onClick={()=>setExternalCaseId(old=>old===tc.id?null:tc.id)} style={{...secondaryBtn,margin:'8px 10px',border:'1px solid var(--accent-primary)',color:'var(--accent-primary)'}}>{externalCaseId===tc.id?'Close external case practice':'Practice this case externally (ungraded)'}</button>
+                        {externalCaseId===tc.id&&<OnlinePracticePanel key={tc.id} code={code} language={language} disabled={busy} caseExample={{stdin:tc.input,expectedOutput:tc.expectedOutput}}/>}
+                      </>:<p style={{fontSize:12,color:'var(--text-muted)',margin:'8px 10px'}}>AI-generated or hidden-labelled test cases are not eligible for external case practice. Add your own non-sensitive custom case instead.</p>}
                     </div>
                   ))}
-                  <button disabled={busy} onClick={() => setTestcases([...testcases, { id: Date.now().toString(), input: '', expectedOutput: '', output: '', status: 'idle' as const }])} style={{...secondaryBtn, width: '100%'}}>+ Add Custom Test Case</button>
+                  <button disabled={busy} onClick={() => setTestcases([...testcases, { id: Date.now().toString(), origin:'custom', input: '', expectedOutput: '', output: '', status: 'idle' as const }])} style={{...secondaryBtn, width: '100%'}}>+ Add Custom Test Case</button>
                 </div>
               </>
             )}
