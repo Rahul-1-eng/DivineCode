@@ -1495,9 +1495,9 @@ export default function ContestRoomPage() {
                       return <div key={p.id} style={{ ...problemRow, borderColor: isSolvedByTeam ? 'rgba(74, 222, 128, 0.4)' : 'var(--border-color)' }}>
                         <strong style={{ color: 'var(--accent-primary)', fontSize: 22 }}>{label}</strong>
                         <div>
-                          <a href={safeProblemHref} style={{ color: 'var(--text-main)', fontWeight: 900, textDecoration: 'none' }}>{visibleTitle}</a>
+                          {p.contentAvailable===false?<strong style={{color:'var(--text-main)'}}>{visibleTitle}</strong>:<a href={safeProblemHref} style={{ color: 'var(--text-main)', fontWeight: 900, textDecoration: 'none' }}>{visibleTitle}</a>}
                           <p style={{ margin: '6px 0 0', color: 'var(--text-muted)' }}>
-                            {canSeeProblemMeta ? `${p.platform} - Rating ${p.problem?.rating || p.rating || p.difficulty || 'Practice'} · ${p.points || 1000} pts` : `${p.platform} - rating hidden during contest`}
+                            {p.contentAvailable===false?'Problem details unavailable until access opens':canSeeProblemMeta ? `${p.platform} - Rating ${p.problem?.rating || p.rating || p.difficulty || 'Practice'} · ${p.points || 1000} pts` : `${p.platform} - rating hidden during contest`}
                           </p>
                         </div>
                         
@@ -1509,7 +1509,7 @@ export default function ContestRoomPage() {
                         )}
 
                         {!isFinal && <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                          <a href={safeProblemHref} style={primaryLink}>{isSolvedByTeam ? 'Review problem' : 'Open problem'}</a>
+                          {p.contentAvailable!==false&&<a href={safeProblemHref} style={primaryLink}>{isSolvedByTeam ? 'Review problem' : 'Open problem'}</a>}
                           {isActuallyOwnerMode && displayStatus !== 'ENDED' && (
                             <>
                               {p.aiCaseDraftAllowed===true && ['DRAFT','SCHEDULED'].includes(contest.status) && nowTick<startTimeMs &&

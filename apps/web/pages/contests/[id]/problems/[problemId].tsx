@@ -157,7 +157,8 @@ export default function ContestProblemWorkspace() {
   }, [problem, isMCQ, problemIdStr]);
 
   useEffect(() => {
-    if (!problemIdStr) return;
+    setRedirectResult(null);
+    if (!problemIdStr||!problem||problem.contentAvailable===false) return;
     const controller = new AbortController();
 
     fetchApi(`/api/v2/problems/${problemIdStr}/redirect`, { signal: controller.signal })
@@ -172,7 +173,7 @@ export default function ContestProblemWorkspace() {
       });
 
     return () => controller.abort();
-  }, [problemIdStr, problem?.isMCQ, problem?.externalUrl]);
+  }, [problemIdStr,problem?.id,problem?.contentAvailable,problem?.isMCQ,problem?.externalUrl,session?.user?.email]);
 
   // Aggressive Deep-Search MCQ Data Extractor (Breaks through double-stringification)
   const mcqData = useMemo(() => {
@@ -592,6 +593,8 @@ export default function ContestProblemWorkspace() {
 
   if (status === 'loading' || isLoading) return <DynamicLoader />;
   if (!contest || !problem) return <div style={{ display: 'flex', flexDirection: 'column', backgroundColor: 'var(--bg-main)', color: 'var(--text-main)', padding: 40}}>Problem not found.</div>;
+
+  if(problem.contentAvailable===false)return <main style={{padding:32,color:'var(--text-main)',background:'var(--bg-main)'}}><h1>Problem not available yet</h1><p>The contest has not opened, the problem is locked, or this account is not approved to view it.</p><button onClick={()=>router.reload()}>Check access again</button> · <a href={'/contests/'+encodeURIComponent(String(id))}>Return to contest</a><SubmissionRecovery recovery={recovery} contestId={id} busy={false}/></main>;
 
   const monacoLanguage = language === 'cpp' ? 'cpp' : language === 'python' ? 'python' : 'java';
   const externalUrl = safeProblemSource(redirectInfo?.redirectUrl) || safeProblemSource(redirectInfo?.externalUrl) || safeProblemSource(problem?.externalUrl);

@@ -5,6 +5,7 @@ test('legacy submit gate mirrors server participant, schedule, lock and handoff 
  expect(submitIds('contest','problem')).toEqual({contestId:'contest',problemId:'problem'});
  for(const bad of [undefined,[],['contest'],'','../contest','x'.repeat(161)])expect(submitIds(bad,'problem')).toBeNull();
  expect(submitEligibility(active,{},true,now)).toBe('');
+ expect(submitEligibility(active,{contentAvailable:false},true,now)).toMatch(/not available/);
  expect(submitEligibility(active,{},false,now)).toMatch(/Sign in/);
  expect(submitEligibility({...active,viewerMember:null},{},true,now)).toMatch(/Register/);
  expect(submitEligibility({...active,viewerMember:{id:'pending',isOfficial:false}},{},true,now)).toMatch(/approval/);

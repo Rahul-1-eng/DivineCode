@@ -29,12 +29,12 @@ searchRouter.get('/', async (req, res) => {
         take: 5
       }),
       prisma.contest.findMany({
-        where: { title: { contains: q, mode: 'insensitive' } },
+        where: {status:{in:['SCHEDULED','RUNNING','FROZEN','ENDED']},title: { contains: q, mode: 'insensitive' } },
         select: { id: true, title: true, status: true, startTime: true },
         take: 5
       }),
       prisma.problem.findMany({
-        where: { title: { contains: q, mode: 'insensitive' } },
+        where: { visibility:'PUBLIC',title: { contains: q, mode: 'insensitive' } },
         // THE ULTIMATE FIX: Only select id and title. These are 100% guaranteed to exist.
         select: { id: true, title: true },
         take: 5

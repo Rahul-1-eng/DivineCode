@@ -1,3 +1,4 @@
+import {canReadContestProblem} from './contestRules';
 import {contestPublicShareAllowed} from './publicDiscovery';
 /**
  * @file contestService.ts
@@ -191,7 +192,19 @@ async function assertUnsolvedByAll(members: MemberInput[], problems: ProblemInpu
   }
 }
 
+// Linking a problem is not permission to view a private library record.
+// Use its canonical author identity, never organizer/admin status as a proxy.
+export async function assertCanonicalReferenceAllowed(db:Pick<Prisma.TransactionClient,'problem'>,input:ProblemInput,actorId?:string|null){
+  const problemId=input.problemId||input.id;
+  if(!problemId)return;
+  if(typeof problemId!=='string'||problemId.length>160)throw Error('Referenced problem not found or not available to this account.');
+  const problem=await db.problem.findUnique({where:{id:problemId},select:{visibility:true,authorId:true}});
+  if(!problem||!(problem.visibility==='PUBLIC'||(['PRIVATE','DRAFT'].includes(problem.visibility)&&!!actorId&&problem.authorId===actorId)))
+    throw Error('Referenced problem not found or not available to this account.');
+}
+
 async function createContestProblemRow(tx: Prisma.TransactionClient, input: { contestId: string; problem: ProblemInput; index: number; addedById?: string | null; }) {
+  await assertCanonicalReferenceAllowed(tx,input.problem,input.addedById);
   const platform = toPlatform(input.problem.platform);
   const label = displayLabel(input.index);
   const problemExternalUrl = input.problem.url || externalUrl(input.problem, platform) || '';
@@ -312,6 +325,7 @@ export async function createContestV2(input: CreateContestInput) {
   const members = (input.members || []).map(normalizedMember);
   const problems = input.problems || [];
   problems.forEach(assertNoReferencedCaseOverride);
+  for(const problem of problems)await assertCanonicalReferenceAllowed(prisma,problem,input.ownerUserId);
   const startTime = input.startTime ? new Date(input.startTime) : new Date();
   const durationMinutes = Math.max(1, Number(input.durationMinutes || 120));
   const endTime = new Date(startTime.getTime() + durationMinutes * 60000);
@@ -418,10 +432,11 @@ export async function listContestsV2() {
       id: contest.id, 
       title: contest.title, 
       description: contest.description || '', 
-      startTime: contest.startTime, 
+      startTime: contest.startTime,
+      endTime: contest.endTime,
       durationMinutes: contest.durationMinutes, 
       isRated: contest.isRated, communityRated: contest.communityRated,
-      difficultyEvidence:contestDifficulty(contest.problems.map(p=>({isMCQ:p.isMCQ||!!p.interviewQuestionId,rating:p.problem?.rating,platform:p.platform,url:p.externalUrl||p.problem?.url})),cachedCodeforcesRatings(),!contest.hideProblemMetaDuringContest||contest.status==='ENDED'),
+      difficultyEvidence:contestDifficulty(contest.problems.map(p=>({isMCQ:p.isMCQ||!!p.interviewQuestionId,rating:p.problem?.rating,platform:p.platform,url:p.externalUrl||p.problem?.url})),cachedCodeforcesRatings(),canReadContestProblem(contest,{isLocked:false},{})),
       status: contest.status,
       type: contest.type,
       publicShare: contestPublicShareAllowed(contest),
@@ -569,6 +584,7 @@ export async function reorderContestProblemV2(contestId: string, contestProblemI
 
 export async function addContestProblemV2(contestId: string, problem: ProblemInput, actorId?: string) {
   assertNoReferencedCaseOverride(problem);
+  await assertCanonicalReferenceAllowed(prisma,problem,actorId);
   const contest = await prisma.contest.findUnique({ where: { id: contestId }, include: { participants: { include: { user: true, externalHandle: true } }, problems: true } });
   if (!contest) throw new Error('Contest not found');
   
@@ -643,6 +659,7 @@ export async function removeContestProblemV2(contestId: string, contestProblemId
 
 export async function replaceContestProblemV2(contestId: string, contestProblemId: string, problem: ProblemInput, actorId?: string) {
   assertNoReferencedCaseOverride(problem);
+  await assertCanonicalReferenceAllowed(prisma,problem,actorId);
   try {
     const existing = await prisma.contestProblem.findFirst({ where: { id: contestProblemId, contestId } });
     if (!existing) throw new Error('Problem not found');
@@ -651,6 +668,7 @@ export async function replaceContestProblemV2(contestId: string, contestProblemI
     const externalId = problem.externalId || problem.code || (parsedCodeforces ? `${parsedCodeforces.contestCode}${parsedCodeforces.problemIndex}` : null);
 
     await prisma.$transaction(async (tx) => {
+      await assertCanonicalReferenceAllowed(tx,problem,actorId);
       const updatedExternalUrl = problem.url || problem.externalUrl || externalUrl(problem, platform);
       const updated = await tx.contestProblem.update({
         where: { id: contestProblemId },
