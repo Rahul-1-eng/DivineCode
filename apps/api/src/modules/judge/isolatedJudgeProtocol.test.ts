@@ -34,6 +34,14 @@ describe('review-only isolated judge contract',()=>{
     const silent=build({expectedOutput:''});
     expect(evaluateIsolatedReceipt(silent,receipt(silent,{stdout:''})).verdict).toBe('ACCEPTED');
   });
+  it('keeps retained public diagnostics valid for PostgreSQL text/JSONB',()=>{
+    const c=build({visibility:'PUBLIC',expectedOutput:'42'});
+    const raw='x'.repeat(499)+'😀'+'tail';
+    const result=evaluateIsolatedReceipt(c,receipt(c,{stderr:raw,stdout:'42\u0000'}));
+    expect(result.verdict).toBe('WRONG_ANSWER');
+    expect(result.stdout).toBe('42�');
+    expect(result.stderr).toBe('x'.repeat(499)+'😀');
+  });
   it('maps terminal statuses with explicit limit evidence, not guessed signals',()=>{
     const c=build();
     const cases=[

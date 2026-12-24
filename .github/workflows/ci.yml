@@ -63,6 +63,7 @@ jobs:
           node tests/integration/resume.cjs
           node tests/integration/referrals.cjs
           node tests/integration/referralSettlement.cjs
+          node tests/integration/isolatedJudgeQueue.cjs
       - run: npx tsc --noEmit -p apps/web/tsconfig.json
       - run: npm exec --workspace apps/api -- jest --runInBand --forceExit
       - run: npm run test:web

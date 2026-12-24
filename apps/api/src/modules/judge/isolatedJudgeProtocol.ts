@@ -64,6 +64,8 @@ export function buildIsolatedCase(input:CaseInput):IsolatedCase|null{
 
 const RESULT_KEYS=['protocol','jobId','requestDigest','runtime','status','stdout','stderr','compileOutput',
   'exitCode','signal','cpuMs','wallMs','memoryKiB','limitEvidence','outputComplete'];
+// Preserve comparison bytes; make only retained display diagnostics JSONB-safe.
+function visibleText(value:string){return Array.from(value.replace(/\u0000/g,'\uFFFD')).slice(0,500).join('');}
 function judgeError(jobId:string):IsolatedCaseResult{
   return {jobId,verdict:'JUDGE_ERROR',message:'Execution receipt unavailable or inconsistent. No grade awarded.',stdout:null,stderr:null,compileOutput:null};
 }
@@ -110,8 +112,8 @@ export function evaluateIsolatedReceipt(test:IsolatedCase,raw:unknown):IsolatedC
     default:return failure(); // Unknown/transport/worker errors are never an answer verdict.
   }
   const visible=test.visibility==='PUBLIC';
-  return {jobId:request.jobId,verdict,message,stdout:visible&&raw.outputComplete?raw.stdout.slice(0,500):null,
-    stderr:visible?raw.stderr.slice(0,500):null,compileOutput:visible&&verdict==='COMPILATION_ERROR'?raw.compileOutput.slice(0,500):null};
+  return {jobId:request.jobId,verdict,message,stdout:visible&&raw.outputComplete?visibleText(raw.stdout):null,
+    stderr:visible?visibleText(raw.stderr):null,compileOutput:visible&&verdict==='COMPILATION_ERROR'?visibleText(raw.compileOutput):null};
 }
 
 /** Every mandatory receipt must be present, uniquely bound and valid. No ratings or persistence here. */
