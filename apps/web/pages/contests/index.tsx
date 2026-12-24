@@ -22,6 +22,36 @@ function getDynamicStatus(contest: any) {
   return 'SCHEDULED';
 }
 
+// Keep card identity stable across the periodic status refresh; otherwise
+// lazy cover requests and loading state restart on every render.
+const ContestCard = ({ contest }: { contest: any }) => (
+    <motion.a
+      href={`/contests/${encodeURIComponent(contest.id)}`}
+      aria-label={`Open contest: ${contest.title}`}
+      whileHover={{ scale: 1.02, borderColor: 'var(--accent-primary)' }}
+      style={{ ...cardStyle, display: 'block', textDecoration: 'none' }}
+    >
+      <ContestCover contest={contest}/>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
+        <h3 style={{ margin: 0, color: 'var(--text-main)', fontSize: 20 }}>{contest.title}</h3>
+        <strong style={{fontSize:13,color:'var(--accent-primary)'}}>{contest.isRated ? (contest.communityRated?'Community rated':'Official rated') : 'Unrated'}</strong>
+        {getDynamicStatus(contest) === 'RUNNING' && <span style={badgeLive}>🔴 Live</span>}
+        {getDynamicStatus(contest) === 'SCHEDULED' && <span style={badgeScheduled}>⏳ Scheduled</span>}
+        {getDynamicStatus(contest) === 'ENDED' && <span style={badgeEnded}>✅ Ended</span>}
+      </div>
+      {contest.difficultyEvidence?.state==='estimated' && <p title={contest.difficultyEvidence.source} style={{color:'var(--text-muted)',fontSize:13,margin:'0 0 10px'}}>Estimated difficulty ~{contest.difficultyEvidence.median} · {contest.difficultyEvidence.known}/{contest.difficultyEvidence.total} rated coding problems</p>}
+      {contest.difficultyEvidence?.state==='insufficient' && <p style={{color:'var(--text-muted)',fontSize:13,margin:'0 0 10px'}}>Difficulty estimate needs more problem data</p>}
+      <p style={{ color: 'var(--text-muted)', fontSize: 14, margin: '0 0 16px 0', minHeight: 40, lineHeight: 1.5 }}>
+        {contest.description || 'No description provided.'}
+      </p>
+      <div style={{ display: 'flex', gap: 16, color: 'var(--text-main)', fontSize: 13, flexWrap: 'wrap' }}>
+        <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>⏱️ {contest.durationMinutes} mins</span>
+        <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>👥 {contest.membersCount || 0} Players</span>
+        <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>📝 {contest.problemsCount || 0} Problems</span>
+      </div>
+    </motion.a>
+  );
+
 export default function ContestsList() {
   const { data: session, status } = useSession();
   const [contests, setContests] = useState<any[]>([]);
@@ -77,33 +107,6 @@ export default function ContestsList() {
   const scheduled = contests.filter(c => getDynamicStatus(c) === 'SCHEDULED');
   const ended = contests.filter(c => getDynamicStatus(c) === 'ENDED');
 
-  const ContestCard = ({ contest }: { contest: any }) => (
-    <motion.a
-      href={`/contests/${encodeURIComponent(contest.id)}`}
-      aria-label={`Open contest: ${contest.title}`}
-      whileHover={{ scale: 1.02, borderColor: 'var(--accent-primary)' }}
-      style={{ ...cardStyle, display: 'block', textDecoration: 'none' }}
-    >
-      <ContestCover contest={contest}/>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
-        <h3 style={{ margin: 0, color: 'var(--text-main)', fontSize: 20 }}>{contest.title}</h3>
-        <strong style={{fontSize:13,color:'var(--accent-primary)'}}>{contest.isRated ? (contest.communityRated?'Community rated':'Official rated') : 'Unrated'}</strong>
-        {getDynamicStatus(contest) === 'RUNNING' && <span style={badgeLive}>🔴 Live</span>}
-        {getDynamicStatus(contest) === 'SCHEDULED' && <span style={badgeScheduled}>⏳ Scheduled</span>}
-        {getDynamicStatus(contest) === 'ENDED' && <span style={badgeEnded}>✅ Ended</span>}
-      </div>
-      {contest.difficultyEvidence?.state==='estimated' && <p title={contest.difficultyEvidence.source} style={{color:'var(--text-muted)',fontSize:13,margin:'0 0 10px'}}>Estimated difficulty ~{contest.difficultyEvidence.median} · {contest.difficultyEvidence.known}/{contest.difficultyEvidence.total} rated coding problems</p>}
-      {contest.difficultyEvidence?.state==='insufficient' && <p style={{color:'var(--text-muted)',fontSize:13,margin:'0 0 10px'}}>Difficulty estimate needs more problem data</p>}
-      <p style={{ color: 'var(--text-muted)', fontSize: 14, margin: '0 0 16px 0', minHeight: 40, lineHeight: 1.5 }}>
-        {contest.description || 'No description provided.'}
-      </p>
-      <div style={{ display: 'flex', gap: 16, color: 'var(--text-main)', fontSize: 13, flexWrap: 'wrap' }}>
-        <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>⏱️ {contest.durationMinutes} mins</span>
-        <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>👥 {contest.membersCount || 0} Players</span>
-        <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>📝 {contest.problemsCount || 0} Problems</span>
-      </div>
-    </motion.a>
-  );
 
   return (
     <main style={pageStyle}>

@@ -8,6 +8,8 @@ import { catalogQuery, filterCatalog, getCodeforcesCatalog, resolveCatalogProble
 import rateLimit from 'express-rate-limit';
 import { projectMentorRouter } from './projectMentorRoutes';
 import { questionImageRouter } from './questionImageRoutes';
+import {contestCoverRouter} from './contestCoverRoutes';
+import {coverMember,parseContestCoverInput} from '../modules/contests/contestCoverService';
 import {problemDifficulty} from '../modules/ratings/problemDifficulty';
 // apps/api/src/routes/v2.ts
 import { Express, NextFunction, Request, Response, Router } from 'express';
@@ -797,6 +799,12 @@ export function mountV2Routes(app: Express, io: Server) {
       return res.status(400).json({error:'Choose rated or unrated.'});
     }
     const payload = { ...req.body, ownerUserId: viewer.userId };
+    if(req.body.cover!==undefined){
+      if(!coverMember(viewer))return res.status(403).json({error:'A member account is required to publish a custom cover.'});
+      const cover=parseContestCoverInput(req.body.cover);
+      if(!cover)return res.status(400).json({error:'Choose a valid compact cover and confirm public visibility.'});
+      payload.cover=cover;
+    }
     if (req.body.catalogProblemIds !== undefined) {
       const ids = z.array(z.string()).min(1).max(26).safeParse(req.body.catalogProblemIds);
       if (!ids.success || new Set(ids.data).size !== ids.data.length) return res.status(400).json({ error: 'Choose 1–26 distinct catalog problems.' });
@@ -1325,6 +1333,7 @@ export function mountV2Routes(app: Express, io: Server) {
   app.use('/api/v2/leaderboard', leaderboardRouter);
   app.use('/uploads', express.static(path.join(process.cwd(), 'public', 'uploads')));
   app.use('/api/v2/search', searchRouter);
+  app.use('/api/v2/contests',contestCoverRouter);
   app.use('/api/v2', router);
   app.use('/api/v2/submissions', submissionRouter); 
   app.use('/api/v2/interview', interviewRouter);

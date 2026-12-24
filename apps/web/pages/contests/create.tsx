@@ -13,6 +13,8 @@ import ContestRoundProfile from '../../components/ContestRoundProfile';
 import {appendSelection,orderedIds} from '../../lib/contestSelection';
 import ProblemCatalog, { CatalogProblem } from '../../components/ProblemCatalog';
 import QuestionBuilder from '../../components/QuestionBuilder';
+import ContestCover from '../../components/ContestCover';
+import ContestCoverEditor,{blankCover} from '../../components/ContestCoverEditor';
 import { blankCase,blankQuestion,questionIssue,publishedQuestionCases } from '../../lib/questionBuilder';
 
 export default function GlobalNavigationAndMashupCreator() {
@@ -43,6 +45,10 @@ export default function GlobalNavigationAndMashupCreator() {
   const [mcqTimeLimit, setMcqTimeLimit] = useState(120); 
   
   const [compiledProblems, setCompiledProblems] = useState<any[]>([]);
+  const [coverDraft,setCoverDraft]=useState(blankCover);
+  const [coverBusy,setCoverBusy]=useState(false);
+  const previewContest={id:'new-contest',title,isRated,communityRated:isRated,mcqCount:compiledProblems.filter(p=>p.isMCQ).length,codingProblemsCount:compiledProblems.filter(p=>!p.isMCQ).length};
+
   
   const [isCreating, setIsCreating] = useState(false);
   const [loadingContext, setLoadingContext] = useState('');
@@ -186,6 +192,8 @@ export default function GlobalNavigationAndMashupCreator() {
     if(inFlight.current)return;
     if (!session?.user?.email) return toast.error("Session still loading or you are not logged in.");
     if (compiledProblems.length === 0) return toast.error("Add at least one problem.");
+    if(coverBusy)return toast.error('Wait for your artwork to finish processing.');
+    if(coverDraft.image&&(!member||!coverDraft.consent))return toast.error('Review and consent to the optional artwork in Contest Details, or discard it.');
     if (!title.trim() || !Number.isInteger(duration) || duration < 10 || duration > 1440 || (startTimeStr && Number.isNaN(Date.parse(startTimeStr)))) return toast.error("Enter a contest title, valid start time and duration of 10–1440 minutes.");
     const allCatalog = compiledProblems.every(p => p.catalogId);
     
@@ -198,6 +206,7 @@ export default function GlobalNavigationAndMashupCreator() {
         body: JSON.stringify({ 
           title: title.trim(),
           isRated,
+          ...(coverDraft.image?{cover:{image:coverDraft.image,consent:true}}:{}),
           ...(allCatalog ? { catalogProblemIds:compiledProblems.map(p=>p.catalogId) } : {}),
           durationMinutes: duration, 
           type: contestMode === 'SOLO' ? 'SOLO' : 'GROUP', 
@@ -213,6 +222,7 @@ export default function GlobalNavigationAndMashupCreator() {
       });
       
       toast.success(`Contest Created! Invite Code: ${contest.inviteCode}`, { duration: 10000 });
+      if(coverDraft.image&&!contest.hasCustomCover)toast.error('Contest created, but the cover could not be confirmed. You can retry from its edit page.',{duration:9000});
 
       let failedAny = false;
 
@@ -316,6 +326,7 @@ export default function GlobalNavigationAndMashupCreator() {
                   </div>
                   <label style={{ color: 'var(--text-muted)', fontWeight: 'bold' }}>Contest Title</label>
                   <input value={title} onChange={e => setTitle(e.target.value)} style={{...inputBox, marginBottom: 20}} />
+                  <div style={{marginBottom:20}}><ContestCoverEditor contest={previewContest} member={member} value={coverDraft} onChange={setCoverDraft} onBusyChange={setCoverBusy}/></div>
                   
                   <div style={{ display: 'flex', gap: 20, flexWrap: 'wrap' }}>
                     <div style={{ flex: '1 1 200px' }}><label style={{ color: 'var(--text-muted)', fontWeight: 'bold' }}>Duration (mins)</label><input type="number" value={duration} onChange={e => setDuration(Number(e.target.value))} style={inputBox} /></div>
@@ -392,6 +403,8 @@ export default function GlobalNavigationAndMashupCreator() {
                 <div className="dc-contest-step" key="step3" style={{ textAlign: 'center' }}>
                   <h2 style={{ color: 'var(--text-main)', marginTop: 0 }}>Final Review</h2>
                   <div style={{ background: 'var(--bg-panel-solid)', padding: 24, borderRadius: 12, display: 'inline-block', textAlign: 'left', width: '100%', maxWidth: 500, marginBottom: 30, border: '1px solid var(--border-color)', boxSizing: 'border-box' }}>
+                    <ContestCover contest={previewContest} large preview={coverDraft.image||undefined}/>
+                    <p style={{fontSize:12,color:'var(--text-muted)'}}>{coverDraft.image?(coverDraft.consent?'Uploaded artwork will be published with your contest.':'Artwork consent is missing; return to Contest Details or discard the selection.'):'Generated artwork preview; final theme may vary with the contest ID.'}</p>
                     <p style={{ margin: '8px 0', color: 'var(--text-main)' }}><strong style={{ color: 'var(--text-muted)' }}>Title:</strong> {title}</p>
                     <p style={{ margin: '8px 0', color: 'var(--text-main)' }}><strong style={{ color: 'var(--text-muted)' }}>Mode:</strong> {contestMode}</p>
                     <p style={{ margin: '8px 0', color: 'var(--text-main)' }}><strong style={{ color: 'var(--text-muted)' }}>Duration:</strong> {duration} mins</p>

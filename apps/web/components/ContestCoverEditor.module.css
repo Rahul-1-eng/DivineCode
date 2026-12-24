@@ -1,0 +1,12 @@
+.editor{display:grid;gap:12px;padding:15px;border:1px solid var(--border-color);border-radius:14px;background:var(--bg-card);min-width:0;color:var(--text-main)}
+.editor h3{font-size:17px;margin:0}
+.editor p{font-size:13px;line-height:1.55;color:var(--text-muted);margin:0;overflow-wrap:anywhere}
+.editor label{display:grid;gap:6px;font-size:13px;font-weight:650}
+.editor input[type=file]{width:100%;box-sizing:border-box;padding:10px;background:var(--bg-panel-solid);border:1px solid var(--border-color);border-radius:9px;color:var(--text-main)}
+.editor .consent{display:flex;align-items:flex-start;gap:8px;line-height:1.4}
+.consent input{accent-color:var(--accent-primary);width:18px;height:18px;flex:none}
+.actions{display:flex;gap:9px;flex-wrap:wrap}
+.actions button{min-height:42px;padding:9px 14px;border-radius:8px;background:var(--bg-panel-solid);border:1px solid var(--border-color);color:var(--text-main);font-weight:750;cursor:pointer}
+.actions button:disabled{cursor:not-allowed;opacity:.6}
+.editor input:focus-visible,.editor button:focus-visible{outline:3px solid var(--accent-primary);outline-offset:2px}
+.editor .error{color:var(--tone-danger,#ef4444)}

@@ -1,31 +1,12 @@
 import {useEffect,useRef,useState} from 'react';
 import type {ChangeEvent} from 'react';
 import {fetchApi} from '../lib/api';
-import {applyExtraction,authoredImageSource,blankCase,blankSections,formatStatement,plainStatement,readExtractedQuestion,validQuestionCases,MAX_QUESTION_IMAGE_BYTES} from '../lib/questionBuilder';
+import {applyExtraction,blankCase,blankSections,formatStatement,plainStatement,readExtractedQuestion,validQuestionCases} from '../lib/questionBuilder';
 import type {QuestionDraft,ExtractedQuestion} from '../lib/questionBuilder';
 import AuthoredProblemIllustration from './AuthoredProblemIllustration';
+import {prepareQuestionImage} from '../lib/localRaster';
 import css from './QuestionBuilder.module.css';
 
-async function prepareImage(file:File):Promise<string>{
- if(!['image/jpeg','image/png','image/webp','image/gif'].includes(file.type)||!file.size||file.size>2*1024*1024)throw Error('Choose a PNG, JPEG, WebP or GIF up to 2 MB.');
- const url=URL.createObjectURL(file);
- try{
-  const image=new Image();
-  await new Promise<void>((resolve,reject)=>{image.onload=()=>resolve();image.onerror=()=>reject(Error('Could not open this image.'));image.src=url;});
-  const w=image.naturalWidth,h=image.naturalHeight;
-  if(!w||!h||w*h>20000000)throw Error('Image dimensions are too large.');
-  // Re-encode locally as a static raster. This drops metadata, preserves no
-  // active content and bounds memory/storage. No network request here.
-  const canvas=document.createElement('canvas'),scale=Math.min(1,1800/Math.max(w,h));
-  canvas.width=Math.max(1,Math.round(w*scale));canvas.height=Math.max(1,Math.round(h*scale));
-  const ctx=canvas.getContext('2d');if(!ctx)throw Error('Image preview is unavailable.');
-  ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);ctx.drawImage(image,0,0,canvas.width,canvas.height);
-  for(const candidate of [canvas.toDataURL('image/png'),...([.94,.85,.72] as const).map(q=>canvas.toDataURL('image/jpeg',q))]){
-   if(candidate.length<=Math.ceil(MAX_QUESTION_IMAGE_BYTES/3)*4+23&&authoredImageSource(candidate))return candidate;
-  }
-  throw Error('This image is still too large after local compression. Crop or simplify it to preserve readability.');
- }finally{URL.revokeObjectURL(url);}
-}
 type Props={value:QuestionDraft;onChange:(value:QuestionDraft)=>void;member:boolean;onBusyChange?:(busy:boolean)=>void};
 export default function QuestionBuilder({value,onChange,member,onBusyChange}:Props){
  const [sections,setSections]=useState(blankSections);
@@ -43,7 +24,7 @@ export default function QuestionBuilder({value,onChange,member,onBusyChange}:Pro
   const file=event.target.files?.[0];event.target.value='';if(!file)return;
   if(!member){setError('Sign in with a member account to attach or extract an image.');return;}
   const seq=++revision.current;request.current?.abort();setExtracting(false);setReading(true);setError('');setConsent(false);setDraft(undefined);
-  try{const imageUrl=await prepareImage(file);if(seq===revision.current)update({imageUrl});}
+  try{const imageUrl=await prepareQuestionImage(file);if(seq===revision.current)update({imageUrl});}
   catch(e){if(seq===revision.current)setError(e instanceof Error?e.message:'Image could not be opened.');}
   finally{if(seq===revision.current)setReading(false);}
  }

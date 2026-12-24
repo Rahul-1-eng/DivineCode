@@ -7,6 +7,7 @@ import { prisma } from '../../prisma/client';
 import { randomUUID } from 'crypto';
 import { publicTestcases } from '../../utils/publicProblemData';
 import { safeProblemHtml } from '../../utils/safeProblemHtml';
+import {coverIsPublic,validCoverRevision} from './contestCoverService';
 import {problemDifficulty,contestDifficulty} from '../ratings/problemDifficulty';
 import {cachedCodeforcesRatings} from '../external-sync/codeforcesCatalog';
 
@@ -184,6 +185,8 @@ export function sanitizeContestForViewer(contest: any, viewer: ViewerContext, no
   if (!contest) return null;
   
   const canManage = canManageContest(contest, viewer);
+  const canSeeCover=coverIsPublic(contest.status)||(!!viewer.userId&&viewer.userId===contest.createdById);
+  const coverRevision=canSeeCover&&validCoverRevision(contest.coverRevision)?contest.coverRevision:null;
   const participant = findViewerParticipant(contest, viewer) || null;
   const showMeta = canSeeProblemMeta(contest, viewer, now);
   
@@ -233,6 +236,8 @@ export function sanitizeContestForViewer(contest: any, viewer: ViewerContext, no
     description: contest.description || '',
     type: contest.type || 'GROUP',
     status: contest.status || 'DRAFT',
+    hasCustomCover:!!coverRevision,
+    coverRevision,
     resultsReady: contest.status === 'ENDED' && !!contest.rewardsProcessedAt,
     startTime: contest.startTime,
     endTime: contestEndTime(contest),
