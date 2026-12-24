@@ -223,13 +223,13 @@ function Playground({sample,title,back}:{sample?:ReturnType<typeof example>;titl
           <a href="/" style={brand}>← DivineCode</a>
           <strong style={{ color: 'var(--text-main)', fontSize: 18 }}>Universal Playground</strong>
         </div>
-        <div style={{ display: 'flex', gap: 10 }}>
+        <div style={{ display: 'flex', gap: 10, flexWrap:'wrap' }}>
           <select disabled={busy} aria-label="Language" value={language} onChange={e=>{setLanguage(e.target.value);clearResults();}} style={selectBox}>
             <option value="cpp">C++</option>
             <option value="python">Python</option>
             <option value="java">Java</option>
           </select>
-          <button disabled={busy||!testcases.length} onClick={()=>runTests(testcases)} style={runBtn}>{busy?'Running…':'Run All Tests ▶'}</button>
+          <button disabled={busy||!testcases.length} onClick={()=>runTests(testcases)} style={runBtn}>{busy?'Running…':'Run All Tests (DivineCode judge) ▶'}</button>
         </div>
       </header>
       {sample&&<section style={{...paneHeader,lineHeight:1.65}}>
@@ -240,12 +240,12 @@ function Playground({sample,title,back}:{sample?:ReturnType<typeof example>;titl
 
       <div style={{ display: 'flex', gap: 12, padding: 12, flexWrap: 'wrap' }}>
         <section style={{ minWidth:0, flex: '1 1 600px', background: 'var(--bg-panel)', borderRadius: 12, border: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column' }}>
+          <OnlinePracticePanel code={code} language={language} prominent/>
           <div style={paneHeader}>Code editor · {sample?'Temporary example':temporary?'Storage unavailable':'Autosaves in this browser'}</div>
           <textarea 
-            aria-label="Source code" readOnly={busy} value={code} onChange={e=>{setCode(e.target.value);clearResults();}} onKeyDown={handleEditorKeyDown}
+            id="standalone-source-code" aria-label="Source code" readOnly={busy} value={code} onChange={e=>{setCode(e.target.value);clearResults();}} onKeyDown={handleEditorKeyDown}
             style={codeEditor} spellCheck={false} placeholder={`// Write your ${language} solution here...`}
           />
-          <OnlinePracticePanel code={code} language={language} disabled={busy}/>
         </section>
 
         <section style={{ flex: '1 1 500px', background: 'var(--bg-panel)', borderRadius: 12, border: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column' }}>
@@ -286,7 +286,7 @@ function Playground({sample,title,back}:{sample?:ReturnType<typeof example>;titl
                         <pre style={{...tcBox, height: 60, margin: 0, overflow: 'auto', background: tc.status === 'failed' ? 'rgba(248,113,113,0.1)' : 'var(--bg-main)'}}>{tc.output}</pre>
                       </div>
                       <button disabled={busy} onClick={() => runTests([tc])} style={{ width: '100%', padding: 10, background: 'var(--bg-panel-solid)', color: 'var(--text-main)', border: 'none', borderTop: '1px solid var(--border-color)', cursor: 'pointer', fontWeight: 'bold', transition: '0.2s' }} onMouseEnter={e => e.currentTarget.style.background = 'var(--bg-card)'} onMouseLeave={e => e.currentTarget.style.background = 'var(--bg-panel-solid)'}>
-                        {tc.status === 'running' ? 'Running...' : '▶ Run this case'}
+                        {tc.status === 'running' ? 'Running...' : '▶ Run this case (DivineCode judge)'}
                       </button>
                     </div>
                   ))}
@@ -324,7 +324,7 @@ const brand: CSSProperties = { color: 'var(--accent-primary)', textDecoration: '
 const runBtn: CSSProperties = { background: 'var(--accent-primary)', border: 'none', color: 'var(--on-accent, #000)', padding: '10px 20px', borderRadius: 8, fontWeight: 'bold', cursor: 'pointer' };
 const selectBox: CSSProperties = { background: 'var(--bg-panel)', color: 'var(--text-main)', border: '1px solid var(--border-color)', padding: '10px', borderRadius: 8, outline: 'none', fontWeight: 'bold' };
 const paneHeader: CSSProperties = { padding: '12px 20px', background: 'var(--bg-panel-solid)', fontWeight: 'bold', fontSize: 14, color: 'var(--text-muted)', borderBottom: '1px solid var(--border-color)' };
-const codeEditor: CSSProperties = { width: '100%', height: '70vh', flex: 1, background: 'var(--bg-main)', color: 'var(--text-main)', border: 'none', outline: 'none', fontFamily: 'monospace', fontSize: 15, resize: 'none', padding: 15, boxSizing: 'border-box' };
+const codeEditor: CSSProperties = { width: '100%', height: '70vh', minHeight:220, flex: 1, background: 'var(--bg-main)', color: 'var(--text-main)', border: 'none', outline: 'none', fontFamily: 'monospace', fontSize: 15, resize: 'none', padding: 15, boxSizing: 'border-box' };
 const inputBox: CSSProperties = { flex: 1, padding: 10, borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'var(--text-main)', outline: 'none' };
 const fetchBtn: CSSProperties = { background: 'var(--border-color)', color: 'var(--text-main)', border: 'none', padding: '0 15px', borderRadius: 8, fontWeight: 'bold', cursor: 'pointer' };
 const tabsHeader: CSSProperties = { display: 'flex', background: 'var(--bg-panel-solid)', flexWrap: 'wrap' };
