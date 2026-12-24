@@ -5,9 +5,13 @@ export interface Story {
   title: string;
   theme: string;
   credit?: string;
+  releaseDate?: string;
+  motif?: string;
+  comicOnly?: boolean;
+  source?: string;
   lesson: string;
   action: string;
-  scenes: { heading: string; narration: string }[];
+  scenes: { heading: string; narration: string; visual?: string }[];
 }
 
 export const stories: readonly Story[] = data;
@@ -16,17 +20,18 @@ const istOffset = 19_800_000;
 const launchDay = Date.UTC(2026, 11, 24) / dayMs;
 
 // A single published calendar across time zones; no requests or background jobs.
+export function releaseDate(index: number) {
+  return stories[index]?.releaseDate ?? new Date((launchDay + index) * dayMs).toISOString().slice(0, 10);
+}
+
 export function storySchedule(now: Date = new Date()) {
-  const day = Math.floor((now.getTime() + istOffset) / dayMs) - launchDay;
-  const index = Math.min(stories.length - 1, Math.max(0, day));
+  const today = new Date(now.getTime() + istOffset).toISOString().slice(0, 10);
+  const available = stories.filter((_, index) => releaseDate(index) <= today);
+  const index = Math.max(0, available.length - 1);
   return {
     story: stories[index],
     index,
-    available: stories.slice(0, index + 1),
-    status: day < 0 ? 'premiere' as const : day >= stories.length ? 'latest' as const : 'today' as const,
+    available: available.length ? available : stories.slice(0, 1),
+    status: available.length === 0 ? 'premiere' as const : releaseDate(index) === today ? 'today' as const : 'latest' as const,
   };
-}
-
-export function releaseDate(index: number) {
-  return new Date((launchDay + index) * dayMs).toISOString().slice(0, 10);
 }

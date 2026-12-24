@@ -30,6 +30,69 @@ def person(d,x,y,coat=gold,phase=0):
     d.rounded_rectangle((x-15,y-28,x+15,y+10),8,fill=coat)
     path(d,[(x-7,y+9),(x-13+phase*5,y+37)],milk,7)
     path(d,[(x+7,y+9),(x+13-phase*5,y+37)],milk,7)
+def icon_scene(d,visual,s,p):
+    x=480;y=264+int(5*math.sin(p*math.pi))
+    d.ellipse((x-124,y-124,x+124,y+124),fill='#1e4148',outline=line,width=2)
+    d.ellipse((x-102,y-102,x+102,y+102),outline='#325761',width=2)
+    if visual=='book':
+        for side in [-1,1]:
+            coords=[(x,y-55),(x+side*110,y-67),(x+side*110,y+58),(x,y+70)]
+            d.polygon(coords,fill=milk,outline=gold,width=3)
+            for i in range(4):path(d,[(x+side*15,y-34+i*22),(x+side*90,y-46+i*22)],line,3)
+        path(d,[(x,y-55),(x,y+70)],gold,4)
+    elif visual=='puzzle':
+        for i in range(3):
+            xx=x-83+i*62;yy=y-28+(1-p)*25*(i==2)
+            d.rounded_rectangle((xx,yy,xx+63,yy+70),9,fill=[gold,mint,'#9cbdbf'][i])
+            ellipse(d,xx+63,yy+34,12,12,[gold,mint,'#9cbdbf'][i])
+    elif visual=='clock':
+        ellipse(d,x,y,83,83,milk,gold,5)
+        for i in range(12):
+            a=i*math.pi/6;path(d,[(x+66*math.sin(a),y+66*math.cos(a)),(x+74*math.sin(a),y+74*math.cos(a))],ink,3)
+        path(d,[(x,y),(x+5,y-45)],ink,7)
+        a=(s+p)*math.pi/2
+        path(d,[(x,y),(x+60*math.sin(a),y-60*math.cos(a))], '#a16b39',5)
+    elif visual=='gear':
+        for i in range(8):
+            a=i*math.pi/4+p*.3;xx=x+78*math.cos(a);yy=y+78*math.sin(a);ellipse(d,xx,yy,20,20,gold)
+        ellipse(d,x,y,77,77,gold)
+        ellipse(d,x,y,36,36,panel)
+    elif visual=='key':
+        d.ellipse((x-100,y-49,x-3,y+49),outline=gold,width=18)
+        path(d,[(x-3,y),(x+105,y),(x+105,y+29),(x+75,y+29),(x+75,y+48)],gold,17)
+    elif visual=='door':
+        d.rounded_rectangle((x-67,y-102,x+67,y+104),7,fill='#9a7852',outline=gold,width=6)
+        d.rectangle((x-49,y-85,x+49,y+84),outline='#674d3b',width=3)
+        ellipse(d,x+43,y+10,8,8,milk)
+        if s>=2:d.polygon([(x-65,y-102),(x+5,y-73),(x+5,y+80),(x-65,y+104)],fill='#d8a46b')
+    elif visual=='mountain':
+        d.polygon([(x-123,y+80),(x-15,y-104),(x+58,y+22),(x+98,y-43),(x+140,y+80)],fill='#597d7a')
+        d.polygon([(x-15,y-104),(x-45,y-54),(x+7,y-54)],fill=milk)
+        path(d,[(x-92,y+64),(x-49,y+40),(x-33,y-10),(x-15,y-42)],gold,4)
+        person(d,x-82+42*s/3,y+22-14*s,mint)
+    elif visual=='seed':
+        d.rectangle((x-130,y+35,x+130,y+102),fill='#78563d')
+        ellipse(d,x,y+47,13,8,gold)
+        path(d,[(x,y+47),(x,y+73),(x-21,y+90)],milk,5)
+        h=44+s*14
+        path(d,[(x,y+35),(x,y+35-h)],mint,8)
+        ellipse(d,x-22,y+31-h,28,13,mint);ellipse(d,x+25,y+19-h,30,13,'#75ba94')
+    elif visual=='lantern':
+        d.polygon([(x,y-40),(x-95,y+100),(x+95,y+100)],fill='#806945')
+        d.rounded_rectangle((x-45,y-75,x+45,y+50),12,fill=gold,outline=milk,width=5)
+        ellipse(d,x,y-10,17,29,'#fff2c9')
+        d.arc((x-25,y-103,x+25,y-59),180,360,fill=milk,width=5)
+        path(d,[(x-50,y+54),(x+50,y+54)],milk,6)
+    elif visual=='compass':
+        ellipse(d,x,y,83,83,milk,gold,5)
+        a=.8*(1-p);tip=(x+65*math.sin(a),y-65*math.cos(a))
+        d.polygon([tip,(x-12,y+8),(x,y+64),(x+12,y+8)],fill='#3e827d')
+        d.text((x,y-80),'N',font=ft(18,True),fill=ink,anchor='ma')
+    else:
+        d.arc((x-120,y-15,x+120,y+135),180,360,fill=gold,width=8)
+        for i in range(4):
+            xx=x-96+i*65;ellipse(d,xx,y+37-int(9*math.sin(i)),20,11,milk)
+        person(d,x-100+55*s+16*p,y-15,mint)
 def scene(d,story,s,t):
     p=(1-math.cos(math.pi*t))/2
     k=story['id']
@@ -37,7 +100,9 @@ def scene(d,story,s,t):
     d.rounded_rectangle((52,105,908,423),radius=20,fill=panel)
     d.ellipse((700,120,817,237),fill='#254a4e')
     for i in range(3): path(d,[(72,390+i*7),(889,390+i*7)],'#223e46',1)
-    if k=='grain-box':
+    if story['scenes'][s].get('visual'):
+        icon_scene(d,story['scenes'][s]['visual'],s,p)
+    elif k=='grain-box':
         x1,x2,top,bottom=280,700,145,395
         d.polygon([(x1-36,top),(x2-36,top),(x2+22,top+25),(x1+22,top+25)],fill='#d2a267')
         d.rectangle((x1,top+25,x2,bottom),fill='#704d3a')

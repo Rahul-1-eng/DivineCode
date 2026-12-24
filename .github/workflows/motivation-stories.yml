@@ -1,0 +1,116 @@
+name: Daily motivation library
+
+on:
+  schedule:
+    - cron: '17 3 * * *' # 08:47 IST, away from peak scheduler minutes
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Dry run validates the renderer; publish requires the opt-in variable.'
+        type: choice
+        options: [dry-run, publish]
+        default: dry-run
+
+permissions:
+  contents: read
+
+concurrency:
+  group: divinecode-motivation-library
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    if: github.repository == 'Rahul-1-eng/DivineCode' && github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || vars.MOTIVATION_AUTOPUBLISH == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - name: Checkout the current approved code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Check the release buffer
+        id: buffer
+        run: /usr/bin/python3 apps/web/scripts/replenish-motivation.py --check
+      - name: Install the free local renderer
+        if: steps.buffer.outputs.needs == 'true' || github.event_name == 'workflow_dispatch'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core python3-pil
+      - name: Test offline generation without changing files
+        if: github.event_name == 'workflow_dispatch' && inputs.mode == 'dry-run'
+        run: |
+          /usr/bin/python3 -m unittest discover -s apps/web/scripts -p test_motivation_generator.py
+          /usr/bin/python3 apps/web/scripts/replenish-motivation.py --offline --dry-run
+          git diff --exit-code
+      - name: Create or replenish the content-only calendar
+        id: generate
+        if: steps.buffer.outputs.needs == 'true' && vars.MOTIVATION_AUTOPUBLISH == 'true' && (github.event_name == 'schedule' || inputs.mode == 'publish')
+        env:
+          MOTIVATION_GEMINI_API_KEY: ${{ secrets.MOTIVATION_GEMINI_API_KEY }}
+          MOTIVATION_GEMINI_MODEL: ${{ vars.MOTIVATION_GEMINI_MODEL || 'gemini-helium' }}
+        run: |
+          /usr/bin/python3 -m unittest discover -s apps/web/scripts -p test_motivation_generator.py
+          /usr/bin/python3 apps/web/scripts/replenish-motivation.py
+          if git diff --quiet -- apps/web/lib/motivationStories.json; then echo 'changed=false' >> "$GITHUB_OUTPUT"; else echo 'changed=true' >> "$GITHUB_OUTPUT"; fi
+      - name: Setup Node for web checks
+        if: steps.generate.outputs.changed == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 22
+      - name: Test and build before publication
+        if: steps.generate.outputs.changed == 'true'
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run test:web
+          npx tsc --noEmit -p apps/web/tsconfig.json
+          npm run build --workspace apps/web
+      - name: Publish only the validated new films
+        if: steps.generate.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git add apps/web/lib/motivationStories.json apps/web/public/motivation
+          python3 - <<'PY'
+          import json,re,subprocess
+          old=json.loads(subprocess.check_output(['git','show','HEAD:apps/web/lib/motivationStories.json']))
+          new=json.load(open('apps/web/lib/motivationStories.json'))
+          assert len(new)>len(old) and new[:len(old)]==old, 'Expected append-only calendar'
+          assert len(new)-len(old)<=7
+          permitted={s['id'] for s in new[len(old):]}
+          expected={'apps/web/lib/motivationStories.json','apps/web/public/motivation/calendar.json'}
+          for s in new[len(old):]:
+              for ext in ('jpg','comic.jpg','vtt')+(() if s.get('comicOnly') else ('mp4',)):
+                  expected.add('apps/web/public/motivation/'+s['id']+'.'+ext)
+          actual=set()
+          for line in subprocess.check_output(['git','diff','--cached','--name-status'],text=True).splitlines():
+              status,path=line.split('\t',1)
+              assert path in expected and status in ('A','M'), 'Unexpected file or change'
+              assert status=='A' or path in ('apps/web/lib/motivationStories.json','apps/web/public/motivation/calendar.json'), 'Existing media cannot be overwritten'
+              actual.add(path)
+          assert actual==expected, 'Missing or extra staged asset'
+          PY
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          gh auth setup-git
+          git commit -m "Publish validated daily motivation stories"
+          git push origin HEAD:main
+      - name: Verify the production calendar (Vercel Git integration)
+        if: steps.generate.outputs.changed == 'true'
+        run: |
+          expected=$(python3 -c 'import json; print(json.load(open("apps/web/public/motivation/calendar.json"))["lastStory"])')
+          for n in $(seq 1 24); do
+            result=$(curl -fsS --max-time 15 "https://divine-code-web.vercel.app/motivation/calendar.json?story=$expected" || true)
+            if EXPECTED="$expected" RESULT="$result" python3 -c 'import json,os; assert json.loads(os.environ["RESULT"])["lastStory"] == os.environ["EXPECTED"]' 2>/dev/null; then
+              curl -fsS --max-time 20 -o /dev/null https://divine-code-web.vercel.app/motivation
+              curl -fsS --max-time 20 -o /dev/null "https://divine-code-web.vercel.app/motivation/$expected.comic.jpg"
+              echo "Production calendar and comic verified."
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "::error::Commit is present, but Vercel publication could not be verified. Check deployment status; no retrying deploys automatically."
+          exit 1
