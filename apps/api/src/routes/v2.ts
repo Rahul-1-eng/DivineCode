@@ -11,6 +11,8 @@ import rateLimit from 'express-rate-limit';
 import { projectMentorRouter } from './projectMentorRoutes';
 import { questionImageRouter } from './questionImageRoutes';
 import {contestCoverRouter} from './contestCoverRoutes';
+import {contestReferralRouter} from './contestReferralRoutes';
+import {ReferralReviewError} from '../modules/contests/contestReferralReview';
 import {coverMember,parseContestCoverInput} from '../modules/contests/contestCoverService';
 // apps/api/src/routes/v2.ts
 import { Express, NextFunction, Request, Response, Router } from 'express';
@@ -805,13 +807,25 @@ export function mountV2Routes(app: Express, io: Server) {
       if(!cover)return res.status(400).json({error:'Choose a valid compact cover and confirm public visibility.'});
       payload.cover=cover;
     }
+    if (req.body.referralPilotApproval!==undefined && req.body.catalogProblemIds!==undefined)return res.status(400).json({error:'Referral pilot requires reviewed native coding problems, not external imports.'});
     if (req.body.catalogProblemIds !== undefined) {
       const ids = z.array(z.string()).min(1).max(26).safeParse(req.body.catalogProblemIds);
       if (!ids.success || new Set(ids.data).size !== ids.data.length) return res.status(400).json({ error: 'Choose 1–26 distinct catalog problems.' });
       try { payload.problems = (await resolveCatalogProblems(ids.data)).map(catalogContestInput); }
       catch { return res.status(400).json({ error: 'Unable to validate the selected catalog problems. Refresh the catalog and try again.' }); }
     }
-    const contest = await createContestV2(payload);
+    let contest;
+    try{
+      // Approval comes only from this JWT-authenticated request, never
+      // caller-provided owner fields or an email-based admin allowlist.
+      const referralApproval=req.body.referralPilotApproval===undefined?undefined:
+        {actorId:viewerFromRequest(req).userId||'',approval:req.body.referralPilotApproval};
+      contest = await createContestV2(payload,referralApproval);
+    }catch(error){
+      if(error instanceof ReferralReviewError)return res.status(error.status).json({error:error.message});
+      if(req.body.referralPilotApproval!==undefined)return res.status(409).json({error:'Could not confirm pilot creation. Refresh the contest list before retrying.'});
+      throw error;
+    }
     // Published contest announcements stay inside DivineCode.
     void announceContestDiscovery(contest,viewer.name||'A DivineCode user',req.app.get('io'),prisma)
       .catch(err=>console.error('[Contest Broadcast Notification Error]',err?.message));
@@ -1210,6 +1224,7 @@ export function mountV2Routes(app: Express, io: Server) {
   app.use('/uploads', express.static(path.join(process.cwd(), 'public', 'uploads')));
   app.use('/api/v2/search', searchRouter);
   app.use('/api/v2/contests',contestCoverRouter);
+  app.use('/api/v2/contests',contestReferralRouter);
   app.use('/api/v2', router);
   app.use('/api/v2/submissions', submissionRouter); 
   app.use('/api/v2/interview', interviewRouter);

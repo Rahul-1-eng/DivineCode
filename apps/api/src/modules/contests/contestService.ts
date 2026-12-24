@@ -18,6 +18,8 @@ import { getSharedRedisConnection } from '../../queues/redis';
 import { orderContestStandingsFromSortedSet } from '../standings/contestStandingsSortedSet';
 import {coverRevisions,coverMember,parseContestCoverInput,CoverInput} from './contestCoverService';
 import {randomUUID} from 'node:crypto';
+import {lockReferralRegistration,reserveReferral} from './contestReferral';
+import {approveReferralAtCreation,parseReferralPilotProblems} from './contestReferralReview';
 
 export type MemberInput = { 
   username?: string; 
@@ -30,6 +32,8 @@ export type MemberInput = {
   codeforcesHandle?: string; 
   ratingBefore?: number; 
   isOfficial?: boolean; 
+  referralToken?: unknown;
+  referralConsent?: unknown;
 };
 
 export type ProblemInput = { 
@@ -270,6 +274,7 @@ export async function registerForContestV2(contestId: string, input: MemberInput
   if (!input.userId) throw new Error('Registration requires a valid userId.');
 
   await prisma.$transaction(async (tx) => {
+    await lockReferralRegistration(tx,contestId);
     // Check if participant already exists for THIS user ID, regardless of name/handle
     const existing = await tx.contestParticipant.findFirst({ 
       where: { contestId, userId: input.userId } 
@@ -294,7 +299,7 @@ export async function registerForContestV2(contestId: string, input: MemberInput
       teamId = team.id;
     }
 
-    await tx.contestParticipant.create({
+    const participant = await tx.contestParticipant.create({
       data: { 
         contestId: contest.id, 
         userId: user.id, 
@@ -305,6 +310,7 @@ export async function registerForContestV2(contestId: string, input: MemberInput
         isOfficial: true 
       }
     });
+    if (!teamId) await reserveReferral(tx,contest.id,user.id,participant.id,input.referralToken,input.referralConsent);
   });
 
   void recomputeContestStandings(contestId).catch(err => console.error("Standings failed:", err));
@@ -318,12 +324,12 @@ export function assertNoReferencedCaseOverride(problem: ProblemInput) {
     throw new Error('Referenced problem tests cannot be overridden. Create a separate custom problem with reviewed cases.');
 }
 
-export async function createContestV2(input: CreateContestInput) {
+export async function createContestV2(input: CreateContestInput, referralApproval?:{actorId:string;approval:unknown}) {
   const title = String(input.title || '').trim();
   if (!title) throw new Error('Contest title is required');
   
   const members = (input.members || []).map(normalizedMember);
-  const problems = input.problems || [];
+  const problems = referralApproval?parseReferralPilotProblems(input.problems):input.problems || [];
   problems.forEach(assertNoReferencedCaseOverride);
   for(const problem of problems)await assertCanonicalReferenceAllowed(prisma,problem,input.ownerUserId);
   const startTime = input.startTime ? new Date(input.startTime) : new Date();
@@ -356,6 +362,8 @@ export async function createContestV2(input: CreateContestInput) {
           createdById: owner.id 
       }
     });
+
+    if(referralApproval)await approveReferralAtCreation(tx,created,referralApproval.actorId,referralApproval.approval);
 
     if(input.cover){
       const cover=parseContestCoverInput(input.cover);

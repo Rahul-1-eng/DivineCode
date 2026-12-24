@@ -16,10 +16,15 @@ import QuestionBuilder from '../../components/QuestionBuilder';
 import ContestCover from '../../components/ContestCover';
 import ContestCoverEditor,{blankCover} from '../../components/ContestCoverEditor';
 import { blankCase,blankQuestion,questionIssue,publishedQuestionCases } from '../../lib/questionBuilder';
+import {useReferralAdminCapability,PILOT_APPROVAL} from '../../components/ReferralAdminReview';
 
 export default function GlobalNavigationAndMashupCreator() {
   const router = useRouter();
   const { data: session } = useSession();
+  const referralCapability=useReferralAdminCapability(session?.user?.email||undefined);
+  const [pilotApproved,setPilotApproved]=useState(false);
+  useEffect(()=>{setPilotApproved(false);},[session?.user?.email]);
+
 
   const [navTab, setNavTab] = useState<'mashup' | 'duel' | 'interview'>('mashup');
   const [step, setStep] = useState(1);
@@ -195,6 +200,11 @@ export default function GlobalNavigationAndMashupCreator() {
     if(coverDraft.image&&(!member||!coverDraft.consent))return toast.error('Review and consent to the optional artwork in Contest Details, or discard it.');
     if (!title.trim() || !Number.isInteger(duration) || duration < 10 || duration > 1440 || (startTimeStr && Number.isNaN(Date.parse(startTimeStr)))) return toast.error("Enter a contest title, valid start time and duration of 10–1440 minutes.");
     const allCatalog = compiledProblems.every(p => p.catalogId);
+    const usePilot=pilotApproved&&!!referralCapability;
+    if(pilotApproved&&!referralCapability)return toast.error('Referral pilot approval is no longer available.');
+    if(usePilot&&(contestMode!=='SOLO'||!startTimeStr||Date.parse(startTimeStr)<Date.now()+10*60_000||compiledProblems.length<2||compiledProblems.length>10||compiledProblems.some(p=>p.type!=='CUSTOM')))
+      return toast.error('Referral pilot requires a future solo contest with 2–10 reviewed native coding problems.');
+
     
     inFlight.current=true;setIsCreating(true);
     setLoadingContext('Creating contest shell...');
@@ -207,6 +217,7 @@ export default function GlobalNavigationAndMashupCreator() {
           isRated,
           ...(coverDraft.image?{cover:{image:coverDraft.image,consent:true}}:{}),
           ...(allCatalog ? { catalogProblemIds:compiledProblems.map(p=>p.catalogId) } : {}),
+          ...(usePilot?{referralPilotApproval:PILOT_APPROVAL,problems:compiledProblems.map(p=>({...p.customData}))}:{}),
           durationMinutes: duration, 
           type: contestMode === 'SOLO' ? 'SOLO' : 'GROUP', 
           startTime: startTimeStr ? new Date(startTimeStr).toISOString() : undefined,
@@ -225,7 +236,7 @@ export default function GlobalNavigationAndMashupCreator() {
 
       let failedAny = false;
 
-      for (let i = 0; !allCatalog && i < compiledProblems.length; i++) {
+      for (let i = 0; !allCatalog && !usePilot && i < compiledProblems.length; i++) {
         setLoadingContext(`Adding problem ${i + 1}/${compiledProblems.length}...`);
         try {
           await fetchApi(`/api/v2/contests/${contest.id}/problems/mashup`, {
@@ -377,6 +388,12 @@ export default function GlobalNavigationAndMashupCreator() {
                   <div style={{ flex: '1 1 280px', minWidth: 0, background: 'var(--bg-panel-solid)', padding: 20, borderRadius: 12, border: '1px solid var(--border-color)' }}>
                     <h3 style={{ color: 'var(--accent-primary)', marginTop: 0 }}>Selected problems ({compiledProblems.length})</h3>
                     <ContestRoundProfile problems={compiledProblems} duration={duration}/>
+                    {referralCapability&&<section aria-label="Review referral pilot" style={{marginTop:16,border:'1px solid var(--border-color)',padding:12,borderRadius:10}}>
+                      <label><input type="checkbox" checked={pilotApproved} onChange={e=>setPilotApproved(e.target.checked)}/> Approve fixed-policy referral pilot for this new contest</label>
+                      <p>5 potential coins per verified first invite, maximum 3 per referrer and 100 total. Registration and opt-in before start; both players must make genuine internal attempts on two distinct coding questions with different code, at least one minute apart. Coins are pending until the ended campaign is manually reviewed and approved. No cash-out.</p>
+                      <p>Use 2–10 reviewed custom coding questions and a solo contest beginning in 10 minutes to 30 days. Changing the schedule invalidates referral reward eligibility. Normal contests are unaffected.</p>
+                      {!referralCapability.settlementEnabled&&<p>Wallet settlement is currently disabled.</p>}
+                    </section>}
                     {compiledProblems.length === 0 && <p style={{ color: 'var(--text-muted)', fontSize: 14 }}>No problems added yet.</p>}
                     {compiledProblems.map((p, i) => (
                       <div key={i} style={{ padding: 10, background: 'var(--bg-card)', borderRadius: 6, margin: '8px 0', border: '1px solid var(--border-color)' }}>

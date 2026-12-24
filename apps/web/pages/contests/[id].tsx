@@ -1,3 +1,4 @@
+import {useContestReferralPilot,ContestReferralPanel,ContestReferralConsent,ReferralSignInNotice,ReferralWithdrawal} from '../../components/ContestReferralPilot';
 import PublicShare from '../../components/PublicShare';
 import ContestCaseDraft from '../../components/ContestCaseDraft';
 import {getApiBaseUrlForClient} from '../../lib/api';
@@ -196,6 +197,7 @@ export default function ContestRoomPage() {
 
   const isOwner = Boolean(contest?.canManage);
   const viewerMember = contest?.viewerMember || null;
+  const referralPilot=useContestReferralPilot(contest,session?.user?.email||undefined,nowTick);
   const scope = chatScope(session?.user?.email || undefined, id, viewerMember?.teamId, !!viewerMember?.isOfficial && contest?.id===id);
   const chat = useContestChat(scope,id,viewerMember?.teamId);
 
@@ -313,7 +315,7 @@ export default function ContestRoomPage() {
     let endpoint = `/api/v2/contests/${id}/register`;
     const payload: any = { codeforcesHandle: regHandle.trim(), isOfficial: regMode !== 'TEAM_REQUEST' };
 
-    if (regMode === 'SOLO') payload.teamName = 'Individuals';
+    if (regMode === 'SOLO') { payload.teamName = 'Individuals'; Object.assign(payload,referralPilot.registrationFields()); }
     if (regMode === 'TEAM_NEW') {
       endpoint = `/api/v2/contests/${id}/team/create`;
       payload.teamName = regTeamName.trim();
@@ -922,7 +924,7 @@ export default function ContestRoomPage() {
   );
 
   if (status === 'loading') return <CentralSpinner text="Checking account..." />;
-  if (!session) return <main style={page}><section style={gate}><h1>Sign in required</h1><p style={{ color: 'var(--text-muted)' }}>Sign in first.</p><a href="/signin" style={primaryLink}>Sign in with Google</a></section></main>;
+  if (!session) return <main style={page}><section style={gate}><h1>Sign in required</h1><p style={{ color: 'var(--text-muted)' }}>Sign in first.</p><ReferralSignInNotice/><a href="/signin" style={primaryLink}>Sign in with Google</a></section></main>;
   if (error) return <main style={page}><h1>{error}</h1><a href="/contests" style={link}>Back to contests</a></main>;
   if (!contest) return <CentralSpinner text="Loading contest room..." />;
 
@@ -1015,6 +1017,8 @@ export default function ContestRoomPage() {
             <h1 style={{ fontSize: 46, margin: 0 }}>{contest.title}</h1>
             <div style={{marginTop:14}}><ContestCover contest={contest} large/></div>
             <PublicShare item={contest}/>
+            <ContestReferralPanel pilot={referralPilot}/>
+            <ReferralWithdrawal contestId={contest.id} viewerKey={session?.user?.email||undefined} membershipKey={viewerMember?.id}/>
             
             {viewerMember?.teamInviteCode && (
               <div style={{ background: 'var(--bg-card)', border: '1px dashed var(--accent-primary)', padding: '8px 16px', borderRadius: 8, display: 'inline-block', marginTop: 12 }}>
@@ -1345,6 +1349,7 @@ export default function ContestRoomPage() {
                 {regMode==='TEAM_REQUEST' && ' Your entry becomes official when the team approves it.'}
               </p>
 
+              {regMode==='SOLO'&&<ContestReferralConsent pilot={referralPilot}/>}
               <button onClick={registerForContest} disabled={isRegistering} style={{...primaryButton, marginTop: 15}}>{isRegistering ? 'Registering...' : regMode === 'TEAM_REQUEST' ? 'Send Join Request' : 'Complete Registration'}</button>
             </div>
           </section>
