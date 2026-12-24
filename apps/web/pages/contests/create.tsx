@@ -20,7 +20,7 @@ import { blankCase,blankQuestion,questionIssue,publishedQuestionCases } from '..
 export default function GlobalNavigationAndMashupCreator() {
   const router = useRouter();
   const { data: session } = useSession();
-  
+
   const [navTab, setNavTab] = useState<'mashup' | 'duel' | 'interview'>('mashup');
   const [step, setStep] = useState(1);
 
@@ -32,8 +32,7 @@ export default function GlobalNavigationAndMashupCreator() {
   const [startTimeStr, setStartTimeStr] = useState('');
   
   const [urlProblem, setUrlProblem] = useState('');
-  const [generateAiTests, setGenerateAiTests] = useState(false);
-  
+
   const [customDraft,setCustomDraft]=useState(blankQuestion);
   const [builderBusy,setBuilderBusy]=useState(false);
   const [builderRevision,setBuilderRevision]=useState(0);
@@ -117,7 +116,7 @@ export default function GlobalNavigationAndMashupCreator() {
       payload.url = finalUrl;
       payload.title = finalUrl.split('/').pop() || 'External Problem';
       payload.displayTitle = payload.title;
-      payload.generateAiTests = generateAiTests; 
+      payload.generateAiTests = false;
       
     } else if (activeTab === 'CUSTOM') {
       const issue=questionIssue(customDraft,member);
@@ -172,7 +171,7 @@ export default function GlobalNavigationAndMashupCreator() {
     
     if (p.type === 'URL') {
         setUrlProblem(p.url);
-        setGenerateAiTests(p.generateAiTests);
+
     }
     if (p.type === 'CUSTOM') {
       setBuilderBusy(false);setBuilderRevision(v=>v+1);
@@ -349,10 +348,7 @@ export default function GlobalNavigationAndMashupCreator() {
                      {activeTab === 'URL' && (
                        <div>
                           <input value={urlProblem} onChange={e => setUrlProblem(e.target.value)} style={inputBox} placeholder="Paste Link or Codeforces Code (e.g. 1500A)" />
-                          <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', color: 'var(--text-muted)', marginTop: 10 }}>
-                               <input type="checkbox" checked={generateAiTests} onChange={e => setGenerateAiTests(e.target.checked)} />
-                               Request optional AI-generated draft tests (external problems are judged on their original platform)
-                          </label>
+                          <p>External problems use their official judge and available public examples. AI-generated candidates are available for owned custom problems before a contest starts.</p>
                        </div>
                      )}
                      

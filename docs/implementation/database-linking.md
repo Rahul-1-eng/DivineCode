@@ -35,7 +35,7 @@ npm run db:check
 
 - `DATABASE_URL`: required for all `/api/v2` routes.
 - `REDIS_URL`: required when `ENABLE_API_WORKERS=true`.
-- `JUDGE0_URL`: required to judge internal coding submissions.
+- Wandbox: primary external code execution provider. Optional [trusted Judge0 CE fallback](../V25_JUDGE_FALLBACK.md) stays disabled unless explicitly configured.
 
 ## Local Placeholder
 

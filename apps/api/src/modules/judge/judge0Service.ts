@@ -10,6 +10,8 @@ import { recomputeContestStandings } from '../standings/standingService';
 import { analyzeSubmissionLogic } from '../ai/aiService';
 import { answerIndices, normalizedJudgeLanguage, outputsMatch, parseMcqSubmission, readWandboxResult, validExecutionInput } from './judgeProtocol';
 import type { ProviderResult } from './judgeProtocol';
+import { judge0FallbackConfig,runJudge0Fallback } from './judge0Fallback';
+import {reportWandboxFailure,readBoundedWandboxJson} from './executionProviderDiagnostics';
 
 const WANDBOX_URL = 'https://wandbox.org/api/compile.json';
 
@@ -26,6 +28,8 @@ const WANDBOX_COMPILERS: Record<string, string> = {
 
 interface JudgeExecutionOptions {
   retryTransientFailures?: boolean;
+  // Only unscored execution may switch engines. Never reroute hidden-test submissions.
+  allowPracticeFallback?: boolean;
 }
 
 export async function submitToWandbox(input: { sourceCode: string; language: string; stdin: string; }, options: JudgeExecutionOptions = {}): Promise<ProviderResult> {
@@ -40,6 +44,8 @@ export async function submitToWandbox(input: { sourceCode: string; language: str
     ? input.sourceCode.replace(/public\s+(?=(?:final\s+|abstract\s+)*class\s)/g, '')
     : input.sourceCode;
 
+  const started=Date.now();
+  let responseReceived=false,unavailableStatus=false,httpFailure=false;
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 12000); 
 
@@ -55,15 +61,32 @@ export async function submitToWandbox(input: { sourceCode: string; language: str
       signal: controller.signal
     });
 
+    responseReceived=true;
     if (!response.ok) {
+      httpFailure=true;reportWandboxFailure('http',response.status);
+      unavailableStatus=response.status===403||response.status===429||response.status>=500;
+      // No alternate execution after a successful HTTP response, malformed
+      // body, or a rejected input payload. Only independent unavailability.
       if (options.retryTransientFailures && (response.status === 429 || response.status >= 500)) {
         throw new Error(`Wandbox temporarily unavailable: ${response.status}`);
       }
       throw new Error(`Wandbox API rejected payload: ${response.status}`);
     }
-    return readWandboxResult(await response.json());
+    const parsed=readWandboxResult(await readBoundedWandboxJson(response));
+    if(parsed.status==='JUDGE_ERROR')reportWandboxFailure('protocol');
+    return parsed;
   } catch (error: any) {
+    if(!httpFailure)reportWandboxFailure(error.name==='AbortError'?'timeout':!responseReceived&&error instanceof TypeError?'connection':'protocol');
     const transientFailure = error.name === 'AbortError' || error instanceof TypeError || /Wandbox temporarily unavailable/.test(error.message || '');
+    const fallbackEligible=unavailableStatus||(!responseReceived&&(error.name==='AbortError'||error instanceof TypeError));
+    const config=fallbackEligible&&options.allowPracticeFallback===true?judge0FallbackConfig():null;
+    if(config){
+      clearTimeout(timeoutId);
+      // Total per-case wall budget stays bounded; an ambiguous primary transport
+      // failure is never retried yet may have executed if the response was lost.
+      // Once fallback is considered, do not throw into another queue POST retry.
+      return runJudge0Fallback(config,{sourceCode:input.sourceCode,language:normalizedLang,stdin:input.stdin||''},18000-(Date.now()-started));
+    }
     if (options.retryTransientFailures && transientFailure) throw error;
     if (error.name === 'AbortError') {
       return { status: 'JUDGE_ERROR', stderr: 'Execution provider timed out' };
@@ -190,7 +213,7 @@ export async function judgeQueuedSubmission(submissionId: string, options: Judge
     
     const results = await Promise.all(chunk.map(async (testcase, idxOffset) => {
         const index = i + idxOffset;
-        const result = await submitToWandbox({ sourceCode: submission.code, language: submission.language, stdin: testcase.input }, options);
+        const result = await submitToWandbox({ sourceCode: submission.code, language: submission.language, stdin: testcase.input }, {...options,allowPracticeFallback:false});
         const localVerdict = evaluateVerdict(result.status, result.stdout, testcase.expectedOutput, submission.problem?.checkerType || CheckerType.EXACT);
         return { index, testcase, result, localVerdict };
     }));
@@ -233,7 +256,7 @@ export async function judgeQueuedSubmission(submissionId: string, options: Judge
 }
 
 export async function executeSubmission(sourceCode: string, language: string, input: string, expectedOutput?: string) {
-  const result = await submitToWandbox({ sourceCode, language, stdin: input });
+  const result = await submitToWandbox({ sourceCode, language, stdin: input },{allowPracticeFallback:true});
   
   if (result.status === 'COMPILATION_ERROR') {
     return { verdict: 'COMPILATION_ERROR', compileError: result.compile_output };

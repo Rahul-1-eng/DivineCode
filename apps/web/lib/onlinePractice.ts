@@ -1,0 +1,22 @@
+export const RETENTION_CONSENT='onlinecompiler-practice-retention-v1';
+export const ONLINE_PRIVACY_URL='https://onlinecompiler.io/privacy';
+const runtimes:Record<string,string>={cpp:'g++-15','c++':'g++-15',c:'gcc-15',python:'python-3.14',java:'openjdk-25',javascript:'nodejs-24'};
+export const practiceRuntime=(language:string)=>Object.prototype.hasOwnProperty.call(runtimes,language)?runtimes[language]:null;
+export function externalPracticePayload(code:string, language:string, stdin:string, consent:boolean){
+  if(!consent||!practiceRuntime(language)||!code.trim()||new TextEncoder().encode(code).length>100000||
+    new TextEncoder().encode(stdin).length>64000||code.includes('\0')||stdin.includes('\0'))return null;
+  return {code,language,stdin,consent:RETENTION_CONSENT};
+}
+export type ExternalPracticeResult={
+  provider:'OnlineCompiler.io';judged:false;compiler:string;status:'completed'|'program_error';
+  stdout:string;stderr:string;exitCode:number;signal:number|null;truncated:boolean;
+};
+export function readExternalPracticeResult(data:unknown, language:string):ExternalPracticeResult|null{
+  if(!data||typeof data!=='object'||Array.isArray(data))return null;
+  const d=data as ExternalPracticeResult;
+  if(d.provider!=='OnlineCompiler.io'||d.judged!==false||d.compiler!==practiceRuntime(language)||
+  (d.status!=='completed'&&d.status!=='program_error')||!Number.isInteger(d.exitCode)||d.exitCode<0||d.exitCode>255||
+  (d.exitCode===0)!==(d.status==='completed')||typeof d.stdout!=='string'||typeof d.stderr!=='string'||
+  typeof d.truncated!=='boolean'||(d.signal!==null&&(!Number.isInteger(d.signal)||d.signal<1||d.signal>127||d.exitCode!==128+d.signal)))return null;
+  return d;
+}

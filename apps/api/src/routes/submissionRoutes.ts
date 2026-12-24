@@ -10,6 +10,7 @@ import { executeSubmission } from '../modules/judge/judge0Service';
 import { validExecutionInput } from '../modules/judge/judgeProtocol';
 import { getContestSubmissions } from '../modules/contests/submissionService';
 import { resolvedViewerFromRequest,viewerFromRequest } from '../modules/contests/contestRules';
+import {onlinePracticeEnabled,runOnlinePractice} from '../modules/judge/onlinePractice';
 import { publicTestcases } from '../utils/publicProblemData';
 
 export const submissionRouter = Router();
@@ -108,6 +109,21 @@ submissionRouter.post('/execute-raw', async (req, res) => {
   } catch (err: any) {
     return res.status(503).json({ error: 'The execution service is unavailable. Please retry.' });
   }
+});
+
+// Explicitly ungraded, opt-in practice. Never calls the database judge or
+// accepts a problem/contest id, expected output, submission id or hidden tests.
+submissionRouter.get('/online-practice', (req,res)=>{
+  const viewer=viewerFromRequest(req);
+  res.set('Cache-Control','no-store').json({enabled:onlinePracticeEnabled()&&!!viewer.userId&&!!viewer.email&&!viewer.email.toLowerCase().endsWith('@guest.invalid')});
+});
+submissionRouter.post('/online-practice', async (req,res)=>{
+  res.set('Cache-Control','no-store');
+  const viewer=viewerFromRequest(req);
+  if(!viewer.userId||!viewer.email)return res.status(401).json({error:'Sign in to use optional external practice.'});
+  if(viewer.email.toLowerCase().endsWith('@guest.invalid'))return res.status(403).json({error:'A member account is required for external practice.'});
+  const result=await runOnlinePractice(req.body,viewer.userId);
+  return res.status(result.http).json(result.result||{error:result.error});
 });
 
 submissionRouter.post('/:id/report', async (req, res) => {

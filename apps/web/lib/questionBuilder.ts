@@ -52,3 +52,19 @@ export function applyExtraction(value:QuestionDraft,draft:ExtractedQuestion):Que
  const tests=[...validQuestionCases(value.tests),...draft.examples.filter(e=>e.input.trim()||e.output.trim()).map(e=>({input:e.input,expectedOutput:e.output,isPublic:true}))].slice(0,100);
  return {...value,title:draft.title.trim()||value.title,description:formatStatement(draft),reviewed:false,tests:tests.length?tests:[blankCase()]};
 }
+
+// Imported AI candidates are local editable drafts, not verified/published tests.
+export function appendReviewedCandidateJson(value:QuestionDraft,text:string):QuestionDraft{
+ if(text.length>300000)throw Error('Paste at most 300,000 characters of candidate JSON.');
+ let parsed:unknown;try{parsed=JSON.parse(text);}catch{throw Error('Paste a valid JSON array of reviewed candidate cases.');}
+ if(!Array.isArray(parsed)||!parsed.length||parsed.length+value.tests.length>100)throw Error('Add 1–100 cases without exceeding 100 total existing and imported cases.');
+ const seen=new Set(validQuestionCases(value.tests).map(row=>row.input));
+ const append:QuestionCase[]=[];
+ const bounded=(str:unknown):str is string=>typeof str==='string'&&!str.includes('\0')&&new TextEncoder().encode(str).length<=4096;
+ for(const row of parsed){
+  if(!row||typeof row!=='object'||Object.keys(row).length!==3||!bounded(row.input)||!bounded(row.expectedOutput)||!row.expectedOutput.trim()||row.isPublic!==false)throw Error('Each candidate must contain input, nonempty expectedOutput and isPublic:false, within 4 KB per field.');
+  if(seen.has(row.input))throw Error('Duplicate or conflicting input found. Resolve it before importing.');
+  seen.add(row.input);append.push({input:row.input,expectedOutput:row.expectedOutput,isPublic:false});
+ }
+ return {...value,tests:[...value.tests,...append],reviewed:false};
+}

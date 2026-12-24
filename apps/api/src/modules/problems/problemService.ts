@@ -8,7 +8,6 @@ import { CheckerType, Platform, ProblemSource, ProblemVisibility, TestcaseType }
 import { prisma } from '../../prisma/client';
 import axios from 'axios';
 import * as cheerio from 'cheerio';
-import { generateTestCasesWithAI } from '../ai/aiService';
 
 type TestcaseInput = {
   type?: TestcaseType;
@@ -114,27 +113,6 @@ export async function createInternalProblem(input: CreateProblemInput) {
     },
     include: { testcases: true, officialSolutions: true, editorial: true }
   });
-}
-
-export async function generateAndAppendAITestcases(problemId: string, providedMasterSolution: string) {
-  const problem = await prisma.problem.findUnique({ where: { id: problemId } });
-  if (!problem) throw new Error('Problem not found');
-  
-  const generatedCases = await generateTestCasesWithAI(problem.description || problem.title, providedMasterSolution);
-
-  const testcaseRecords = generatedCases.map((tc: any, index: number) => ({
-    problemId: problem.id,
-    type: TestcaseType.SYSTEM,
-    input: tc.input,
-    expectedOutput: tc.expectedOutput,
-    explanation: tc.explanation,
-    isPublic: false,
-    weight: 1,
-    order: index + 100 
-  }));
-
-  await prisma.testcase.createMany({ data: testcaseRecords });
-  return generatedCases;
 }
 
 export async function syncTestCasesFromCodeforces(problemId: string, url: string) {

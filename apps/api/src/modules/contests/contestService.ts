@@ -9,7 +9,6 @@ import { fetchCodeforcesAccepted } from '../../externalSync';
 import { prisma } from '../../prisma/client';
 import { recomputeContestStandings } from '../standings/standingService';
 import { scrapeProblemFromUrl } from '../external-sync/problemScraper';
-import { generateToughTestCases } from '../ai/aiService';
 import { processContestRewards } from '../ratings/ratingService';
 import { contestDifficulty } from '../ratings/problemDifficulty';
 import { cachedCodeforcesRatings } from '../external-sync/codeforcesCatalog';
@@ -298,12 +297,20 @@ export async function registerForContestV2(contestId: string, input: MemberInput
   return loadContestForViewer(contestId);
 }
 
+// Referenced library problems retain their canonical cases. An organizer must
+// create a separate custom question to supply different reviewed test cases.
+export function assertNoReferencedCaseOverride(problem: ProblemInput) {
+  if ((problem.problemId || problem.id) && problem.testcases && (!Array.isArray(problem.testcases) || problem.testcases.length > 0))
+    throw new Error('Referenced problem tests cannot be overridden. Create a separate custom problem with reviewed cases.');
+}
+
 export async function createContestV2(input: CreateContestInput) {
   const title = String(input.title || '').trim();
   if (!title) throw new Error('Contest title is required');
   
   const members = (input.members || []).map(normalizedMember);
   const problems = input.problems || [];
+  problems.forEach(assertNoReferencedCaseOverride);
   const startTime = input.startTime ? new Date(input.startTime) : new Date();
   const durationMinutes = Math.max(1, Number(input.durationMinutes || 120));
   const endTime = new Date(startTime.getTime() + durationMinutes * 60000);
@@ -365,18 +372,6 @@ export async function createContestV2(input: CreateContestInput) {
       const preparedProblem = { ...problem, description: problem.description || 'No description provided.', imageUrl: problem.imageUrl || null };
       const cpRow = await createContestProblemRow(tx, { contestId: created.id, problem: preparedProblem, index, addedById: owner.id });
       
-      if (problem.problemId && problem.testcases && problem.testcases.length > 0) {
-        await tx.testcase.createMany({
-          data: problem.testcases.map((tc: any, idx: number) => ({ 
-              problemId: problem.problemId!, 
-              input: tc.input || '', 
-              expectedOutput: tc.expectedOutput || '', 
-              order: idx + 1, 
-              type: tc.isHidden || tc.isPublic===false || tc.type==='HIDDEN' ? 'HIDDEN' : 'SAMPLE',
-              isPublic: !(tc.isHidden || tc.isPublic===false || tc.type==='HIDDEN')
-          }))
-        });
-      }
     }
     return created;
   }, { maxWait: 15000, timeout: 60000 });
@@ -570,6 +565,7 @@ export async function reorderContestProblemV2(contestId: string, contestProblemI
 }
 
 export async function addContestProblemV2(contestId: string, problem: ProblemInput, actorId?: string) {
+  assertNoReferencedCaseOverride(problem);
   const contest = await prisma.contest.findUnique({ where: { id: contestId }, include: { participants: { include: { user: true, externalHandle: true } }, problems: true } });
   if (!contest) throw new Error('Contest not found');
   
@@ -585,12 +581,7 @@ export async function addContestProblemV2(contestId: string, problem: ProblemInp
       enrichedProblem.platform = scraped.platform; 
       finalDescription = scraped.descriptionHtml;
       
-      if (scraped.success && !scraped.requiresRedirect && scraped.descriptionHtml && (problem.mcqData?.generateAiTests || (problem as any).generateAiTests)) {
-         const aiGeneratedCases = await generateToughTestCases(scraped.descriptionHtml);
-         scrapedTestcases = [...(scraped.testcases || []), ...aiGeneratedCases.map((c:any)=>({...c,isHidden:true,isPublic:false}))];
-      } else {
-         scrapedTestcases = [...(scraped.testcases || [])];
-      }
+      scrapedTestcases = (scraped.testcases || []).filter((c:any)=>c.isPublic !== false && !c.isHidden && c.type !== 'HIDDEN').map(c=>({input:c.input,expectedOutput:c.expectedOutput,isPublic:true,type:'SAMPLE'}));
     } catch (err) { 
         finalDescription = `<h3>External Problem</h3><p>View statement at: <a href="${problem.url}" target="_blank">${problem.url}</a></p>`; 
     }
@@ -619,24 +610,12 @@ export async function addContestProblemV2(contestId: string, problem: ProblemInp
   await prisma.$transaction(async (tx) => {
     const created = await createContestProblemRow(tx, { 
         contestId, 
-        problem: { ...enrichedProblem, description: finalDescription, imageUrl: finalImageUrl, interviewQuestionId: finalInterviewQuestionId, mcqTimeLimitSeconds: problem.mcqTimeLimitSeconds || 0, mcqData: problem.mcqData || null }, 
+        problem: { ...enrichedProblem, testcases: [...(problem.testcases || []), ...scrapedTestcases], description: finalDescription, imageUrl: finalImageUrl, interviewQuestionId: finalInterviewQuestionId, mcqTimeLimitSeconds: problem.mcqTimeLimitSeconds || 0, mcqData: problem.mcqData || null },
         index: contest.problems.length, 
         addedById: actorId || null 
     });
     
-    const allTestcases = [...(problem.testcases || []), ...scrapedTestcases];
-    if (created.problemId && allTestcases.length > 0) {
-        await tx.testcase.createMany({ 
-            data: allTestcases.map((tc: any, idx: number) => ({ 
-                problemId: created.problemId!, 
-                input: tc.input || '', 
-                expectedOutput: tc.expectedOutput || '', 
-                order: idx + 1, 
-                type: tc.isHidden || tc.isPublic===false || tc.type==='HIDDEN' ? 'HIDDEN' : 'SAMPLE',
-                isPublic: !(tc.isHidden || tc.isPublic===false || tc.type==='HIDDEN')
-            })) 
-        });
-    }
+
   });
 
   void recomputeContestStandings(contestId).catch(err => console.error("Standings failed:", err));
@@ -660,6 +639,7 @@ export async function removeContestProblemV2(contestId: string, contestProblemId
 }
 
 export async function replaceContestProblemV2(contestId: string, contestProblemId: string, problem: ProblemInput, actorId?: string) {
+  assertNoReferencedCaseOverride(problem);
   try {
     const existing = await prisma.contestProblem.findFirst({ where: { id: contestProblemId, contestId } });
     if (!existing) throw new Error('Problem not found');

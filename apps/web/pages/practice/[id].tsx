@@ -14,6 +14,7 @@ import { io, Socket } from 'socket.io-client';
 import { useTheme } from 'next-themes';
 import VoiceInterviewer from '../../components/VoiceInterviewer';
 import { fetchApi } from '../../lib/api';
+import OnlinePracticePanel from '../../components/OnlinePracticePanel';
 import PracticeVideoPanel from '../../components/PracticeVideoPanel';
 import { NativeProblemStatement, OriginalProblemResource, PracticeConceptVisual } from '../../components/ProblemPresentation';
 import { hasNativeStatement } from '../../lib/problemPresentation';
@@ -397,6 +398,7 @@ export default function ProblemWorkspace() {
                 {publicSamples.map((sample,i)=><details key={i} open={i===0}><summary>Sample {i+1}</summary><strong>Input</strong><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{sample.input||'(empty input)'}</pre><strong>Expected output</strong><pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{sample.output||'(empty output)'}</pre></details>)}
                 <p>These are visible examples, not hidden tests or proof of an official accepted submission.</p></section>}
 
+              <OnlinePracticePanel key={loadedRoute} code={code} language={language} disabled={running}/>
               {isTerminalMode && (
                 <div style={{ marginTop: 24, padding: 16, borderRadius: 12, background: 'var(--bg-card)', border: '2px solid var(--accent-primary)' }}>
                   <strong style={{ display: 'block', marginBottom: 8, color: 'var(--accent-primary)' }}>🖥️ Terminal Mode</strong>

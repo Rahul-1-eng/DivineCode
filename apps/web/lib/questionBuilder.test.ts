@@ -41,3 +41,13 @@ test('OCR bounds match the server and incomplete extracted examples require revi
  expect(d.tests).toEqual([{input:'1',expectedOutput:'',isPublic:true}]);
  expect(questionIssue({...d,reviewed:true},true)).toMatch(/expected output/);
 });
+
+import {appendReviewedCandidateJson} from './questionBuilder';
+test('candidate JSON append is strict, preserves existing cases and resets review',()=>{
+ const original={...blankQuestion(),reviewed:true,tests:[{input:'first',expectedOutput:'1',isPublic:true}]};
+ const candidate={input:'',expectedOutput:'2',isPublic:false};
+ const changed=appendReviewedCandidateJson(original,JSON.stringify([candidate]));
+ expect(changed.tests).toEqual([...original.tests,candidate]);expect(changed.reviewed).toBe(false);expect(original.reviewed).toBe(true);
+ for(const invalid of ['not json','{}','[]',JSON.stringify([{...candidate,isPublic:true}]),JSON.stringify([{...candidate,input:'first'}]),JSON.stringify([candidate,{...candidate,expectedOutput:'3'}]),JSON.stringify([{...candidate,expectedOutput:'x'.repeat(4097)}]),JSON.stringify([{...candidate,extra:true}])])expect(()=>appendReviewedCandidateJson(original,invalid)).toThrow();
+ expect(()=>appendReviewedCandidateJson({...original,tests:Array(100).fill(original.tests[0])},JSON.stringify([candidate]))).toThrow(/100 total/);
+});

@@ -110,13 +110,15 @@ NEXTAUTH_SECRET=<same strong secret as the web app>
 JUDGE_WORKER_SECRET=<private job secret>
 CRON_SECRET=<private scheduler secret>
 HEALTH_ENDPOINT_ENABLED=true
-JUDGE0_URL=<trusted judge service>
+JUDGE0_FALLBACK_ENABLED=false
 GEMINI_API_KEY=<server-only provider credential>
 FAST2SMS_API_KEY=<server-only SMS credential>
 BENEFIT_SECRET=<stable private random key for phone claims>
 ```
 
 Keep `BENEFIT_SECRET` stable across replicas, redeploys and signing-key changes. Without it, the signing key derives the phone identifiers. Changing the derivation key without a migration breaks duplicate detection for previously deleted identities. Omit an unused provider variable entirely. Placeholder values can appear configured while being invalid.
+
+Optional alternate execution is disabled by default; see [V25 Judge0 fallback](docs/V25_JUDGE_FALLBACK.md) before configuring any additional provider.
 
 ### Gemini access and rotation
 

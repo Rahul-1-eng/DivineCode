@@ -422,13 +422,13 @@ export async function extractProblemFromImageBase64(base64Data: string, mimeType
 export async function generateTestCasesWithAI(problemDescription: string, masterSolution: string) {
   if (!geminiConfigured()) throw new Error("API configuration missing.");
   
-  const prompt = `You are an expert competitive programming judge. Problem Description: ${sanitizeDescriptionForPrompt(problemDescription)}\nMaster Solution (Always Correct):\n${masterSolution}\nGenerate 20 tricky, edge-case system test cases for this problem. Include edge cases like 0, negative numbers, maximum constraints, or empty arrays where applicable. This is for the serial judge system. Respond strictly with a JSON array of objects. Do not include markdown formatting.\nFormat: [{"input": "...", "expectedOutput": "...", "explanation": "..."}]`;
+  const prompt = `You are an expert competitive programming judge. Problem Description: ${sanitizeDescriptionForPrompt(problemDescription)}\nAuthor-supplied reference solution (unverified):\n${masterSolution}\nPropose up to 20 unverified candidate cases for author review. Include edge cases like 0, negative numbers, maximum constraints, or empty arrays where applicable. Do not treat any outputs as authoritative or published. Respond strictly with a JSON array of objects. Do not include markdown formatting.\nFormat: [{"input": "...", "expectedOutput": "...", "explanation": "..."}]`;
 
   try {
-    const data = await geminiGenerateContent(geminiModel(), { contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json" } });
+    const data = await geminiGenerateContent(geminiModel(), { contents: [{ parts: [{ text: prompt }] }], generationConfig: { responseMimeType: "application/json", maxOutputTokens: 4096 } }, 25000);
     return parseAiJsonResponse<TestCase[]>(data.candidates[0].content.parts[0].text, true);
   } catch (error: any) {
-    return [];
+    throw new Error("AI draft generation unavailable.");
   }
 }
 

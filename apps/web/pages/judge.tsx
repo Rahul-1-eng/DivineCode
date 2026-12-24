@@ -1,3 +1,4 @@
+import OnlinePracticePanel from '../components/OnlinePracticePanel';
 import {safeProblemSource} from '../lib/practiceResources';
 import {fetchApiResponse, getApiBaseUrlForClient} from '../lib/api';
 /**
@@ -244,6 +245,7 @@ function Playground({sample,title,back}:{sample?:ReturnType<typeof example>;titl
             aria-label="Source code" readOnly={busy} value={code} onChange={e=>{setCode(e.target.value);clearResults();}} onKeyDown={handleEditorKeyDown}
             style={codeEditor} spellCheck={false} placeholder={`// Write your ${language} solution here...`}
           />
+          <OnlinePracticePanel code={code} language={language} disabled={busy}/>
         </section>
 
         <section style={{ flex: '1 1 500px', background: 'var(--bg-panel)', borderRadius: 12, border: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column' }}>
