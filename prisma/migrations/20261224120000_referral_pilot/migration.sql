@@ -48,6 +48,20 @@ CREATE INDEX "ContestReferralClaim_contestId_referrerPhoneKey_idx" ON "ContestRe
 CREATE INDEX "ContestReferralClaim_participantId_idx" ON "ContestReferralClaim" ("participantId");
 CREATE INDEX "ContestReferralClaim_referrerParticipantId_idx" ON "ContestReferralClaim" ("referrerParticipantId");
 
+-- No timestamp equality between Prisma's createdAt and the database clock:
+-- application timestamps can differ in rounding, time zone and transaction latency.
+-- Only a real INSERT event can establish this transaction-local marker; updating
+-- an old row cannot. Full transaction ID prevents any pooled-session carryover.
+-- It stores no durable information and is discarded at transaction end.
+CREATE FUNCTION "contest_referral_mark_creation"() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  PERFORM set_config('divinecode.referral_new_contest',NEW.id||':'||pg_current_xact_id()::text,TRUE);
+  RETURN NEW;
+END $$;
+CREATE TRIGGER "contest_referral_mark_creation_trigger" AFTER INSERT ON "Contest"
+  FOR EACH ROW WHEN (NEW.status='SCHEDULED' AND NEW.type IN ('SOLO','MASHUP'))
+  EXECUTE FUNCTION "contest_referral_mark_creation"();
+
 -- Fail closed: only a brand-new contest can receive a pilot, before any
 -- participants exist and in the creation transaction. This release has no
 -- activation endpoint. Existing contests cannot become retroactively eligible.
@@ -56,7 +70,9 @@ BEGIN
   IF TG_OP = 'INSERT' THEN
     IF NOT EXISTS (
       SELECT 1 FROM "Contest" c
-      WHERE c.id=NEW."contestId" AND c."createdAt"=CURRENT_TIMESTAMP(3)
+      WHERE c.id=NEW."contestId"
+        AND current_setting('divinecode.referral_new_contest',TRUE)=c.id||':'||pg_current_xact_id()::text
+        AND c.xmin=pg_current_xact_id()::xid
         AND c."status"='SCHEDULED' AND c."type" IN ('SOLO','MASHUP')
         AND NEW."deadline"<=c."startTime" AND NEW."deadline">(clock_timestamp() AT TIME ZONE 'UTC')
     ) OR EXISTS (SELECT 1 FROM "ContestParticipant" p WHERE p."contestId"=NEW."contestId") THEN

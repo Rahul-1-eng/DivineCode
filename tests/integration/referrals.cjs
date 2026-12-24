@@ -26,7 +26,7 @@ async function run(){
  const owner=await user(0,'ADMIN'),referrer=await user(1),invitees=await Promise.all(Array.from({length:8},(_,i)=>user(i+2)));
  const startTime=new Date(Date.now()+3600000),endTime=new Date(Date.now()+7200000);
  const contest=await db.$transaction(async tx=>{
-   const c=await tx.contest.create({data:{title:'Referral fixture',inviteCode:uid(),createdById:owner,type:'SOLO',status:'SCHEDULED',startTime,endTime,durationMinutes:60}});
+   const c=await tx.contest.create({data:{title:'Referral fixture',inviteCode:uid(),createdById:owner,type:'SOLO',status:'SCHEDULED',startTime,endTime,durationMinutes:60,createdAt:new Date(Date.now()-5000)}});
    await tx.$executeRaw`INSERT INTO "ContestReferralPilot" ("contestId","enabled","approvedById","approvedAt","deadline") VALUES (${c.id},TRUE,${owner},CURRENT_TIMESTAMP,${startTime})`;
    return c;
  });
@@ -59,6 +59,32 @@ async function run(){
  assert.equal((await db.contestReferralPilot.findUnique({where:{contestId}})).enabled,false);
  assert.ok((await db.user.findMany({where:{id:{in:ids}}})).every(u=>u.coins===0));
  assert.equal(await db.activityLog.count({where:{userId:{in:ids}}}),0);
+ // A prior contest without any participants cannot be activated, even if its
+ // timestamp is refreshed or its tuple is rewritten inside the attempted pilot transaction.
+ const earlier=await db.contest.create({data:{title:'Earlier empty fixture',inviteCode:uid(),createdById:owner,type:'SOLO',status:'SCHEDULED',startTime,endTime,durationMinutes:60}});
+ try{
+   await db.$transaction(async tx=>{
+     const [row]=await tx.$queryRaw`SELECT current_setting('divinecode.referral_new_contest',TRUE) AS marker`;
+     assert.ok(!row.marker,'creation marker must not survive commit');
+   });
+   await assert.rejects(db.$transaction(async tx=>{
+     await tx.contest.create({data:{title:'Rollback fixture',inviteCode:uid(),createdById:owner,type:'SOLO',status:'SCHEDULED',startTime,endTime,durationMinutes:60}});
+     const [row]=await tx.$queryRaw`SELECT current_setting('divinecode.referral_new_contest',TRUE) AS marker`;
+     assert.ok(row.marker);
+     throw Error('intentional rollback fixture');
+   }),/intentional rollback fixture/);
+   await db.$transaction(async tx=>{
+     const [row]=await tx.$queryRaw`SELECT current_setting('divinecode.referral_new_contest',TRUE) AS marker`;
+     assert.ok(!row.marker,'creation marker must not survive rollback');
+   });
+   await assert.rejects(db.$transaction(async tx=>{
+     await tx.$executeRaw`INSERT INTO "ContestReferralPilot" ("contestId","enabled","approvedById","approvedAt","deadline") VALUES (${earlier.id},TRUE,${owner},CURRENT_TIMESTAMP,${startTime})`;
+   }),/Referral pilot requires a new contest/);
+   await assert.rejects(db.$transaction(async tx=>{
+     await tx.contest.update({where:{id:earlier.id},data:{createdAt:new Date(),title:'Edited earlier fixture'}});
+     await tx.$executeRaw`INSERT INTO "ContestReferralPilot" ("contestId","enabled","approvedById","approvedAt","deadline") VALUES (${earlier.id},TRUE,${owner},CURRENT_TIMESTAMP,${startTime})`;
+   }),/Referral pilot requires a new contest/);
+ }finally{await db.contest.delete({where:{id:earlier.id}});}
  const ordinary=await db.contest.create({data:{title:'Ordinary fixture',inviteCode:uid(),createdById:owner,type:'SOLO',status:'SCHEDULED',startTime,endTime,durationMinutes:60}});
  ordinaryId=ordinary.id;
  await db.contestParticipant.create({data:{contestId:ordinaryId,userId:referrer,displayName:'Fixture'}});
