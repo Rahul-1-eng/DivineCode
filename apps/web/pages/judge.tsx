@@ -1,3 +1,4 @@
+import {practiceRuntime} from '../lib/onlinePractice';
 import OnlinePracticePanel from '../components/OnlinePracticePanel';
 import {safeProblemSource} from '../lib/practiceResources';
 import {fetchApiResponse, getApiBaseUrlForClient} from '../lib/api';
@@ -224,11 +225,7 @@ function Playground({sample,title,back}:{sample?:ReturnType<typeof example>;titl
           <strong style={{ color: 'var(--text-main)', fontSize: 18 }}>Universal Playground</strong>
         </div>
         <div style={{ display: 'flex', gap: 10, flexWrap:'wrap' }}>
-          <select disabled={busy} aria-label="Language" value={language} onChange={e=>{setLanguage(e.target.value);clearResults();}} style={selectBox}>
-            <option value="cpp">C++</option>
-            <option value="python">Python</option>
-            <option value="java">Java</option>
-          </select>
+          <a href="#external-practice" style={{...selectBox,textDecoration:'none',display:'inline-flex',alignItems:'center'}}>External practice ↓</a>
           <button disabled={busy||!testcases.length} onClick={()=>runTests(testcases)} style={runBtn}>{busy?'Running…':'Run All Tests (DivineCode judge) ▶'}</button>
         </div>
       </header>
@@ -238,17 +235,28 @@ function Playground({sample,title,back}:{sample?:ReturnType<typeof example>;titl
         <span>Temporary example · Your draft is safe. Run sends your code and input to the execution provider.</span>
       </section>}
 
-      <div style={{ display: 'flex', gap: 12, padding: 12, flexWrap: 'wrap' }}>
-        <section style={{ minWidth:0, flex: '1 1 600px', background: 'var(--bg-panel)', borderRadius: 12, border: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column' }}>
+      <div style={{padding:12,display:'grid',gap:14,maxWidth:1500,margin:'0 auto',width:'100%',boxSizing:'border-box'}}>
+        <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,390px),1fr))',gap:14,alignItems:'start'}}>
+          <section style={{minWidth:0,background:'var(--bg-panel)',borderRadius:12,border:'1px solid var(--border-color)',overflow:'hidden'}}>
+            <div style={{...paneHeader,display:'flex',justifyContent:'space-between',gap:10,alignItems:'center',flexWrap:'wrap'}}>
+              <div><strong>Source code</strong><div style={{fontSize:12,color:'var(--text-muted)'}}>{sample?'Temporary example':temporary?'Storage unavailable':'Autosaves in this browser'}</div></div>
+              <label style={{display:'grid',gap:3,fontSize:12,color:'var(--text-muted)'}}>Language
+                <select disabled={busy} aria-label="Language" value={language} onChange={e=>{setLanguage(e.target.value);clearResults();}} style={selectBox}>
+                  <option value="cpp">C++</option><option value="python">Python</option><option value="java">Java</option>
+                </select>
+              </label>
+            </div>
+            <div style={{padding:'8px 12px',display:'flex',gap:8,flexWrap:'wrap',justifyContent:'space-between',fontSize:12,color:'var(--text-muted)'}}>
+              <span>External runtime: <strong>{practiceRuntime(language)||'unsupported'}</strong></span>
+              <span>{language==='python'?<>Example: <code>print(6*7)</code></>:language==='java'?<>Use <code>class Main</code> with <code>main</code>.</>:<>Start with <code>int main()</code>.</>}</span>
+            </div>
+            {language!=='python'&&/^print\([^\n{};]*\)\s*$/.test(code.trim())&&<div role="status" style={{margin:'0 12px 8px',padding:8,borderRadius:8,border:'1px solid var(--border-color)',display:'flex',gap:8,alignItems:'center',flexWrap:'wrap',fontSize:12,color:'var(--text-muted)'}}>This looks like Python code; the selected language is {language==='java'?'Java':'C++'}. <button type="button" disabled={busy} onClick={()=>{setLanguage('python');clearResults();}} style={{...selectBox,fontSize:12,cursor:'pointer'}}>Switch to Python</button></div>}
+            <textarea id="standalone-source-code" aria-label="Source code" readOnly={busy} value={code} onChange={e=>{setCode(e.target.value);clearResults();}} onKeyDown={handleEditorKeyDown} style={codeEditor} spellCheck={false} placeholder={language==='python'?'# Write your Python solution here…':'// Write your '+(language==='java'?'Java':'C++')+' solution here…'}/>
+          </section>
           <OnlinePracticePanel code={code} language={language} prominent/>
-          <div style={paneHeader}>Code editor · {sample?'Temporary example':temporary?'Storage unavailable':'Autosaves in this browser'}</div>
-          <textarea 
-            id="standalone-source-code" aria-label="Source code" readOnly={busy} value={code} onChange={e=>{setCode(e.target.value);clearResults();}} onKeyDown={handleEditorKeyDown}
-            style={codeEditor} spellCheck={false} placeholder={`// Write your ${language} solution here...`}
-          />
-        </section>
+        </div>
 
-        <section style={{ flex: '1 1 500px', background: 'var(--bg-panel)', borderRadius: 12, border: '1px solid var(--border-color)', display: 'flex', flexDirection: 'column' }}>
+        <section style={{minWidth:0,background:'var(--bg-panel)',borderRadius:12,border:'1px solid var(--border-color)',display:'flex',flexDirection:'column'}}>
           <div style={tabsHeader}>
             <button style={activeTab === 'cph' ? activeTabStyle : inactiveTabStyle} onClick={() => setActiveTab('cph')}>Platform Cases</button>
             <button style={activeTab === 'ai' ? activeTabStyle : inactiveTabStyle} onClick={() => setActiveTab('ai')}>AI OCR & Generation</button>
@@ -324,7 +332,7 @@ const brand: CSSProperties = { color: 'var(--accent-primary)', textDecoration: '
 const runBtn: CSSProperties = { background: 'var(--accent-primary)', border: 'none', color: 'var(--on-accent, #000)', padding: '10px 20px', borderRadius: 8, fontWeight: 'bold', cursor: 'pointer' };
 const selectBox: CSSProperties = { background: 'var(--bg-panel)', color: 'var(--text-main)', border: '1px solid var(--border-color)', padding: '10px', borderRadius: 8, outline: 'none', fontWeight: 'bold' };
 const paneHeader: CSSProperties = { padding: '12px 20px', background: 'var(--bg-panel-solid)', fontWeight: 'bold', fontSize: 14, color: 'var(--text-muted)', borderBottom: '1px solid var(--border-color)' };
-const codeEditor: CSSProperties = { width: '100%', height: '70vh', minHeight:220, flex: 1, background: 'var(--bg-main)', color: 'var(--text-main)', border: 'none', outline: 'none', fontFamily: 'monospace', fontSize: 15, resize: 'none', padding: 15, boxSizing: 'border-box' };
+const codeEditor: CSSProperties = { width: '100%', height: 'clamp(250px,34vh,420px)', minHeight:220, display:'block', background: 'var(--bg-main)', color: 'var(--text-main)', border: 'none', outline: 'none', fontFamily: 'monospace', fontSize: 15, resize: 'none', padding: 15, boxSizing: 'border-box' };
 const inputBox: CSSProperties = { flex: 1, padding: 10, borderRadius: 8, border: '1px solid var(--border-color)', background: 'var(--bg-card)', color: 'var(--text-main)', outline: 'none' };
 const fetchBtn: CSSProperties = { background: 'var(--border-color)', color: 'var(--text-main)', border: 'none', padding: '0 15px', borderRadius: 8, fontWeight: 'bold', cursor: 'pointer' };
 const tabsHeader: CSSProperties = { display: 'flex', background: 'var(--bg-panel-solid)', flexWrap: 'wrap' };

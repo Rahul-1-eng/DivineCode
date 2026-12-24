@@ -36,7 +36,7 @@ function getApiBaseUrl(hostname?: string | null): string {
 
 let pendingToken: Promise<string | null> | null = null;
 
-interface FetchOptions extends RequestInit { requireAuth?: boolean; }
+interface FetchOptions extends RequestInit { requireAuth?: boolean; requireVerifiedAuth?: boolean; }
 
 async function requestToken(): Promise<string | null> {
   if (pendingToken) return pendingToken;
@@ -135,7 +135,7 @@ export class ApiError extends Error {
 }
 
 export async function fetchApi(endpoint: string, options: FetchOptions = {}) {
-  const { requireAuth = true, headers: customHeaders, ...restOptions } = options;
+  const { requireAuth = true, requireVerifiedAuth = false, headers: customHeaders, ...restOptions } = options;
   
   const headers = new Headers(customHeaders);
   
@@ -145,11 +145,20 @@ export async function fetchApi(endpoint: string, options: FetchOptions = {}) {
   }
 
   // Inject authentication token seamlessly
-  if (requireAuth) {
-    const token = await getApiToken(restOptions.signal);
-    if (token) {
-      headers.set('Authorization', `Bearer ${token}`);
+  if (requireAuth || requireVerifiedAuth) {
+    let token = await getApiToken(restOptions.signal);
+    // For explicitly protected actions only, fail closed before sending the
+    // request if the session-token service cannot supply a usable token.
+    const usable = (value:unknown):value is string => typeof value==='string' && /^[A-Za-z0-9._~+\/-]+=*$/.test(value) && value.length<=8192;
+    if(requireVerifiedAuth){
+      headers.delete('Authorization');
+      if(!usable(token)){
+        await waitForRetry(200,restOptions.signal);
+        token=await getApiToken(restOptions.signal);
+      }
+      if(!usable(token))throw new ApiError('Could not verify your member session. Reconnect your account before running.',401,{code:'MEMBER_TOKEN_UNAVAILABLE'});
     }
+    if (token) headers.set('Authorization', `Bearer ${token}`);
   }
 
   // Ensure endpoint format is clean

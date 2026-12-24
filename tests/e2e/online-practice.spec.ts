@@ -24,11 +24,18 @@ test('explicit consent for each external run; changing source invalidates consen
   await expect(region.getByText(/365 days/)).toBeVisible();
   const consent=region.getByRole('checkbox',{name:/I consent to sending/});
   const run=region.getByRole('button',{name:'Run practice (external)'});
-  await expect(run).toBeInViewport();
+  await page.getByRole('link',{name:'External practice ↓'}).click();
+  await expect(run).toBeVisible();
   await run.click();
   await expect(region.getByRole('alert')).toHaveText('Enter source code in the main code editor, not in program input.');
   expect(calls).toHaveLength(0);
+  await page.getByLabel('Language',{exact:true}).selectOption('cpp');
   await source.fill('print(1)');
+  await expect(page.getByRole('button',{name:'Switch to Python'})).toBeVisible();
+  await page.getByRole('button',{name:'Switch to Python'}).click();
+  await expect(page.getByLabel('Language',{exact:true})).toHaveValue('python');
+  await expect(source).toHaveValue('print(1)');
+  expect(calls).toHaveLength(0);
   const primary=page.getByRole('button',{name:/Run All Tests \(DivineCode judge\)/});
   await primary.click();
   await expect(page.getByText('Fixture judge unavailable',{exact:true})).toBeVisible();
@@ -53,4 +60,35 @@ test('explicit consent for each external run; changing source invalidates consen
   expect(primaryCalls).toBe(1);
   await expect(primary).toBeVisible();
   await source.fill('print(99)');await expect(region.getByText('Ungraded external result',{exact:true})).toHaveCount(0);
+});
+
+test('expired external member session offers a GET-only recheck and requires fresh consent',async({page})=>{
+ await page.addInitScript(()=>Reflect.deleteProperty(Navigator.prototype,'serviceWorker'));
+ await page.route('https://**/*',r=>r.abort());
+ await page.route('**/api/auth/session',r=>r.fulfill({json:{user:{id:'fixture',email:'member@example.invalid'},expires:'2099-01-01T00:00:00Z'}}));
+ let tokens=0,gets=0,posts=0;
+ await page.route('**/api/auth/api-token',r=>{tokens++;return r.fulfill({json:{token:'fixture-token'}});});
+ await page.route('http://localhost:4000/**',r=>r.fulfill({headers,json:{}}));
+ await page.route('**/api/v2/submissions/online-practice',r=>{
+   if(r.request().method()==='OPTIONS')return r.fulfill({headers,status:204});
+   if(r.request().method()==='GET'){gets++;return r.fulfill({headers,json:{enabled:true}});}
+   posts++;expect(r.request().headers()['authorization']).toBe('Bearer fixture-token');
+   if(posts===1)return r.fulfill({headers,status:401,json:{error:'Sign in to use optional external practice.'}});
+   return r.fulfill({headers,json:{provider:'OnlineCompiler.io',judged:false,compiler:'python-3.14',status:'completed',stdout:'42',stderr:'',exitCode:0,signal:null,truncated:false}});
+ });
+ await page.goto('/judge');
+ await page.getByLabel('Language',{exact:true}).selectOption('python');
+ await page.getByRole('textbox',{name:'Source code'}).fill('print(6*7)');
+ const region=page.getByRole('region',{name:'Optional external practice runner'});
+ const consent=region.getByRole('checkbox',{name:/I consent to sending/});
+ const run=region.getByRole('button',{name:'Run practice (external)'});
+ await consent.check();await run.click();
+ await expect(region.getByText(/Member session could not be verified/)).toBeVisible();
+ expect(posts).toBe(1);await expect(region.getByRole('link',{name:'Sign in again'})).toHaveAttribute('href','/signin?next=judge');
+ await region.getByRole('button',{name:'Recheck connection'}).click();
+ await expect(consent).not.toBeChecked();expect(gets).toBeGreaterThanOrEqual(2);expect(posts).toBe(1);
+ await expect(page.getByRole('textbox',{name:'Source code'})).toHaveValue('print(6*7)');
+ await consent.check();await run.click();
+ await expect(region.getByText('Ungraded external result',{exact:true})).toBeVisible();
+ expect(posts).toBe(2);expect(tokens).toBeGreaterThanOrEqual(2);
 });
