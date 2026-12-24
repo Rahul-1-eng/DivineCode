@@ -1472,6 +1472,7 @@ model IsolatedJudgeBatch {
   finishedAt DateTime? @db.Timestamptz(3)
   submission Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
   cases IsolatedJudgeCase[]
+  handoff IsolatedJudgeHandoff?
 }
 
 model IsolatedJudgeCase {
@@ -1504,4 +1505,13 @@ model IsolatedJudgeReadiness {
   readyUntil DateTime @db.Timestamptz(3)
 
   @@id([poolKey, workerId])
+}
+
+// Review-only handoff ownership and durable post-finalization effects.
+model IsolatedJudgeHandoff {
+  submissionId String @id
+  testcaseIds Json
+  finalizedAt DateTime? @db.Timestamptz(3)
+  effectsAt DateTime? @db.Timestamptz(3)
+  batch IsolatedJudgeBatch @relation(fields: [submissionId], references: [submissionId], onDelete: Cascade)
 }
