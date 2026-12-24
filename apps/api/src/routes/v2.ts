@@ -1,3 +1,4 @@
+import {getProblemRedirect} from './problemRedirectRoutes';
 import {announceContestDiscovery} from '../modules/contests/publicDiscovery';
 import {incidentRouter} from './incidentRoutes';
 import { resumeRouter } from './resumeRoutes';
@@ -5,13 +6,12 @@ import { learningRouter } from './learningRoutes';
 import { competitionRouter } from './competitionRoutes';
 import { trainingRouter } from './trainingRoutes';
 import { upcomingContests } from '../modules/external-sync/contestSchedule';
-import { catalogQuery, filterCatalog, getCodeforcesCatalog, resolveCatalogProblems, catalogContestInput, cachedCodeforcesRatings } from '../modules/external-sync/codeforcesCatalog';
+import { catalogQuery, filterCatalog, getCodeforcesCatalog, resolveCatalogProblems, catalogContestInput } from '../modules/external-sync/codeforcesCatalog';
 import rateLimit from 'express-rate-limit';
 import { projectMentorRouter } from './projectMentorRoutes';
 import { questionImageRouter } from './questionImageRoutes';
 import {contestCoverRouter} from './contestCoverRoutes';
 import {coverMember,parseContestCoverInput} from '../modules/contests/contestCoverService';
-import {problemDifficulty} from '../modules/ratings/problemDifficulty';
 // apps/api/src/routes/v2.ts
 import { Express, NextFunction, Request, Response, Router } from 'express';
 import { Server } from 'socket.io';
@@ -52,7 +52,6 @@ import { scrapeProblemFromUrl } from '../modules/external-sync/problemScraper';
 import { ContestStatus } from '@prisma/client';
 import axios from 'axios';
 import { validateExternalProblemUrl, externalFetchOptions } from '../utils/externalProblemUrl';
-import { publicTestcases } from '../utils/publicProblemData';
 import { safeProblemHtml } from '../utils/safeProblemHtml';
 import {validateAuthoredProblemImage} from '../utils/authoredProblemImage';
 import { z } from 'zod';
@@ -786,6 +785,7 @@ export function mountV2Routes(app: Express, io: Server) {
 
   // Fully resolve Viewer Identity so Owner Controls are enabled on the GET route!
   router.get('/contests', asyncRoute(async (req, res) => {
+    res.set('Cache-Control','private, no-store');
     const viewer = await resolvedViewerFromRequest(req);
     const contests = await listContestsV2();
     res.json(contests.map(c => sanitizeContestForViewer(c, viewer)));
@@ -894,6 +894,7 @@ export function mountV2Routes(app: Express, io: Server) {
 
   // Fully resolve Viewer Identity so Owner Controls are enabled on the GET route!
   router.get('/contests/:id', asyncRoute(async (req, res) => {
+    res.set('Cache-Control','private, no-store');
     const viewer = await resolvedViewerFromRequest(req);
     const contest = await loadContestForViewer(req.params.id);
     if (!contest) throw new Error('Contest not found');
@@ -1011,7 +1012,7 @@ export function mountV2Routes(app: Express, io: Server) {
 
       const problem = await prisma.problem.create({
         data: {
-          title: cleanTitle, description: cleanDescription, platform: 'DIVINECODE', source: 'INTERNAL', authorId:viewer.userId, problemCode: `CUSTOM-${Date.now()}`, visibility: 'PUBLIC',
+          title: cleanTitle, description: cleanDescription, platform: 'DIVINECODE', source: 'INTERNAL', authorId:viewer.userId, problemCode: `CUSTOM-${Date.now()}`, visibility: 'PRIVATE', isCommunity:false,
           testcases: { 
             create: customCases.map((c: any, i: number) => ({ 
               input: c.input, 
@@ -1195,104 +1196,7 @@ export function mountV2Routes(app: Express, io: Server) {
     res.json(result);
   }));
 
-  router.get('/problems/:id/redirect', asyncRoute(async (req, res) => {
-    const problem = await prisma.contestProblem.findUnique({
-      where: { id: req.params.id },
-      include: { problem: { include: { testcases: { where: { isPublic: true, type: 'SAMPLE' }, orderBy: {order:'asc'}, take: 30 } } },
-        interviewQuestion: true,
-        contest: { select: { createdById:true,status:true,startTime:true,endTime:true,hideProblemMetaDuringContest:true,participants:{select:{userId:true,isOfficial:true}} } } }
-    });
-
-    if (!problem) {
-      const aiProblem = await prisma.aiProblemDataset.findUnique({
-        where: { id: req.params.id }
-      });
-
-      if (aiProblem) {
-        const difficultyEvidence=problemDifficulty({difficulty:aiProblem.difficulty,platform:aiProblem.platform,url:aiProblem.originalUrl},cachedCodeforcesRatings());
-        return res.json({
-          rating:difficultyEvidence.rating,difficulty:difficultyEvidence.label,difficultyEvidence,
-          id: aiProblem.id,
-          title: aiProblem.title,
-          videoUrl: (aiProblem as any).videoUrl || null,
-          type: 'INTERNAL',
-          isMCQ: false,
-          platform: aiProblem.platform || 'DIVINECODE',
-          externalUrl: aiProblem.originalUrl || null,
-          customDescription: safeProblemHtml(aiProblem.descriptionHtml),
-          customTestCases: publicTestcases(aiProblem.testcases)
-        });
-      }
-
-      const baseProblem = await prisma.problem.findUnique({
-        where: { id: req.params.id },
-        include: { testcases: true }
-      });
-
-      if (baseProblem) {
-        const viewer=viewerFromRequest(req);
-        if(baseProblem.visibility!=='PUBLIC'&&viewer.userId!==baseProblem.authorId)return res.status(404).json({error:'Problem not found'});
-        const difficultyEvidence=problemDifficulty({rating:baseProblem.rating,platform:baseProblem.platform,url:baseProblem.url},cachedCodeforcesRatings());
-        return res.json({
-          rating:difficultyEvidence.rating,difficulty:difficultyEvidence.label,difficultyEvidence,
-          id: baseProblem.id,
-          title: baseProblem.title,
-          videoUrl: (baseProblem as any).videoUrl || null,
-          type: 'INTERNAL',
-          isMCQ: false,
-          platform: baseProblem.platform || 'DIVINECODE',
-          externalUrl: baseProblem.url || null,
-          customDescription: safeProblemHtml(baseProblem.description),
-          customTestCases: publicTestcases(baseProblem.testcases)
-        });
-      }
-
-      return res.status(404).json({ error: 'Problem not found' });
-    }
-
-    const viewer=viewerFromRequest(req), owner=!!viewer.userId&&viewer.userId===problem.contest.createdById;
-    const now=Date.now(), contest=problem.contest;
-    const ended=contest.status==='ENDED'||(contest.status!=='DRAFT'&&contest.status!=='CANCELLED'&&now>=contest.endTime.getTime());
-    const started=now>=contest.startTime.getTime()&&['RUNNING','FROZEN','SCHEDULED'].includes(contest.status);
-    const joined=!!viewer.userId&&contest.participants.some(p=>p.userId===viewer.userId&&p.isOfficial);
-    if(!owner&&(!ended&&(!started||!joined||problem.isLocked)))return res.status(403).json({error:'Contest problem is not available until you have access.'});
-    const showDifficulty=owner||ended||!contest.hideProblemMetaDuringContest;
-    const difficultyEvidence=problemDifficulty({rating:problem.isMCQ?null:problem.problem?.rating,difficulty:problem.interviewQuestion?.difficulty,platform:problem.platform,url:problem.externalUrl||problem.problem?.url},cachedCodeforcesRatings(),showDifficulty);
-    const attachedSamples=publicTestcases(problem.customTestCases);
-    const authoredImage=validateAuthoredProblemImage(problem.imageUrl);
-    if(authoredImage)res.set('Cache-Control','private, no-store');
-    const response: any = {
-      rating:difficultyEvidence.rating,difficulty:difficultyEvidence.label,difficultyEvidence,
-      id: problem.id,
-      title: problem.titleSnapshot,
-      type: problem.isMCQ ? 'MCQ' : problem.externalUrl ? 'EXTERNAL' : 'INTERNAL',
-      isMCQ: problem.isMCQ,
-      platform: problem.platform,
-      externalUrl: problem.externalUrl || null,
-      customDescription: safeProblemHtml(problem.customDescription || problem.problem?.description),
-      ...(authoredImage?{imageUrl:authoredImage}:{}),
-      customTestCases: attachedSamples.length?attachedSamples:publicTestcases(problem.problem?.testcases)
-    };
-
-    if (problem.isMCQ && problem.interviewQuestion) {
-      response.interviewQuestion = {
-        id: problem.interviewQuestion.id,
-        prompt: problem.interviewQuestion.prompt,
-        options: problem.interviewQuestion.options || [],
-        isMultiple: problem.interviewQuestion.isMultiple,
-        mcqTimeLimitSeconds: problem.mcqTimeLimitSeconds
-      };
-    }
-
-    if (problem.externalUrl && !problem.isMCQ) {
-      // A server-side HEAD request cannot establish browser/account access.
-      // The user opens the official site in their own browser, with no proxy.
-      try { response.redirectUrl=validateExternalProblemUrl(problem.externalUrl);response.requiresRedirect=true; }
-      catch { response.externalUrl=null;response.redirectUrl=null;response.requiresRedirect=false; }
-    }
-
-    res.json(response);
-  }));
+  router.get('/problems/:id/redirect',asyncRoute(getProblemRedirect));
 
   router.use((error: Error, _req: Request, res: Response, _next: NextFunction) => {
     res.status(statusFromError(error)).json({ ok: false, error: error.message || 'Unexpected V2 API error' });
