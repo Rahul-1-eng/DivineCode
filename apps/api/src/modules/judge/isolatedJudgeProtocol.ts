@@ -103,7 +103,7 @@ export function evaluateIsolatedReceipt(test:IsolatedCase,raw:unknown):IsolatedC
       if(raw.limitEvidence!=='memory'||raw.exitCode===0)return failure();
       verdict='MEMORY_LIMIT_EXCEEDED';message='Memory limit exceeded.';break;
     case 'OUTPUT_LIMIT':
-      if(raw.limitEvidence!=='output'||raw.outputComplete!==false||raw.exitCode===0)return failure();
+      if(raw.limitEvidence!=='output'||raw.outputComplete!==false)return failure();
       // The current Prisma Verdict enum has no OUTPUT_LIMIT_EXCEEDED.
       verdict='RUNTIME_ERROR';message='Output limit exceeded.';break;
     case 'RUNTIME_ERROR':

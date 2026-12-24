@@ -18,6 +18,10 @@ describe('review-only isolated judge contract',()=>{
     expect(c.request.requestDigest).not.toEqual(build({limits:{...defaultInput.limits,cpuMs:900}}).request.requestDigest);
     expect(build({expectedOutput:'other'}).request.requestDigest).toBe(c.request.requestDigest);
   });
+  it('matches the Python adapter golden UTF-8 request digest',()=>{
+    const c=build({sourceCode:'print(6*7)\n',limits:{cpuMs:1000,wallMs:3000,memoryKiB:65536,outputBytes:64000}});
+    expect(c.request.requestDigest).toBe('c19ca4ac670300475290baa7a97fd4a209e9316d26cf167928197348e2f2ea58');
+  });
   it('allows reviewed runtimes and rejects malformed or oversized inputs',()=>{
     expect(build({language:'cpp'}).request.runtime).toBe('gcc-13.3.0');
     for(const v of [{language:'java'},{jobId:'not-id'},{sourceCode:' '},{sourceCode:'é'.repeat(50001)},
@@ -49,6 +53,7 @@ describe('review-only isolated judge contract',()=>{
       [{status:'TIME_LIMIT',exitCode:null,signal:9,limitEvidence:'time'},'TIME_LIMIT_EXCEEDED'],
       [{status:'MEMORY_LIMIT',exitCode:null,signal:9,limitEvidence:'memory'},'MEMORY_LIMIT_EXCEEDED'],
       [{status:'OUTPUT_LIMIT',exitCode:null,signal:9,limitEvidence:'output',outputComplete:false},'RUNTIME_ERROR'],
+      [{status:'OUTPUT_LIMIT',exitCode:0,limitEvidence:'output',outputComplete:false},'RUNTIME_ERROR'],
       [{status:'RUNTIME_ERROR',exitCode:7},'RUNTIME_ERROR'],
       [{status:'RUNTIME_ERROR',exitCode:null,signal:9},'RUNTIME_ERROR']
     ] as const;
