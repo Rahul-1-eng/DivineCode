@@ -11,7 +11,6 @@ export default function Connection(){
   const [checks,set]=useState<Check[]>([]);
   const [retry,again]=useState(0);
   useEffect(()=>{
-    if(status==='loading')return;
     const controller=new AbortController();
     let active=true;
     const timer=setTimeout(()=>controller.abort(),20000);
@@ -42,15 +41,15 @@ export default function Connection(){
       };
       await Promise.all([
         check('/api/v2/release','API release',data=>{
-          const ok=data.app==='DivineCode'&&data.contract>=7&&required.every(k=>data.features?.includes(k));
+          const ok=data?.app==='DivineCode'&&Number.isInteger(data.contract)&&data.contract>=7&&Array.isArray(data.features)&&required.every(k=>data.features.includes(k));
           const web=process.env.NEXT_PUBLIC_WEB_REVISION;
-          const mismatch=web&&data.revision&&web!==data.revision;
+          const mismatch=web&&typeof data.revision==='string'&&web.slice(0,8).toLowerCase()!==data.revision.slice(0,8).toLowerCase();
           const value=ok?'Compatible · '+(data.revision||'revision unavailable')+
-            (mismatch?' · Website and API builds differ. Verify the deployed versions.':''):
-            'This site needs release 7 with practice grading and home activity. Check the API deployment.';
+            (mismatch?' · Different build revisions; the required API contract is supported.':''):
+            'API contract mismatch. This website requires contract 7 and all listed features. Check the API deployment.';
           return {label:'API release',ok,value};
         }),
-        check('/health','Service health',data=>({label:'Service health',ok:data.status==='ok',value:data.status==='ok'?'Database, Redis and queue responded.':'Check API dependencies.'})),
+        check('/health','Service health',data=>({label:'Service health',ok:data.status==='ok',value:data.status==='ok'?'Database, Redis and queue responded. Execution provider / official judge not tested.':'Check API dependencies. Execution provider / official judge not tested.'})),
         status==='authenticated'?check('/api/v2/recruiter/entitlement','Interview access',data=>{
           const label='Interview access';
           if(!data?.success)return {label,ok:false,value:'Unexpected response.'};
@@ -58,7 +57,7 @@ export default function Connection(){
           if(data.isAdmin||data.phoneVerified)return {label,ok:true,value:'Account recognised. Pricing and offers are available.'};
           if(data.otpChannel!=='SMS')return {label,ok:false,value:'Account recognised. SMS is unavailable for starter coins and free offers. You can still warm up.'};
           return {label,ok:true,value:'Account recognised. SMS is configured. Verify your phone during setup for eligible offers.'};
-        },true):publish({label:'Interview access',value:'Sign in to check your account.'})
+        },true):publish({label:'Interview access',value:status==='loading'?'Checking sign-in; public diagnostics do not require it.':'Sign in to check your account.'})
       ]);
       clearTimeout(timer);
     }
@@ -73,7 +72,7 @@ export default function Connection(){
     <section aria-live="polite">{!checks.length?'Checking the API…':checks.map(c=>
       <article key={c.label}><strong>{c.label}{c.ms!==undefined&&<small>{c.ms} ms</small>}</strong><span>{c.ok===false?'Check · ':c.ok?'✓ ':''}{c.value}</span></article>)}</section>
     <button disabled={!checks.length||checks.some(c=>c.pending)} onClick={()=>{set([]);again(n=>n+1)}}>Check again</button>
-    <p>Timings include the network trip from this browser. This checks connectivity and release support. AI providers, SMS delivery and judging jobs require separate tests.</p>
+    <p>Timings include the network trip from this browser. This checks connectivity and release support. Different website/API build revisions are normal when the supported contract matches. Database, Redis and queue health does not verify code execution providers or official judges. AI providers, SMS delivery and judging jobs require separate tests.</p>
     <Link href="/recruiter/warmup">Free interview warm-up</Link> · <Link href="/training">Daily practice</Link> · <Link href="/recruiter">Mock interview</Link> · <Link href="/incident-room">Incident room</Link>
     <style jsx>{`
       main{max-width:720px;margin:auto;padding:80px 22px;line-height:1.6;color:var(--text-main)}

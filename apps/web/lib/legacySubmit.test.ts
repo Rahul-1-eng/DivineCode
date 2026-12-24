@@ -1,0 +1,33 @@
+import {submitIds,submitEligibility,mcqTimerSeconds,mcqSelection,validLegacyPayload} from './legacySubmit';
+const now=Date.parse('2090-01-01T00:15:00Z');
+const active={status:'RUNNING',startTime:'2090-01-01T00:00:00Z',endTime:'2090-01-01T01:00:00Z',viewerMember:{id:'member',isOfficial:true},canManage:false};
+test('legacy submit gate mirrors server participant, schedule, lock and handoff rules',()=>{
+ expect(submitIds('contest','problem')).toEqual({contestId:'contest',problemId:'problem'});
+ for(const bad of [undefined,[],['contest'],'','../contest','x'.repeat(161)])expect(submitIds(bad,'problem')).toBeNull();
+ expect(submitEligibility(active,{},true,now)).toBe('');
+ expect(submitEligibility(active,{},false,now)).toMatch(/Sign in/);
+ expect(submitEligibility({...active,viewerMember:null},{},true,now)).toMatch(/Register/);
+ expect(submitEligibility({...active,viewerMember:{id:'pending',isOfficial:false}},{},true,now)).toMatch(/approval/);
+ expect(submitEligibility({...active,createdById:'owner-account',viewerMember:{id:'owner',userId:'owner-account',isOfficial:false},canManage:true},{isLocked:true},true,now)).toBe('');
+ expect(submitEligibility(active,{isLocked:true},true,now)).toMatch(/locked/);
+ expect(submitEligibility({...active,canManage:true,viewerMember:{id:'manager',userId:'different',isOfficial:false},createdById:'owner-account'},{},true,now)).toMatch(/approval/);
+ expect(submitEligibility({...active,canManage:true,viewerMember:{id:'manager',userId:'different',isOfficial:true},createdById:'owner-account'},{isLocked:true},true,now)).toMatch(/locked/);
+ expect(submitEligibility(active,{requiresRedirect:true},true,now)).toMatch(/official/);
+ expect(submitEligibility(active,{},true,now-3600000)).toMatch(/starts/);
+ expect(submitEligibility(active,{},true,now+3600000)).toMatch(/closed/);
+ expect(submitEligibility({...active,endTime:'invalid'},{},true,now)).toMatch(/verified/);
+});
+test('supported programming languages and multi-answer expiry payload are bounded',()=>{
+ expect(validLegacyPayload('print(1)','python',false,[],0)).toBe(true);
+ expect(validLegacyPayload('','cpp',false,[],0)).toBe(false);
+ expect(validLegacyPayload('print(1)','unknown',false,[],0)).toBe(false);
+ expect(validLegacyPayload('', 'mcq',true,[],4)).toBe(false);
+ expect(validLegacyPayload('', 'mcq',true,[],4,true)).toBe(true);
+ expect(validLegacyPayload('', 'mcq',true,[1,2],4)).toBe(true);
+ expect(validLegacyPayload('', 'mcq',true,[4],4)).toBe(false);
+ expect(mcqSelection([1],2,true)).toEqual([1,2]);
+ expect(mcqSelection([1],1,true)).toEqual([]);
+ expect(mcqSelection([1],2,false)).toEqual([2]);
+ expect(mcqTimerSeconds({mcqTimeLimitSeconds:45})).toBe(45);
+ expect(mcqTimerSeconds({mcqTimeLimitSeconds:0})).toBe(120);
+});

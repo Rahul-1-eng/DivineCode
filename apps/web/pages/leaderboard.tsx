@@ -23,18 +23,21 @@ export default function Leaderboard() {
   const router = useRouter();
   const [users, setUsers] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error,setError]=useState(''),[retry,setRetry]=useState(0);
 
-  useEffect(() => {
-    fetchApi('/api/v2/leaderboard', { requireAuth: false })
-      .then(data => {
-        setUsers(data);
-        setLoading(false);
+  useEffect(()=>{
+    const controller=new AbortController();
+    let active=true;setLoading(true);setError('');
+    const timeout=setTimeout(()=>controller.abort(),20000);
+    fetchApi('/api/v2/leaderboard',{requireAuth:false,signal:controller.signal,cache:'no-store'})
+      .then(data=>{
+        if(!Array.isArray(data)||data.some(u=>!u||typeof u.id!=='string'||typeof u.rating!=='number'||!Number.isFinite(u.rating)||typeof u._count?.submissions!=='number'||typeof u._count?.contestParticipants!=='number'))throw Error('Unexpected leaderboard response.');
+        if(active)setUsers(data);
       })
-      .catch(err => {
-        console.error("Failed to load leaderboard", err);
-        setLoading(false);
-      });
-  }, []);
+      .catch(e=>{if(active)setError(controller.signal.aborted?'The leaderboard took too long to respond.':e.message||'The leaderboard is unavailable.');})
+      .finally(()=>{clearTimeout(timeout);if(active)setLoading(false);});
+    return()=>{active=false;clearTimeout(timeout);controller.abort();};
+  },[retry]);
 
   return (
     <div style={{ minHeight: '100vh', background: 'var(--bg-main-gradient)', backgroundColor: 'var(--bg-main)', color: 'var(--text-main)', fontFamily: 'Inter, sans-serif', padding: 'clamp(20px, 5vw, 40px) clamp(16px, 4vw, 20px)' }}>
@@ -59,7 +62,9 @@ export default function Leaderboard() {
         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} style={{ background: 'var(--bg-panel)', backdropFilter: 'blur(12px)', border: '1px solid var(--border-color)', borderRadius: 16, overflow: 'hidden', boxShadow: 'var(--light-shadow, 0 25px 50px -12px rgba(0,0,0,0.2))' }}>
           
           {loading ? (
-            <div style={{ padding: '60px', textAlign: 'center', color: 'var(--text-muted)' }}>Calculating global standings...</div>
+            <div role="status" style={{ padding: '60px', textAlign: 'center', color: 'var(--text-muted)' }}>Loading global standings…</div>
+          ) : error ? (
+            <div style={{padding:32,textAlign:'center'}}><h2>Standings unavailable</h2><p role="alert">{error}</p><button onClick={()=>setRetry(n=>n+1)} style={{padding:'10px 16px',borderRadius:8}}>Try again</button></div>
           ) : (
             <div style={{ overflowX: 'auto' }}>
               <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', minWidth: 600 }}>
@@ -75,7 +80,7 @@ export default function Leaderboard() {
                 <tbody>
                   {users.map((user, index) => {
                     const ratingColor = getRatingColor(user.rating);
-                    const hasUsername = Boolean(user.username && !user.username.startsWith('user_'));
+                    const hasUsername = Boolean(typeof user.username==='string' && user.username && !user.username.startsWith('user_'));
                     
                     return (
                       <motion.tr 
@@ -92,10 +97,10 @@ export default function Leaderboard() {
                         <td style={{ padding: '16px 24px' }}>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                             <div style={{ width: 32, height: 32, borderRadius: '50%', background: 'var(--bg-panel-solid)', border: `2px solid ${ratingColor}`, display: 'flex', justifyContent: 'center', alignItems: 'center', fontSize: 14, fontWeight: 'bold', color: ratingColor }}>
-                              {user.name?.charAt(0).toUpperCase()}
+                              {typeof user.name==='string'?user.name.charAt(0).toUpperCase():'?'}
                             </div>
                             <div>
-                              <div style={{ color: ratingColor, fontWeight: 600, fontSize: 15 }}>{user.name}</div>
+                              <div style={{ color: ratingColor, fontWeight: 600, fontSize: 15 }}>{typeof user.name==='string'?user.name:'Coder'}</div>
                               <div style={{ color: 'var(--text-muted)', fontSize: 13 }}>
                                 {hasUsername ? `@${user.username}` : <span style={{ fontStyle: 'italic' }}>Handle not claimed</span>}
                               </div>
