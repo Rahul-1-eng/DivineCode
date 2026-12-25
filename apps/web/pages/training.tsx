@@ -14,6 +14,8 @@ import { Choices, Entry, localDay, Notebook, notebookKey, problemUrl, readNotebo
 import { CatalogProblem, LABELS, TOPICS } from '../components/ProblemCatalog';
 import Skyline from '../components/Skyline';
 import css from '../components/Training.module.css';
+import {WorkshopSession,WorkshopShare} from '../components/Workshop';
+import {workshopMinutes,workshopMatches,type WorkshopMinutes} from '../lib/workshop';
 
 const tabs = ['Today','Retry','Saved','Review'] as const;
 type Tab = typeof tabs[number];
@@ -26,10 +28,11 @@ export default function Training() {
   const storage = notebookKey(session?.user);
   const topic=router.query.topic;
   const preset=!ids && typeof topic==='string' && TOPICS.includes(topic)?topic:'';
-  return <Workspace preset={preset} key={storage+'/'+ids+'/'+preset} storage={storage} signedIn={!!session} ids={ids} review={router.query.view==='review'}/>;
+  const workshop=ids?workshopMinutes(router.query.workshop):undefined;
+  return <Workspace preset={preset} key={storage+'/'+ids+'/'+preset+'/'+(workshop||'')} storage={storage} signedIn={!!session} ids={ids} workshop={workshop} review={router.query.view==='review'}/>;
 }
 
-function Workspace({storage, signedIn, ids, review, preset}:{preset:string; storage:string; signedIn:boolean; ids:string; review:boolean}) {
+function Workspace({storage, signedIn, ids, review, preset, workshop}:{preset:string; storage:string; signedIn:boolean; ids:string; review:boolean;workshop?:WorkshopMinutes}) {
   const [book,setBook] = useState(() => readNotebook(storage));
   const [evidence,setEvidence]=useState<Report>();
   const evidenceRows=useMemo(()=>evidence?[...evidence.topics,...evidence.focus]:undefined,[evidence]);
@@ -135,6 +138,7 @@ function Workspace({storage, signedIn, ids, review, preset}:{preset:string; stor
       </div>
       <Skyline hour={now.getHours()+now.getMinutes()/60} progress={total ? done/total : 0}/>
     </header>
+    {workshop && data && (workshopMatches(ids,data.problems.map(p=>p.id))?<WorkshopSession storage={storage} ids={ids} minutes={workshop} done={done} total={total}/>:<p role="alert">Workshop timer unavailable: the catalog could not resolve the exact shared set. You can still practice available problems.</p>)}
     {!ids && <LearningCompass book={book} data={data} evidence={evidenceRows} storage={storage} today={today} signedIn={signedIn} busy={busy} start={(topic,target,size)=>{build({...options,topic,target,size});document.getElementById('practice-problems')?.scrollIntoView({block:'start'});}} review={()=>{setTab('Review');document.getElementById('practice-problems')?.scrollIntoView({block:'start'});}}/>}
     {signedIn && !ids && <SkillPassport onEvidence={setEvidence}/>}
     {!ids && <Coach book={book} data={data} start={(topic,target,size)=>build({...options,topic,target,size})}/>}
@@ -173,6 +177,7 @@ function Workspace({storage, signedIn, ids, review, preset}:{preset:string; stor
           {!ids && tab==='Today' && <button disabled={busy} onClick={()=>load({...book.choices,round:(book.choices.round+1)%10000},true)}>Different problems</button>}
           {problems.length>26 && <small>Links use the first 26 problems.</small>}
         </div>}
+        {tab==='Today' && problems.length>0 && !busy && !error && !workshop && <WorkshopShare key={selection} selection={selection}/>}
         {!problems.length && !busy && (!error || tab==='Saved'||tab==='Review') && <p className={css.empty}>
           {tab==='Review'?'Schedule a review on a problem to return to it tomorrow.':tab==='Saved'?'Save a problem to keep it here.':tab==='Retry'?
             signedIn?'No missed problems found in your recent synced submissions.':'Sign in to revisit missed problems from finished contests.':

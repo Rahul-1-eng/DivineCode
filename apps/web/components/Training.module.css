@@ -62,3 +62,12 @@
 .banner{position:relative}.banner:before{content:"";position:absolute;inset:0 0 auto;height:3px;background:var(--dc-line);z-index:1}
 .wrap button,.wrap select{min-height:44px}
 .wrap button.primary{background:var(--accent-primary);color:var(--on-accent,#062433);border-color:transparent}
+.workshop{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.85fr);gap:20px;align-items:center;padding:clamp(16px,3vw,30px);margin-bottom:20px;background:var(--bg-panel-solid);border:1px solid var(--dc-edge);border-radius:22px;box-shadow:var(--dc-lift)}
+.workshop h2{margin:6px 0;font-size:clamp(24px,3vw,36px);letter-spacing:-.04em;line-height:1.2}
+.workshop progress{accent-color:var(--link);width:100%;height:9px}
+.workshopTimer{background:var(--bg-card);border:1px solid var(--border-color);border-radius:16px;padding:16px;min-width:0}
+.workshopTime{font-size:clamp(32px,6vw,48px);font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:-.04em;color:var(--text-main)}
+.workshopShare{border:1px solid var(--border-color);background:var(--bg-card);border-radius:12px;padding:12px;margin-top:16px}
+.workshopShare summary{color:var(--link)}
+.workshopShare .actions{align-items:flex-end}
+@media(max-width:620px){.workshop{grid-template-columns:minmax(0,1fr)}}
