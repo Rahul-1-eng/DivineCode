@@ -67,3 +67,16 @@ jobs:
       - run: npm exec --workspace apps/api -- jest --runInBand --forceExit
       - run: npm run test:web
       - run: npm run build --workspace apps/web
+      - name: Test timed practice workshop on desktop and mobile
+        if: github.event_name == 'pull_request'
+        env:
+          NEXTAUTH_URL: http://localhost:3000
+          NEXTAUTH_SECRET: local-workshop-fixture-only
+          NEXT_PUBLIC_API_BASE_URL: http://localhost:4000
+        run: |
+          npx playwright install --with-deps chromium
+          npm run start --workspace apps/web -- --port 3000 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          curl --fail --retry 15 --retry-connrefused --retry-delay 2 http://localhost:3000/training -o /dev/null
+          npx playwright test tests/e2e/workshop.spec.ts --workers=1
