@@ -7,7 +7,8 @@ import AppearanceSettings from '../components/AppearanceSettings';
 import { CSSProperties, useEffect, useState } from 'react';
 import { signOut, useSession } from 'next-auth/react';
 import toast from 'react-hot-toast'; // Add this import
-import { fetchApi } from '../lib/api';
+import { ApiError,fetchApi,fetchApiWithRetry } from '../lib/api';
+import type {Session} from 'next-auth';
 
 const EloGraph = ({ history }: { history: any[] }) => {
   if (!history || history.length < 1) {
@@ -97,9 +98,17 @@ const TopicRadarChart = ({ data }: { data: { subject: string, score: number }[] 
 };
 
 export default function ProfilePage() {
-  const { data: session, status } = useSession();
+  const { data:session,status }=useSession();
+  const key=status==='authenticated' ? JSON.stringify([session?.user?.email,(session?.user as {id?:string}|undefined)?.id]) : status;
+  return <ProfileWorkspace key={key} session={session} status={status}/>;
+}
+
+function ProfileWorkspace({session,status}:{session:Session|null;status:'authenticated'|'unauthenticated'|'loading'}) {
   const [userData, setUserData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError,setLoadError]=useState('');
+  const [authError,setAuthError]=useState(false);
+  const [retry,setRetry]=useState(0);
 
   const [divineCodeUsername, setDivineCodeUsername] = useState('');
   const [cfHandle, setCfHandle] = useState('');
@@ -119,29 +128,34 @@ export default function ProfilePage() {
   const [newPassword, setNewPassword] = useState('');
   const [pwMessage, setPwMessage] = useState({ text: '', type: '' });
 
-  useEffect(() => { 
-    if (status === 'loading') return;
-    if (status !== 'authenticated' || !session?.user?.email) {
-      setLoading(false);
-      return;
-    }
-
-    fetchApi('/api/v2/profile/me')
-      .then(data => {
+  useEffect(() => {
+    if(status==='loading')return;
+    setUserData(null);
+    setLoadError('');
+    setAuthError(false);
+    if(status!=='authenticated'||!session?.user?.email){setLoading(false);return;}
+    const controller=new AbortController();
+    setLoading(true);
+    fetchApiWithRetry('/api/v2/profile/me',{signal:controller.signal,requireVerifiedAuth:true},{maxAttempts:3,timeoutMs:20000,initialDelayMs:2000,maxDelayMs:4000})
+      .then(data=>{
+        if(controller.signal.aborted)return;
+        if(!data||typeof data.username!=='string'||!data.username.trim())throw new Error('Unexpected profile response');
         setUserData(data);
-        if (data.username) setDivineCodeUsername(data.username);
-        
-        const cf = data.externalHandles?.find((h: any) => h.platform === 'CODEFORCES');
-        const lc = data.externalHandles?.find((h: any) => h.platform === 'LEETCODE');
-        if (cf) setCfHandle(cf.handle);
-        if (lc) setLcHandle(lc.handle);
-        setLoading(false);
+        setDivineCodeUsername(data.username);
+        const handles=Array.isArray(data.externalHandles)?data.externalHandles:[];
+        setCfHandle(handles.find((h:any)=>h.platform==='CODEFORCES')?.handle||'');
+        setLcHandle(handles.find((h:any)=>h.platform==='LEETCODE')?.handle||'');
       })
-      .catch((err) => {
-        console.error("Failed to fetch profile", err);
-        setLoading(false);
-      });
-  }, [status, session]);
+      .catch(error=>{
+        if(controller.signal.aborted)return;
+        const identity=error instanceof ApiError&&(error.status===401||error.status===403);
+        setAuthError(identity);
+        setLoadError(identity?'Your session could not be verified. Sign in again with your existing account.':
+          'We couldn’t load your ratings or activity after reconnecting. Your profile has not been changed.');
+      })
+      .finally(()=>{if(!controller.signal.aborted)setLoading(false);});
+    return()=>controller.abort();
+  },[status,session?.user?.email,retry]);
 
  async function handleAnalyzeWeaknesses() {
   setIsAnalyzing(true);
@@ -247,8 +261,12 @@ export default function ProfilePage() {
   if (!userData) return <main style={page}>
     <section style={{...card,maxWidth:500,margin:'12vh auto'}}>
       <h1>Profile unavailable</h1>
-      <p>We couldn’t load your ratings or activity.</p>
-      <button style={primary} onClick={()=>window.location.reload()}>Try again</button>
+      <p role="alert">{loadError||'We couldn’t load your ratings or activity.'}</p>
+      <div style={{display:'flex',gap:10,flexWrap:'wrap'}}>
+        <button style={primary} onClick={()=>setRetry(n=>n+1)}>Try again</button>
+        {authError&&<a href="/signin" style={ghost}>Sign in again</a>}
+        <a href="/status" style={ghost}>Connection check</a>
+      </div>
     </section>
   </main>;
   return (

@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'apps/web/pages/index.tsx'
+      - 'apps/web/pages/profile.tsx'
       - 'apps/web/lib/homeActivity*'
       - 'apps/web/lib/api.ts'
       - 'tests/e2e/home-activity-recovery.spec.ts'

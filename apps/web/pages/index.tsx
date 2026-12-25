@@ -404,7 +404,7 @@ export default function Home() {
                 ) : session ? (
                   <div style={{ background: 'var(--bg-panel)', borderRadius: 24, padding: 'clamp(20px, 4vw, 32px)', border: '1px solid var(--border-color)', textAlign: 'center' }}>
                     {profileError ? (
-                      <p role="alert" style={{ color: 'var(--tone-danger, #ef4444)', fontSize: 'clamp(12px, 2vw, 14px)', margin: 0 }}>{profileError} <button onClick={()=>retry(n=>n+1)} style={{cursor:'pointer',color:'var(--accent-primary)',border:0,background:'none'}}>Try again</button></p>
+                      <p role="alert" style={{ color: 'var(--tone-danger, #ef4444)', fontSize: 'clamp(12px, 2vw, 14px)', margin: 0 }}>{profileError} <button onClick={()=>retry(n=>n+1)} style={{cursor:'pointer',color:'var(--accent-primary)',border:0,background:'none'}}>Try again</button> {profileError.startsWith('Your activity session')&&<Link href="/signin" prefetch={false}>Sign in again</Link>} <Link href="/status" prefetch={false}>Connection check</Link></p>
                     ) : (
                       <p role="status" style={{ color: 'var(--text-muted)', fontSize: 'clamp(12px, 2vw, 14px)', margin: 0 }}>{profileSlow?'Still connecting to your activity. Temporary service outages are retried automatically.':'Loading your activity…'}</p>
                     )}

@@ -47,3 +47,31 @@ test('unavailable bridge never sends an anonymous private profile request',async
   await expect(page.getByRole('alert').filter({hasText:'Your activity session could not be verified'})).toBeVisible();
   expect(requests).toBe(0);
 });
+
+test('full profile explains rejected session and offers existing account sign-in',async({page})=>{
+  let requests=0;
+  await page.route('**/api/v2/profile/me',r=>{
+    if(r.request().method()==='OPTIONS')return r.fulfill({headers});
+    requests++;
+    return r.fulfill({headers,status:401,json:{error:'Invalid session'}});
+  });
+  await page.goto('/profile');
+  await expect(page.getByRole('heading',{name:'Profile unavailable'})).toBeVisible();
+  await expect(page.getByRole('alert')).toContainText('Your session could not be verified');
+  await expect(page.getByRole('link',{name:'Sign in again'})).toHaveAttribute('href','/signin');
+  await expect(page.getByRole('link',{name:'Connection check'})).toHaveAttribute('href','/status');
+  expect(requests).toBe(1);
+});
+test('full profile recovers a transient request with verified auth',async({page})=>{
+  let requests=0;
+  await page.route('**/api/v2/profile/me',r=>{
+    if(r.request().method()==='OPTIONS')return r.fulfill({headers});
+    requests++;
+    expect(r.request().headers().authorization).toBe('Bearer fixture-only');
+    return requests===1?r.fulfill({headers,status:503,json:{error:'Starting'}}):r.fulfill({headers,json:{...profile,externalHandles:[],ratingHistory:[],activityLog:[],matchHistory:[],topicMastery:[],submissions:[],stats:{totalAccepted:4,accuracy:80}}});
+  });
+  await page.goto('/profile');
+  await expect(page.getByText('1276',{exact:true})).toBeVisible({timeout:20000});
+  expect(requests).toBe(2);
+  await expect(page.getByRole('heading',{name:'Profile unavailable'})).toHaveCount(0);
+});
