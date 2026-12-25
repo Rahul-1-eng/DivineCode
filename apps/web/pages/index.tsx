@@ -16,7 +16,8 @@ import NotificationBell from '../components/NotificationBell';
 import Today from '../components/Today';
 import MotivationPreview from '../components/MotivationPreview';
 import ProgressPath from '../components/ProgressPath';
-import { fetchApi } from '../lib/api';
+import { fetchApi,fetchApiWithRetry } from '../lib/api';
+import {homeActivityError,loadHomeActivity,type HomeDay} from '../lib/homeActivity';
 import { getLiveContestSummaries, LiveContestSummary } from '../lib/homeContests';
 
 const AnimatedBackground = dynamic(() => import('../components/AnimatedBackground'), { ssr: false });
@@ -36,31 +37,6 @@ const DAILY_QUOTES = [
   "Solve one problem two ways and compare the running times."
 ];
 
-type Activity = {date:string;count:number};
-const levelFor = (count:number) => count === 0 ? 0 : count === 1 ? 1 : count <= 3 ? 2 : count <= 5 ? 3 : 4;
-const transformSubmissionsToHeatmap = (submissions: any[]): any[] => {
-  if (!submissions || submissions.length === 0) {
-    return [];
-  }
-
-  const submissionsByDate: { [date: string]: number } = {};
-
-  submissions.forEach((submission: any) => {
-    if (submission.createdAt) {
-      const dateStr = new Date(submission.createdAt).toISOString().split('T')[0];
-      submissionsByDate[dateStr] = (submissionsByDate[dateStr] || 0) + 1;
-    }
-  });
-
-  const heatmapData = Object.entries(submissionsByDate).map(([date, count]) => ({
-    date,
-    count,
-    level: levelFor(count)
-  }));
-
-  return heatmapData;
-};
-
 export default function Home() {
   
   const { data: session, status } = useSession();
@@ -70,7 +46,8 @@ export default function Home() {
   const [refresh, retry] = useState(0);
   const [rankingState,setRankingState] = useState('Loading leaderboard…');
   const [profileError, setProfileError] = useState<string | null>(null);
-  const [heatmapData, setHeatmapData] = useState<any[]>([]);
+  const [heatmapData, setHeatmapData] = useState<HomeDay[]>([]);
+  const [profileSlow,setProfileSlow]=useState(false);
   const [heatmapLoading, setHeatmapLoading] = useState(false);
   const [topUsers, setTopUsers] = useState<any[]>([]);
   const [liveContests, setLiveContests] = useState<LiveContestSummary[]>([]);
@@ -127,13 +104,14 @@ export default function Home() {
   useEffect(() => {
     setProfile(null);
     setProfileError(null);
+    setProfileSlow(false);
     setHeatmapData([]);
     setTopUsers([]);
     if (!account) return;
     const controller = new AbortController();
     const {signal} = controller;
     setRankingState('Loading leaderboard…');
-    fetchApi('/api/v2/leaderboard/global',{requireAuth:false,signal})
+    fetchApiWithRetry('/api/v2/leaderboard/global',{requireAuth:false,signal},{maxAttempts:3,timeoutMs:20000,initialDelayMs:2000,maxDelayMs:4000})
       .then(data=>{
         if(signal.aborted)return;
         if(!Array.isArray(data))throw Error();
@@ -143,20 +121,16 @@ export default function Home() {
       .catch(()=>{if(!signal.aborted)setRankingState('Rankings are temporarily unavailable.');});
 
     setHeatmapLoading(true);
-    fetchApi('/api/v2/profile/me?view=home',{signal})
+    const slow=setTimeout(()=>{if(!signal.aborted)setProfileSlow(true);},5000);
+    loadHomeActivity(signal)
       .then(data=>{
         if(signal.aborted)return;
-        if(!data || Array.isArray(data))throw Error();
-        // Older APIs return the complete profile during rolling deployments.
-        const days=Array.isArray(data.activity)
-          ? data.activity.map((day:Activity)=>({...day,level:levelFor(day.count)}))
-          : transformSubmissionsToHeatmap(data.submissions);
-        setHeatmapData(days);
+        setHeatmapData(data.days);
         setProfile({owner:account,username:data.username,coins:data.coins,rating:data.rating});
       })
-      .catch(()=>{if(!signal.aborted)setProfileError('Could not load your activity.');})
-      .finally(()=>{if(!signal.aborted)setHeatmapLoading(false);});
-    return ()=>controller.abort();
+      .catch(error=>{if(!signal.aborted)setProfileError(homeActivityError(error));})
+      .finally(()=>{clearTimeout(slow);if(!signal.aborted){setHeatmapLoading(false);setProfileSlow(false);}});
+    return ()=>{clearTimeout(slow);controller.abort();};
   },[account,refresh]);
 
   return (
@@ -331,7 +305,7 @@ export default function Home() {
                 ) : profileError ? (
                   <span style={{ fontSize: '11px', color: 'var(--tone-danger, #ef4444)', padding: '6px 12px' }}>Activity unavailable</span>
                 ) : (
-                  <div className="skeleton-pulse" style={{ width: 100, height: 32, borderRadius: 999, background: 'var(--button-ghost-bg)' }} />
+                  profileSlow ? <span style={{fontSize:11,color:'var(--text-muted)'}}>Connecting…</span> : <div className="skeleton-pulse" style={{ width: 100, height: 32, borderRadius: 999, background: 'var(--button-ghost-bg)' }} />
                 )}
                 <Link href="/profile" prefetch={false} className="dc-login">{profile?.username?.startsWith('guest_')?'Guest profile':profile?.username || session.user?.name?.split(' ')[0] || 'Dashboard'}</Link>
               </div>
@@ -430,9 +404,9 @@ export default function Home() {
                 ) : session ? (
                   <div style={{ background: 'var(--bg-panel)', borderRadius: 24, padding: 'clamp(20px, 4vw, 32px)', border: '1px solid var(--border-color)', textAlign: 'center' }}>
                     {profileError ? (
-                      <p style={{ color: 'var(--tone-danger, #ef4444)', fontSize: 'clamp(12px, 2vw, 14px)', margin: 0 }}>{profileError} <button onClick={()=>retry(n=>n+1)} style={{cursor:'pointer',color:'var(--accent-primary)',border:0,background:'none'}}>Try again</button></p>
+                      <p role="alert" style={{ color: 'var(--tone-danger, #ef4444)', fontSize: 'clamp(12px, 2vw, 14px)', margin: 0 }}>{profileError} <button onClick={()=>retry(n=>n+1)} style={{cursor:'pointer',color:'var(--accent-primary)',border:0,background:'none'}}>Try again</button></p>
                     ) : (
-                      <p style={{ color: 'var(--text-muted)', fontSize: 'clamp(12px, 2vw, 14px)', margin: 0 }}>Loading your activity…</p>
+                      <p role="status" style={{ color: 'var(--text-muted)', fontSize: 'clamp(12px, 2vw, 14px)', margin: 0 }}>{profileSlow?'Still connecting to your activity. Temporary service outages are retried automatically.':'Loading your activity…'}</p>
                     )}
                   </div>
                 ) : null}
