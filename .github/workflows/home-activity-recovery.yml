@@ -1,0 +1,33 @@
+name: Home activity recovery
+on:
+  pull_request:
+    paths:
+      - 'apps/web/pages/index.tsx'
+      - 'apps/web/pages/profile.tsx'
+      - 'apps/web/lib/homeActivity*'
+      - 'apps/web/lib/api.ts'
+      - 'tests/e2e/home-activity-recovery.spec.ts'
+      - '.github/workflows/home-activity-recovery.yml'
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    env:
+      NEXTAUTH_URL: http://localhost:3000
+      NEXTAUTH_SECRET: local-home-activity-fixture-only
+      NEXT_PUBLIC_API_BASE_URL: http://localhost:4000
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: |
+          npm run dev --workspace apps/web -- --port 3000 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          curl --fail --retry 15 --retry-connrefused --retry-delay 2 --max-time 90 http://localhost:3000/ -o /dev/null
+          npx playwright test tests/e2e/home-activity-recovery.spec.ts --workers=1
