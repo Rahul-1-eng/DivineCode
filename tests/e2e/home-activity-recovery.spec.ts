@@ -57,7 +57,7 @@ test('full profile explains rejected session and offers existing account sign-in
   });
   await page.goto('/profile');
   await expect(page.getByRole('heading',{name:'Profile unavailable'})).toBeVisible();
-  await expect(page.getByRole('alert')).toContainText('Your session could not be verified');
+  await expect(page.getByRole('alert').filter({hasText:'Your session could not be verified'})).toBeVisible();
   await expect(page.getByRole('link',{name:'Sign in again'})).toHaveAttribute('href','/signin');
   await expect(page.getByRole('link',{name:'Connection check'})).toHaveAttribute('href','/status');
   expect(requests).toBe(1);
