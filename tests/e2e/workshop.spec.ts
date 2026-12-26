@@ -48,3 +48,36 @@ test('partial catalog refuses workshop timer while normal practice remains avail
   await expect(page.getByRole('timer')).toHaveCount(0);
   await expect(page.getByRole('article')).toHaveCount(2);
 });
+test('revisiting exact public set during outage preserves timer, then 404 invalidates cache',async({page})=>{
+  const setUrl='/training?set='+ids+'&workshop=15';
+  await page.goto(setUrl);
+  const box=page.getByRole('region',{name:'Workshop workspace'});
+  await expect(box).toBeVisible();
+  await box.getByRole('button',{name:'Start workshop timer'}).click();
+  await page.getByRole('button',{name:'Mark done'}).first().click();
+  await page.route('**/api/v2/training/set?**',r=>r.fulfill({status:503,headers,json:{error:'Catalog temporarily unavailable'}}));
+  await page.reload();
+  await expect(page.getByText('Saved public set · connection recovery')).toBeVisible();
+  await expect(box).toContainText('1 of 3 problems marked done');
+  await expect(box.getByRole('button',{name:'Pause workshop timer'})).toBeVisible();
+  await expect(page.getByRole('article')).toHaveCount(3);
+  await page.route('**/api/v2/training/set?**',r=>r.fulfill({status:404,headers,json:{error:'A problem in this set is no longer in the rated catalog.'}}));
+  await page.getByRole('button',{name:'Try again'}).click();
+  await expect(page.getByText('A problem in this set is no longer in the rated catalog.')).toBeVisible();
+  await expect(box).toHaveCount(0);
+  await expect(page.getByRole('article')).toHaveCount(0);
+  await page.route('**/api/v2/training/set?**',r=>r.fulfill({status:503,headers,json:{error:'Catalog temporarily unavailable'}}));
+  await page.reload();
+  await expect(page.getByText('Catalog temporarily unavailable')).toBeVisible();
+  await expect(page.getByText('Saved public set · connection recovery')).toHaveCount(0);
+  await expect(box).toHaveCount(0);
+});
+test('saved public set is not matched to a different ordered link',async({page})=>{
+  await page.goto('/training?set='+ids);
+  await expect(page.getByRole('article')).toHaveCount(3);
+  await page.route('**/api/v2/training/set?**',r=>r.fulfill({status:503,headers,json:{error:'Catalog temporarily unavailable'}}));
+  await page.goto('/training?set=2002C,2001B,2000A&workshop=15');
+  await expect(page.getByText('Catalog temporarily unavailable')).toBeVisible();
+  await expect(page.getByRole('article')).toHaveCount(0);
+  await expect(page.getByRole('timer')).toHaveCount(0);
+});

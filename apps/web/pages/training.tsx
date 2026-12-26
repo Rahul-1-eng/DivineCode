@@ -16,6 +16,7 @@ import Skyline from '../components/Skyline';
 import css from '../components/Training.module.css';
 import {WorkshopSession,WorkshopShare} from '../components/Workshop';
 import {workshopMinutes,workshopMatches,type WorkshopMinutes} from '../lib/workshop';
+import {canRecoverSharedSet,currentSavedSet,forgetSharedSet,loadSavedSharedSet,publicSharedSet,saveSharedSet} from '../lib/sharedPracticeCache';
 
 const tabs = ['Today','Retry','Saved','Review'] as const;
 type Tab = typeof tabs[number];
@@ -42,6 +43,7 @@ function Workspace({storage, signedIn, ids, review, preset, workshop}:{preset:st
   const [contestSelection,setContestSelection]=useState<CatalogProblem[]>([]);
   const [tab,setTab] = useState<Tab>(review?'Review':'Today');
   const [shared,setShared] = useState<SetData>();
+  const [savedShared,setSavedShared]=useState(false);
   const [error,setError] = useState('');
   const [notice,setNotice] = useState('');
   const [localError,setLocalError] = useState(false);
@@ -49,7 +51,7 @@ function Workspace({storage, signedIn, ids, review, preset, workshop}:{preset:st
   const [copy,setCopy] = useState('');
   const active = useRef<AbortController>();
   const latest = useRef(book);
-  const data = ids ? shared : book.daily?.day===today ? book.daily.data : undefined;
+  const data = ids ? (savedShared && shared && !currentSavedSet(shared,now.getTime()) ? undefined : shared) : book.daily?.day===today ? book.daily.data : undefined;
   const values = Object.values(book.entries);
   const due = values.filter(e => e.due && e.due<=today).length;
   const reviewList = values.filter(e=>e.due).sort((a,b)=>a.due!.localeCompare(b.due!));
@@ -82,7 +84,12 @@ function Workspace({storage, signedIn, ids, review, preset, workshop}:{preset:st
             body:JSON.stringify({...choices,day:today,exclude:Array.from(new Set(exclude)).slice(0,180)})});
       if (controller!==active.current) return;
       if (!result || !Array.isArray(result.problems)) throw new Error('Unexpected response. Check the API connection.');
-      if (ids) setShared(result);
+      if (ids) {
+        const safe=publicSharedSet(ids,result);
+        try {saveSharedSet(localStorage,storage,ids,safe);} catch {}
+        if(!safe)throw new Error('The practice catalog returned an invalid set. Try again.');
+        setShared(safe);setSavedShared(false);
+      }
       else {
         if (fresh && !result.problems.length && total) {setNotice('No other matches. Keeping your current set.');return;}
         persist({...latest.current,choices,daily:{day:today,data:result}});
@@ -90,6 +97,14 @@ function Workspace({storage, signedIn, ids, review, preset, workshop}:{preset:st
       }
     } catch (e:any) {
       if(controller===active.current){
+        if(ids){
+          let recovered:SetData|undefined;
+          try{
+            if(canRecoverSharedSet(e))recovered=loadSavedSharedSet(localStorage,storage,ids);
+            else forgetSharedSet(localStorage,storage,ids);
+          }catch{}
+          setShared(recovered);setSavedShared(!!recovered);
+        }
         setError(e.name==='AbortError'?'The practice catalog took too long to respond.':e.message || 'Practice is unavailable.');
       }
     } finally { clearTimeout(timeout);if (controller===active.current) setBusy(false); }
@@ -138,6 +153,7 @@ function Workspace({storage, signedIn, ids, review, preset, workshop}:{preset:st
       </div>
       <Skyline hour={now.getHours()+now.getMinutes()/60} progress={total ? done/total : 0}/>
     </header>
+    {savedShared && data && <p className={css.savedCatalog} role="status"><strong>Saved public set · connection recovery</strong><br/>These are the exact problems previously loaded on this device. Ratings or availability may have changed. You can use your private timer and notes; solving still requires Codeforces.</p>}
     {workshop && data && (workshopMatches(ids,data.problems.map(p=>p.id))?<WorkshopSession storage={storage} ids={ids} minutes={workshop} done={done} total={total}/>:<p role="alert">Workshop timer unavailable: the catalog could not resolve the exact shared set. You can still practice available problems.</p>)}
     {!ids && <LearningCompass book={book} data={data} evidence={evidenceRows} storage={storage} today={today} signedIn={signedIn} busy={busy} start={(topic,target,size)=>{build({...options,topic,target,size});document.getElementById('practice-problems')?.scrollIntoView({block:'start'});}} review={()=>{setTab('Review');document.getElementById('practice-problems')?.scrollIntoView({block:'start'});}}/>}
     {signedIn && !ids && <SkillPassport onEvidence={setEvidence}/>}
@@ -163,7 +179,7 @@ function Workspace({storage, signedIn, ids, review, preset, workshop}:{preset:st
       <section id="practice-problems" className={css.panel} aria-label="Practice problems">
         <div className={css.tabs}>{tabs.filter(t=>!ids || t!=='Retry').map(t=><button key={t} aria-pressed={tab===t} onClick={()=>{setTab(t);setCopy('');setNotice('');}}>{ids&&t==='Today'?'Shared':t}{t==='Review'&&due>0?' ('+due+')':''}</button>)}</div>
         {busy && <p role="status">Looking up rated Codeforces problems…</p>}
-        {error && <p role="alert">{error} <a href="/status" target="_blank" rel="noreferrer">Check connection ↗</a> <button disabled={busy} onClick={()=>load(options)}>Try again</button></p>}
+        {error && <p role="alert">{savedShared && data?'Could not refresh the catalog.':error} <a href="/status" target="_blank" rel="noreferrer">Check connection ↗</a> <button disabled={busy} onClick={()=>load(options)}>Try again</button></p>}
         {error && !busy && !problems.length && tab==='Today' && !ids && <PracticeBreak key={options.topic} topic={options.topic}/>}
         {localError && <p role="alert">Storage is unavailable. Progress will only last until you leave this page.</p>}
         {notice && <p role="status">{notice}</p>}
@@ -211,7 +227,7 @@ function Workspace({storage, signedIn, ids, review, preset, workshop}:{preset:st
             </details>
           </article>;
         })}
-        {data && <p><small>Codeforces catalog · {new Date(data.fetchedAt).toLocaleString()}{data.stale || Date.now()-data.fetchedAt>=900000?' · Cached':''}</small></p>}
+        {data && <p><small>Codeforces catalog · {new Date(data.fetchedAt).toLocaleString()}{savedShared?' · Saved on this device':data.stale || Date.now()-data.fetchedAt>=900000?' · Cached':''}</small></p>}
       </section>
       <aside className={css.side}>
         <section className={css.panel}>

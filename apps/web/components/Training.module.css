@@ -71,3 +71,4 @@
 .workshopShare summary{color:var(--link)}
 .workshopShare .actions{align-items:flex-end}
 @media(max-width:620px){.workshop{grid-template-columns:minmax(0,1fr)}}
+.savedCatalog{border:1px solid var(--dc-edge);border-left:3px solid var(--link);border-radius:12px;padding:14px 16px;background:var(--bg-card);color:var(--text-main);line-height:1.5;font-size:14px;margin:0 0 16px}
