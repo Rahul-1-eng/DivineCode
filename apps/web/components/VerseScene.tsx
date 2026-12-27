@@ -1,10 +1,11 @@
 import {useEffect,useRef} from 'react';
 import * as THREE from 'three';
+import {shuttlePose,shuttleStops,type ShuttlePose} from '../lib/verseTransit';
 import {npcPaths,npcPose} from '../lib/divineTour';
 import {landmarks,step,cameraInput,cameraDistance,type Vec,type Input} from '../lib/divineVerse';
 
-type Props={position:React.MutableRefObject<Vec>; input:React.MutableRefObject<Input>; fast:React.MutableRefObject<boolean>; night:React.MutableRefObject<boolean>; cart:React.MutableRefObject<boolean>; yaw:React.MutableRefObject<number>; overview:React.MutableRefObject<boolean>; destination:React.MutableRefObject<Vec|null>; onPosition:(p:Vec)=>void;onFailure:()=>void;};
-export default function VerseScene({position,input,fast,night,cart,yaw,overview,destination,onPosition,onFailure}:Props){
+type Props={transitClock:React.MutableRefObject<number>;riding:React.MutableRefObject<boolean>;onTransit:(p:ShuttlePose)=>void;position:React.MutableRefObject<Vec>; input:React.MutableRefObject<Input>; fast:React.MutableRefObject<boolean>; night:React.MutableRefObject<boolean>; cart:React.MutableRefObject<boolean>; yaw:React.MutableRefObject<number>; overview:React.MutableRefObject<boolean>; destination:React.MutableRefObject<Vec|null>; onPosition:(p:Vec)=>void;onFailure:()=>void;};
+export default function VerseScene({transitClock,riding,onTransit,position,input,fast,night,cart,yaw,overview,destination,onPosition,onFailure}:Props){
  const host=useRef<HTMLDivElement>(null);
  useEffect(()=>{
   const el=host.current;if(!el)return;
@@ -78,7 +79,20 @@ export default function VerseScene({position,input,fast,night,cart,yaw,overview,
   const right=box(.18,.5,0,.25,.82,.25,'#273745',avatar);
   box(0,1.38,.25,.49,.62,.28,'#f4b957',avatar);
   const leftArm=box(-.48,1.25,0,.22,.7,.24,'#2884a2',avatar),rightArm=box(.48,1.25,0,.22,.7,.24,'#2884a2',avatar);
-  // Original compact electric campus shuttle. Its driver shares the avatar transform.
+  // Campus transit bus is a separate original vehicle following a fixed virtual route.
+  const bus=new THREE.Group();scene.add(bus);
+  box(0,.8,0,2.2,.95,4.7,'#195d87',bus);box(0,1.9,0,2.18,1.2,4.65,'#d8e8e7',bus);
+  box(0,1.95,2.36,1.85,.82,.07,'#548aa4',bus);box(0,1.95,-2.36,1.85,.82,.07,'#548aa4',bus);
+  for(const x of [-1.1,1.1])for(const z of [-1.4,0,1.4])box(x,2,z,.07,.8,1.1,'#315e77',bus);
+  box(0,2.57,0,2.3,.17,4.8,'#87dfcb',bus);box(1.13,1.03,.8,.08,1.65,.78,'#263e55',bus);
+  for(const x of [-.75,.75]){box(x,.83,2.37,.43,.25,.08,'#fff0ad',bus);box(x,.8,-2.37,.4,.23,.08,'#e57454',bus);}
+  const transitSign=document.createElement('canvas');transitSign.width=512;transitSign.height=96;const transitCtx=transitSign.getContext('2d');
+  if(transitCtx){transitCtx.fillStyle='#153b62';transitCtx.fillRect(0,0,512,96);transitCtx.fillStyle='#b9f8ee';transitCtx.font='bold 42px sans-serif';transitCtx.textAlign='center';transitCtx.textBaseline='middle';transitCtx.fillText('CAMPUS SHUTTLE',256,49,490);const tex=new THREE.CanvasTexture(transitSign);tex.colorSpace=THREE.SRGBColorSpace;signTextures.push(tex);const mat=new THREE.MeshBasicMaterial({map:tex});signMaterials.push(mat);const plane=new THREE.PlaneGeometry(1.95,.36);geoms.add(plane);for(const side of [-1,1]){const sign=new THREE.Mesh(plane,mat);sign.position.set(0,2.48,side*2.4);sign.rotation.y=side===1?0:Math.PI;bus.add(sign);}}
+  const passenger=box(.45,2,.8,.45,.48,.36,'#e5b28f',bus);
+  const busWheel=new THREE.CylinderGeometry(.48,.48,.26,14);geoms.add(busWheel);const busWheels:THREE.Group[]=[];
+  for(const x of [-1.15,1.15])for(const z of [-1.55,1.55]){const pivot=new THREE.Group();pivot.position.set(x,.47,z);bus.add(pivot);const tire=new THREE.Mesh(busWheel,material('#283541'));tire.rotation.z=Math.PI/2;pivot.add(tire);busWheels.push(pivot);}
+  for(const stop of shuttleStops){box(stop.exit.x+.85,.1,stop.exit.z,1.2,.2,1.2,'#49bcd2');box(stop.exit.x+.85,1.4,stop.exit.z,.18,2.8,.18,'#277d96');box(stop.exit.x+.85,2.9,stop.exit.z,1.2,.65,.2,'#7ce0db');}
+  // Original compact electric campus cart. Its driver shares the avatar transform.
   const vehicle=new THREE.Group();scene.add(vehicle);vehicle.visible=false;
   box(0,.62,0,1.65,.38,2.6,'#0d6476',vehicle);
   box(0,1.03,.72,1.45,.42,1.05,'#1e8796',vehicle);
@@ -103,9 +117,12 @@ export default function VerseScene({position,input,fast,night,cart,yaw,overview,
    if(disposed)return;frame=requestAnimationFrame(tick);
    const dt=Math.min((now-last)/1000,.05);last=now;
    if(document.hidden)return;
+   transitClock.current+=dt;const coach=shuttlePose(transitClock.current),isRiding=riding.current;
+   bus.position.set(coach.x,.05,coach.z);bus.rotation.y=coach.heading;passenger.visible=isRiding;
+   if(!coach.dwelling)for(const wheel of busWheels)wheel.rotation.x+=dt*10/.48;
    const prev=position.current,driving=cart.current,angle=yaw.current;
-   const p=step(prev,cameraInput(input.current,angle),dt,fast.current,driving);position.current=p;
-   avatar.position.set(p.x,.05,p.z);vehicle.position.set(p.x,.05,p.z);avatar.visible=!driving;vehicle.visible=driving;
+   const p=isRiding?{x:coach.x,z:coach.z}:step(prev,cameraInput(input.current,angle),dt,fast.current,driving);position.current=p;
+   avatar.position.set(p.x,.05,p.z);vehicle.position.set(p.x,.05,p.z);avatar.visible=!driving&&!isRiding;vehicle.visible=driving&&!isRiding;
    const moving=Math.hypot(p.x-prev.x,p.z-prev.z)>.001;
    if(moving){avatar.rotation.y=Math.atan2(p.x-prev.x,p.z-prev.z);vehicle.rotation.y=avatar.rotation.y;}
    if(driving&&moving)for(const wheel of wheels)wheel.rotation.x+=Math.hypot(p.x-prev.x,p.z-prev.z)/.34;
@@ -113,7 +130,7 @@ export default function VerseScene({position,input,fast,night,cart,yaw,overview,
    left.rotation.x=stride;right.rotation.x=-stride;leftArm.rotation.x=-stride;rightArm.rotation.x=stride;
    torso.position.y=1.35+(moving?Math.abs(stride)*.07:0);
    // Third-person orbit, with a shortened camera arm near buildings. Overhead is optional.
-   const distance=overview.current?23:driving?8.5:6.5,height=overview.current?17:driving?4.5:3.8;
+   const distance=overview.current?23:isRiding?10:driving?8.5:6.5,height=overview.current?17:isRiding?5.6:driving?4.5:3.8;
    const arm=cameraDistance(p,angle,distance,height);
    target.set(p.x+Math.sin(angle)*arm,1.5+(height-1.5)*arm/distance,p.z+Math.cos(angle)*arm);
    camera.position.copy(target);look.set(p.x,driving?1.3:1.45,p.z);camera.lookAt(look);
@@ -123,11 +140,11 @@ export default function VerseScene({position,input,fast,night,cart,yaw,overview,
    (scene.fog as THREE.Fog).color.copy(night.current?dark:day);
    ambient.intensity=night.current ? .9 : 2;sun.intensity=night.current ? .6 : 2.3;
    renderer.render(scene,camera);
-   if(now-report>100){report=now;onPosition({...p});}
+   if(now-report>100){report=now;onPosition({...p});onTransit(coach);}
   }
   frame=requestAnimationFrame(tick);
   const lost=(e:Event)=>{e.preventDefault();onFailure();};renderer.domElement.addEventListener('webglcontextlost',lost);
   return()=>{disposed=true;cancelAnimationFrame(frame);observer.disconnect();renderer.domElement.removeEventListener('webglcontextlost',lost);for(const g of Array.from(geoms))g.dispose();for(const m of Array.from(materials.values()))m.dispose();for(const t of signTextures)t.dispose();for(const m of signMaterials)m.dispose();renderer.dispose();renderer.domElement.remove();};
- },[position,input,fast,night,cart,yaw,overview,destination,onPosition,onFailure]);
+ },[transitClock,riding,onTransit,position,input,fast,night,cart,yaw,overview,destination,onPosition,onFailure]);
  return <div ref={host} style={{height:'100%',width:'100%',overflow:'hidden'}}/>;
 }
