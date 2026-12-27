@@ -5,9 +5,9 @@ import {prioritizedFeatures} from './destinations';
 describe('homepage tool illustrations',()=>{
   test('each existing destination has one distinct static scene and no external assets',()=>{
     const routes=prioritizedFeatures.map(f=>f.href);
-    expect(routes).toHaveLength(19);
+    expect(routes).toHaveLength(20);
     expect(Object.keys(toolArtwork).sort()).toEqual([...routes].sort());
-    expect(new Set(Object.values(toolArtwork).map(art=>art[3])).size).toBe(19);
+    expect(new Set(Object.values(toolArtwork).map(art=>art[3])).size).toBe(20);
     for(const route of routes){
       const output=renderToStaticMarkup(createElement(ToolArtwork,{href:route}));
       expect(output).toContain('data-tool-art="'+route+'"');
