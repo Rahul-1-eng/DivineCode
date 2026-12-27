@@ -54,7 +54,7 @@ test('3D canvas renders, avatar moves using keyboard controls, night and map mod
 test('if WebGL is unavailable 2D missions remain functional',async({page})=>{
  await page.addInitScript(()=>{const original=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(type:any,...args:any[]){if(String(type).startsWith('webgl'))return null;return (original as any).call(this,type,...args);};});
  await page.goto('/divineverse');await page.getByRole('button',{name:'Enter 3D'}).click();
- await expect(page.getByRole('alert')).toContainText('3D graphics are unavailable');
+ await expect(page.getByRole('region',{name:'Campus explorer'}).getByRole('alert')).toContainText('3D graphics are unavailable');
  await page.getByRole('button',{name:'Travel to Career Centre'}).click();
  await expect(page.getByRole('region',{name:'Mentor mission'})).toContainText('Career Centre mission');
 });
