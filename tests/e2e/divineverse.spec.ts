@@ -114,3 +114,35 @@ test('free-roam dispatch progresses only by travel and teleport cancels',async({
  await expect(route).toHaveCount(0);
  await expect(page.getByRole('progressbar',{name:'Campus knowledge missions completed'})).toHaveAttribute('value','0');
 });
+
+test('walkable classroom, cinema and dance studio have real indoor interactions',async({page})=>{
+ test.setTimeout(90000);
+ await page.goto('/divineverse');await page.getByRole('button',{name:'Enter 3D'}).click();
+ const area=page.getByLabel('Campus movement area');
+ await expect(area.locator('canvas[aria-label="3D campus scene"]')).toBeVisible({timeout:20000});
+ await page.getByRole('button',{name:'Travel to Algorithm Academy'}).click();
+ await page.getByRole('button',{name:'Enter algorithm classroom'}).click();
+ await expect(area.locator('canvas[aria-label="3D Algorithm classroom"]')).toBeVisible({timeout:20000});
+ const indoors=page.getByRole('region',{name:'Indoor activity'}),next=indoors.getByRole('button',{name:'Next board step'});
+ await expect(next).toBeDisabled();
+ await area.focus();await page.keyboard.down('w');
+ try{await expect(next).toBeEnabled({timeout:18000});}finally{await page.keyboard.up('w');}
+ await next.click();await expect(indoors).toContainText('Middle index 3');
+ await indoors.getByRole('button',{name:'Exit room to campus'}).click();
+ await page.getByRole('button',{name:'Travel to Engineering Studio'}).click();
+ await page.getByRole('button',{name:'Enter engineering cinema'}).click();
+ await expect(area.locator('canvas[aria-label="3D Engineering cinema"]')).toBeVisible({timeout:20000});
+ const play=indoors.getByRole('button',{name:'Play lesson'});
+ await area.focus();await page.keyboard.down('w');
+ try{await expect(play).toBeEnabled({timeout:18000});}finally{await page.keyboard.up('w');}
+ await play.click();await expect(indoors.getByRole('button',{name:'Pause lesson'})).toBeVisible();
+ await indoors.getByRole('button',{name:'Exit room to campus'}).click();
+ await page.getByRole('button',{name:'Enter campus dance studio'}).click();
+ await expect(area.locator('canvas[aria-label="3D Campus dance studio"]')).toBeVisible({timeout:20000});
+ const dance=indoors.getByRole('button',{name:'Dance',exact:true});await area.focus();await page.keyboard.down('w');
+ try{await expect(dance).toBeEnabled({timeout:12000});}finally{await page.keyboard.up('w');}
+ await dance.click();await expect(indoors.getByRole('button',{name:'Stop dance'})).toBeVisible();
+ await indoors.getByRole('button',{name:'Exit room to campus'}).click();
+ await expect(area.locator('canvas[aria-label="3D campus scene"]')).toBeVisible({timeout:20000});
+ await expect(page.getByRole('progressbar',{name:'Campus knowledge missions completed'})).toHaveAttribute('value','0');
+});
