@@ -1,9 +1,10 @@
 import {useEffect,useRef} from 'react';
 import * as THREE from 'three';
+import {npcPaths,npcPose} from '../lib/divineTour';
 import {landmarks,step,cameraInput,cameraDistance,type Vec,type Input} from '../lib/divineVerse';
 
-type Props={position:React.MutableRefObject<Vec>; input:React.MutableRefObject<Input>; fast:React.MutableRefObject<boolean>; night:React.MutableRefObject<boolean>; cart:React.MutableRefObject<boolean>; yaw:React.MutableRefObject<number>; overview:React.MutableRefObject<boolean>; onPosition:(p:Vec)=>void;onFailure:()=>void;};
-export default function VerseScene({position,input,fast,night,cart,yaw,overview,onPosition,onFailure}:Props){
+type Props={position:React.MutableRefObject<Vec>; input:React.MutableRefObject<Input>; fast:React.MutableRefObject<boolean>; night:React.MutableRefObject<boolean>; cart:React.MutableRefObject<boolean>; yaw:React.MutableRefObject<number>; overview:React.MutableRefObject<boolean>; destination:React.MutableRefObject<Vec|null>; onPosition:(p:Vec)=>void;onFailure:()=>void;};
+export default function VerseScene({position,input,fast,night,cart,yaw,overview,destination,onPosition,onFailure}:Props){
  const host=useRef<HTMLDivElement>(null);
  useEffect(()=>{
   const el=host.current;if(!el)return;
@@ -88,6 +89,9 @@ export default function VerseScene({position,input,fast,night,cart,yaw,overview,
   const wheelGeometry=new THREE.CylinderGeometry(.34,.34,.24,14);geoms.add(wheelGeometry);
   const wheels:THREE.Group[]=[];
   for(const x of [-.88,.88])for(const z of [-.87,.87]){const pivot=new THREE.Group();pivot.position.set(x,.38,z);vehicle.add(pivot);const tire=new THREE.Mesh(wheelGeometry,material('#24313b'));tire.rotation.z=Math.PI/2;pivot.add(tire);box(0,0,0,.26,.13,.13,'#879b9f',pivot);wheels.push(pivot);}
+  // Animated fictional NPCs walk fixed virtual paths. They never represent real people.
+  const pedestrians=npcPaths.map((path,i)=>{const person=new THREE.Group();scene.add(person);box(0,1.17,0,.58,.74,.35,['#c28a58','#8a7fcb','#4a9e82','#b46579'][i],person);box(0,1.75,0,.38,.43,.36,'#cd9d79',person);box(0,1.96,0,.44,.12,.40,'#263649',person);const left=box(-.15,.46,0,.21,.76,.22,'#253341',person),right=box(.15,.46,0,.21,.76,.22,'#253341',person);return {path,person,left,right};});
+  const beacon=new THREE.Group();scene.add(beacon);const ringGeometry=new THREE.TorusGeometry(2.3,.13,8,42);geoms.add(ringGeometry);const ring=new THREE.Mesh(ringGeometry,material('#f9c873'));ring.rotation.x=-Math.PI/2;ring.position.y=.2;beacon.add(ring);box(0,1.75,0,.18,3.25,.18,'#f9c873',beacon);const diamond=box(0,3.5,0,.7,.7,.7,'#ffdc99',beacon);diamond.rotation.z=Math.PI/4;beacon.visible=false;
   let frame=0,last=performance.now(),report=0,disposed=false;
   const look=new THREE.Vector3(),target=new THREE.Vector3();
   function resize(){const w=el.clientWidth,h=el.clientHeight;if(!w||!h)return;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();}
@@ -110,6 +114,8 @@ export default function VerseScene({position,input,fast,night,cart,yaw,overview,
    const arm=cameraDistance(p,angle,distance,height);
    target.set(p.x+Math.sin(angle)*arm,1.5+(height-1.5)*arm/distance,p.z+Math.cos(angle)*arm);
    camera.position.copy(target);look.set(p.x,driving?1.3:1.45,p.z);camera.lookAt(look);
+   for(let i=0;i<pedestrians.length;i++){const n=pedestrians[i],pose=npcPose(n.path,now/1000+i*11);n.person.position.set(pose.x,.05,pose.z);n.person.rotation.y=pose.heading;n.left.rotation.x=Math.sin(now*.009+i)*.27;n.right.rotation.x=-n.left.rotation.x;}
+   const goal=destination.current;beacon.visible=!!goal;if(goal){beacon.position.set(goal.x,0,goal.z);diamond.position.y=3.5+Math.sin(now*.004)*.22;diamond.rotation.y=now*.002;}
    scene.background=night.current?dark:day;
    (scene.fog as THREE.Fog).color.copy(night.current?dark:day);
    ambient.intensity=night.current ? .9 : 2;sun.intensity=night.current ? .6 : 2.3;
@@ -119,6 +125,6 @@ export default function VerseScene({position,input,fast,night,cart,yaw,overview,
   frame=requestAnimationFrame(tick);
   const lost=(e:Event)=>{e.preventDefault();onFailure();};renderer.domElement.addEventListener('webglcontextlost',lost);
   return()=>{disposed=true;cancelAnimationFrame(frame);observer.disconnect();renderer.domElement.removeEventListener('webglcontextlost',lost);for(const g of Array.from(geoms))g.dispose();for(const m of Array.from(materials.values()))m.dispose();for(const t of signTextures)t.dispose();for(const m of signMaterials)m.dispose();renderer.dispose();renderer.domElement.remove();};
- },[position,input,fast,night,cart,yaw,overview,onPosition,onFailure]);
+ },[position,input,fast,night,cart,yaw,overview,destination,onPosition,onFailure]);
  return <div ref={host} style={{height:'100%',width:'100%',overflow:'hidden'}}/>;
 }
