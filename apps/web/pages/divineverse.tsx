@@ -5,6 +5,7 @@ import {planKey,validateEvidence,type Evidence} from '../lib/careerCompass';
 import {fetchApi} from '../lib/api';
 import {landmarks,spawn,nearby,step,cameraInput,canBoard,readCompleted,completeMission,xp,type Vec,type Input} from '../lib/divineVerse';
 import css from '../components/DivineVerse.module.css';
+import {tourStops,startTour,moveTour,clockTour,cancelTour,tourLimit,formatDuration,type Tour} from '../lib/divineTour';
 const Scene=dynamic(()=>import('../components/VerseScene'),{ssr:false,loading:()=> <p className={css.loading}>Loading the 3D district…</p>});
 const directions=[{label:'Move forward',key:'w',dx:0,dz:-1,icon:'↑'},{label:'Move left',key:'a',dx:-1,dz:0,icon:'←'},{label:'Move backward',key:'s',dx:0,dz:1,icon:'↓'},{label:'Move right',key:'d',dx:1,dz:0,icon:'→'}];
 const keyMap:Record<string,string>={arrowup:'w',arrowleft:'a',arrowdown:'s',arrowright:'d',w:'w',a:'a',s:'s',d:'d'};
@@ -16,7 +17,7 @@ export default function DivineVerse(){
  const email=data?.user?.email||'';
  return <World key={key||'unidentified'} storage={key} member={!!data&&!email.endsWith('@guest.invalid')}/>;
 }
-function MapView({p,completed,night}:{p:Vec;completed:string[];night:boolean}){
+function MapView({p,completed,night,goal}:{p:Vec;completed:string[];night:boolean;goal?:Vec}){
  return <svg className={css.map} viewBox="-52 -52 104 104" role="img" aria-label="Virtual campus map showing your avatar">
   <rect x="-52" y="-52" width="104" height="104" rx="4" fill={night?'#203b3c':'#3d6855'}/>
   <path d="M-50 0H50M0-50V50" stroke="#304250" strokeWidth="10"/>
@@ -29,6 +30,7 @@ function MapView({p,completed,night}:{p:Vec;completed:string[];night:boolean}){
   <path d={'M'+(b.x-b.w/2+2)+' '+(b.z-2)+'h'+(b.w-4)} stroke="#eefbff" strokeWidth="1" opacity=".65"/>
   <circle cx={b.gate.x} cy={b.gate.z} r="2.3" fill={completed.includes(b.id)?'#95fbc8':'#f6c75a'}/>
   <text x={b.x} y={b.z+2} textAnchor="middle" fill="#172b3b" fontSize="4.5" fontWeight="900">{i+1}</text></g>)}
+  {goal&&<g><path d={`M${p.x} ${p.z}L${goal.x} ${goal.z}`} stroke="#ffe38b" strokeWidth=".7" strokeDasharray="2 2"/><circle cx={goal.x} cy={goal.z} r="4" fill="none" stroke="#ffe38b" strokeWidth="1.3"/></g>}
   <circle cx={p.x} cy={p.z} r="2.4" fill="#f3fdff" stroke="#083d59" strokeWidth=".8"/><text x="-47" y="-44" fontSize="4" fill="white">N ↑</text>
  </svg>;
 }
@@ -37,6 +39,10 @@ function World({storage,member}:{storage:string|null;member:boolean}){
  const [position,setPosition]=useState<Vec>(spawn);const pos=useRef<Vec>({...spawn});
  const movement=useRef<Input>({dx:0,dz:0}),keys=useRef(new Set<string>()),fast=useRef(false),night=useRef(false);
  const cart=useRef(false),yaw=useRef(0),overview=useRef(false);
+ const [tour,setTour]=useState<Tour|null>(null),destination=useRef<Vec|null>(null);
+ const goal=tour?.status==='active'?tourStops[tour.next]:undefined;
+ useEffect(()=>{destination.current=goal?.point??null;},[goal]);
+ useEffect(()=>{if(tour?.status!=='active')return;const id=setInterval(()=>setTour(t=>t?clockTour(t,performance.now()):t),250);return()=>clearInterval(id);},[tour?.status]);
  const [driving,setDriving]=useState(false),[highView,setHighView]=useState(false),[cameraHeading,setCameraHeading]=useState(0);
  const drag=useRef<{id:number;x:number}|null>(null);
  const [isNight,setNight]=useState(false);const [sprint,setSprint]=useState(false);
@@ -47,8 +53,8 @@ function World({storage,member}:{storage:string|null;member:boolean}){
  const target=nearby(position);const mission=landmarks.find(b=>b.id===active);
  const stop=useCallback(()=>{keys.current.clear();movement.current={dx:0,dz:0};},[]);
  const leaveCart=useCallback(()=>{cart.current=false;setDriving(false);},[]);
- const failure=useCallback(()=>{stop();leaveCart();setMode('map');setError('3D graphics are unavailable on this device. Explore all missions using the 2D campus map.');},[stop,leaveCart]);
- const onPosition=useCallback((p:Vec)=>setPosition(prev=>prev.x===p.x&&prev.z===p.z?prev:p),[]);
+ const failure=useCallback(()=>{stop();leaveCart();setTour(cancelTour);setMode('map');setError('3D graphics are unavailable on this device. Explore all missions using the 2D campus map.');},[stop,leaveCart]);
+ const onPosition=useCallback((p:Vec)=>{setPosition(prev=>prev.x===p.x&&prev.z===p.z?prev:p);setTour(t=>t?moveTour(t,p,performance.now()):t);},[]);
  useEffect(()=>{
   try{setDone(storage?readCompleted(localStorage.getItem(storage)):[]);setStorageError(!storage);}catch{setStorageError(true);}
   setReady(true);
@@ -66,8 +72,9 @@ function World({storage,member}:{storage:string|null;member:boolean}){
  }
  function turnCamera(delta:number){yaw.current=(yaw.current+delta)%(2*Math.PI);setCameraHeading((Math.round(yaw.current*180/Math.PI)+360)%360);}
  function toggleCart(){stop();if(cart.current){leaveCart();}else if(canBoard(pos.current)){cart.current=true;setDriving(true);}viewport.current?.focus();}
+ function beginTour(timed:boolean){stop();leaveCart();pos.current={...spawn};setPosition(pos.current);setActive(null);setTour(startTour(performance.now(),timed));setMode('3d');setError('');viewport.current?.focus();}
  function travel(id:string){
-  const b=landmarks.find(l=>l.id===id);if(!b)return;stop();leaveCart();pos.current={...b.gate};setPosition(pos.current);setActive(id);setChoice(null);setFeedback('');
+  const b=landmarks.find(l=>l.id===id);if(!b)return;stop();leaveCart();setTour(cancelTour);pos.current={...b.gate};setPosition(pos.current);setActive(id);setChoice(null);setFeedback('');
  }
  function openMission(id:string){stop();leaveCart();setActive(id);setChoice(null);setFeedback('');}
  function submit(){
@@ -91,8 +98,8 @@ function World({storage,member}:{storage:string|null;member:boolean}){
  return <main className={css.shell}>
   <header className={css.hero}><div><small>DIVINEVERSE / CHAPTER 01</small><h1>Welcome to the <span>learning district.</span></h1><p>Explore an original virtual university, meet mentors, complete knowledge missions and move directly into real coding practice.</p></div><div className={css.badge}><span>EXPLORER XP</span><strong>{xp(done)}</strong><progress value={done.length} max={landmarks.length} aria-label="Campus knowledge missions completed"/><small>{done.length} / {landmarks.length} missions · local game progress</small></div></header>
   <section className={css.world} aria-label="Campus explorer">
-   <div className={css.toolbar}><div><strong>{isNight?'NIGHT':'DAY'} · ENGINEERING DISTRICT</strong><small>Single-player · fictional world</small></div><div className={css.buttons}>
-    <button aria-pressed={mode==='map'} onClick={()=>{setMode('map');stop();leaveCart();}}>2D map</button><button aria-pressed={mode==='3d'} onClick={()=>{setError('');setMode('3d');}}>Enter 3D</button><button aria-pressed={isNight} onClick={()=>{night.current=!isNight;setNight(!isNight);}}>{isNight?'Day mode':'Night mode'}</button>
+   <div className={css.toolbar}><div><strong>{isNight?'NIGHT':'DAY'} · ENGINEERING DISTRICT</strong><small>Single-player · simulated pedestrians</small></div><div className={css.buttons}>
+    <button aria-pressed={mode==='map'} onClick={()=>{setMode('map');stop();leaveCart();setTour(cancelTour);}}>2D map</button><button aria-pressed={mode==='3d'} onClick={()=>{setError('');setMode('3d');}}>Enter 3D</button><button aria-pressed={isNight} onClick={()=>{night.current=!isNight;setNight(!isNight);}}>{isNight?'Day mode':'Night mode'}</button>
    </div></div>
    {error&&<p role="alert" className={css.notice}>{error}</p>}
    <div className={css.play}>
@@ -102,13 +109,17 @@ function World({storage,member}:{storage:string|null;member:boolean}){
       onPointerDown={e=>{if(mode==='3d'&&e.target instanceof HTMLCanvasElement){drag.current={id:e.pointerId,x:e.clientX};e.currentTarget.setPointerCapture(e.pointerId);viewport.current?.focus();}}}
       onPointerMove={e=>{if(drag.current?.id===e.pointerId){const dx=e.clientX-drag.current.x;drag.current.x=e.clientX;turnCamera(-dx*.009);}}}
       onPointerUp={()=>{drag.current=null;}} onPointerCancel={()=>{drag.current=null;}} onLostPointerCapture={()=>{drag.current=null;}}>
-      {mode==='3d'?<Scene position={pos} input={movement} fast={fast} night={night} cart={cart} yaw={yaw} overview={overview} onPosition={onPosition} onFailure={failure}/>:<MapView p={position} completed={done} night={isNight}/>}
+      {mode==='3d'?<Scene position={pos} input={movement} fast={fast} night={night} cart={cart} yaw={yaw} overview={overview} destination={destination} onPosition={onPosition} onFailure={failure}/>:<MapView p={position} completed={done} night={isNight} goal={goal?.point}/>}
       <div className={css.coords}>VIRTUAL POSITION · {Math.round(position.x)}, {Math.round(position.z)}</div>
+      {mode==='3d'&&goal&&<div className={css.objective}><small>CHECKPOINT {tour!.next+1}/{tourStops.length}</small><strong>{goal.name}</strong><span>{Math.round(Math.hypot(position.x-goal.point.x,position.z-goal.point.z))} virtual units · {tour!.timed?formatDuration(tourLimit-tour!.elapsed):'Free roam'}</span></div>}
       {mode==='3d'&&<div className={css.hud}><strong>{driving?'CAMPUS CART':'ON FOOT'}</strong><span>CAM {cameraHeading}°</span></div>}
     </div>
-    <aside className={css.radar}><h2>District map</h2><MapView p={position} completed={done} night={isNight}/><p>White: you · Gold: mission · Green: cleared</p><p>{target?target.name+' nearby':'Explore or fast travel to a landmark.'}</p><button disabled={!target} onClick={()=>target&&openMission(target.id)}>Talk to mentor (E)</button></aside>
+    <aside className={css.radar}><h2>District map</h2><MapView p={position} completed={done} night={isNight} goal={goal?.point}/><p>White: you · Gold: mission · Green: cleared</p><p>{goal?'Checkpoint: '+goal.name:target?target.name+' nearby':'Explore or fast travel to a landmark.'}</p><button disabled={!target} onClick={()=>target&&openMission(target.id)}>Talk to mentor (E)</button></aside>
    </div>
-   {mode==='3d'&&<div className={css.controls}><div><strong>Movement</strong><p>WASD / arrows move relative to the camera. Drag the scene or use Q / R to look. E meets a mentor; F boards or exits the cart.</p></div><div className={css.dpad}>{directions.map(d=><button key={d.key} aria-label={d.label} onPointerDown={e=>{e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);changeControl(d.key,true);}} onPointerUp={()=>changeControl(d.key,false)} onPointerCancel={()=>changeControl(d.key,false)} onLostPointerCapture={()=>changeControl(d.key,false)} onClick={e=>{if(e.detail===0){pos.current=step(pos.current,cameraInput(d,yaw.current),.05,sprint,cart.current);setPosition(pos.current);}}}>{d.icon}</button>)}</div><button disabled={driving} aria-pressed={sprint} onClick={()=>{fast.current=!sprint;setSprint(!sprint);}}>{sprint?'Running':'Walk / run'}</button><button aria-pressed={driving} disabled={!driving&&!canBoard(position)} onClick={toggleCart}>{driving?'Exit campus cart':'Drive campus cart'}</button><button aria-label="Look left" onClick={()=>turnCamera(-Math.PI/4)}>↶ Look</button><button aria-label="Look right" onClick={()=>turnCamera(Math.PI/4)}>Look ↷</button><button aria-pressed={highView} onClick={()=>{overview.current=!highView;setHighView(!highView);}}>{highView?'Third person':'Overview camera'}</button><button onClick={()=>{stop();leaveCart();pos.current={...spawn};setPosition(pos.current);viewport.current?.focus();}}>Return to plaza</button></div>}
+   {mode==='3d'&&<div className={css.controls}><div><strong>Movement</strong><p>WASD / arrows move relative to the camera. Drag the scene or use Q / R to look. E meets a mentor; F boards or exits the cart.</p></div><div className={css.dpad}>{directions.map(d=><button key={d.key} aria-label={d.label} onPointerDown={e=>{e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);changeControl(d.key,true);}} onPointerUp={()=>changeControl(d.key,false)} onPointerCancel={()=>changeControl(d.key,false)} onLostPointerCapture={()=>changeControl(d.key,false)} onClick={e=>{if(e.detail===0){pos.current=step(pos.current,cameraInput(d,yaw.current),.05,sprint,cart.current);setPosition(pos.current);}}}>{d.icon}</button>)}</div><button disabled={driving} aria-pressed={sprint} onClick={()=>{fast.current=!sprint;setSprint(!sprint);}}>{sprint?'Running':'Walk / run'}</button><button aria-pressed={driving} disabled={!driving&&!canBoard(position)} onClick={toggleCart}>{driving?'Exit campus cart':'Drive campus cart'}</button><button aria-label="Look left" onClick={()=>turnCamera(-Math.PI/4)}>↶ Look</button><button aria-label="Look right" onClick={()=>turnCamera(Math.PI/4)}>Look ↷</button><button aria-pressed={highView} onClick={()=>{overview.current=!highView;setHighView(!highView);}}>{highView?'Third person':'Overview camera'}</button><button onClick={()=>{stop();leaveCart();setTour(cancelTour);pos.current={...spawn};setPosition(pos.current);viewport.current?.focus();}}>Return to plaza</button></div>}
+   <div className={css.dispatch} aria-label="Campus dispatch challenge"><div><small>LIVE GAMEPLAY · CAMPUS DISPATCH</small><h2>Visit every checkpoint.</h2><p>Travel on foot or by cart. Follow the golden beacon; reaching the checkpoints advances the route. Fast travel or switching to 2D cancels the run.</p></div>
+    {tour?.status==='active'?<div className={css.dispatchStats}><strong>{tour.next} / {tourStops.length} checkpoints</strong><span>{goal?.name} · {goal?Math.round(Math.hypot(position.x-goal.point.x,position.z-goal.point.z)):0} virtual units away</span><span>{tour.timed?'Time left '+formatDuration(tourLimit-tour.elapsed):'Elapsed '+formatDuration(tour.elapsed)} · {Math.round(tour.distance)} units travelled</span><progress aria-label="Dispatch checkpoints completed" value={tour.next} max={tourStops.length}/><button onClick={()=>setTour(cancelTour)}>End run</button></div>:<div className={css.dispatchStats}>{tour&&<p role="status">{tour.status==='complete'?'Dispatch complete! '+formatDuration(tour.elapsed)+' · '+Math.round(tour.distance)+' virtual units travelled.':tour.status==='expired'?'Time expired. Try the untimed tour.':'Run ended. Start again whenever you like.'}</p>}<button onClick={()=>beginTour(false)}>Start free-roam tour</button><button onClick={()=>beginTour(true)}>Start timed dispatch · 3 min</button></div>}
+   </div>
   </section>
   <section className={css.district} aria-label="Campus landmarks">
     <div className={css.sectionHeader}><div><small>CHOOSE YOUR NEXT MISSION</small><h2>Five places to learn.</h2></div><p>Fast travel is available in both modes.</p></div>

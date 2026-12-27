@@ -98,3 +98,19 @@ test('member judged evidence loads only on request, separate from game XP',async
   await page.getByRole('button',{name:'Return to plaza'}).click();
   await expect(coords).toContainText('0, 10');
  });
+
+test('free-roam dispatch progresses only by travel and teleport cancels',async({page})=>{
+ await page.goto('/divineverse');
+ await page.getByRole('button',{name:'Start free-roam tour'}).click();
+ const area=page.getByLabel('Campus movement area');
+ await expect(area.locator('canvas[aria-label="3D campus scene"]')).toBeVisible({timeout:20000});
+ const route=page.getByRole('progressbar',{name:'Dispatch checkpoints completed'});
+ await expect(route).toHaveAttribute('value','0');
+ await area.focus();await page.keyboard.down('s');
+ try{await expect(route).toHaveAttribute('value','1',{timeout:8000});}finally{await page.keyboard.up('s');}
+ await expect(page.getByText('Checkpoint: Engineering Studio')).toBeVisible();
+ await page.getByRole('button',{name:'Travel to Career Centre'}).click();
+ await expect(page.getByText('Run ended. Start again whenever you like.')).toBeVisible();
+ await expect(route).toHaveCount(0);
+ await expect(page.getByRole('progressbar',{name:'Campus knowledge missions completed'})).toHaveAttribute('value','0');
+});
