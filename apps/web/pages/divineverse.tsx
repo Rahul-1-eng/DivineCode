@@ -3,10 +3,10 @@ import dynamic from 'next/dynamic';
 import {useSession} from 'next-auth/react';
 import {planKey,validateEvidence,type Evidence} from '../lib/careerCompass';
 import {fetchApi} from '../lib/api';
-import {landmarks,spawn,nearby,step,readCompleted,completeMission,xp,type Vec,type Input} from '../lib/divineVerse';
+import {landmarks,spawn,nearby,step,cameraInput,canBoard,readCompleted,completeMission,xp,type Vec,type Input} from '../lib/divineVerse';
 import css from '../components/DivineVerse.module.css';
 const Scene=dynamic(()=>import('../components/VerseScene'),{ssr:false,loading:()=> <p className={css.loading}>Loading the 3D district…</p>});
-const directions=[{label:'Move north',key:'w',dx:0,dz:-1,icon:'↑'},{label:'Move west',key:'a',dx:-1,dz:0,icon:'←'},{label:'Move south',key:'s',dx:0,dz:1,icon:'↓'},{label:'Move east',key:'d',dx:1,dz:0,icon:'→'}];
+const directions=[{label:'Move forward',key:'w',dx:0,dz:-1,icon:'↑'},{label:'Move left',key:'a',dx:-1,dz:0,icon:'←'},{label:'Move backward',key:'s',dx:0,dz:1,icon:'↓'},{label:'Move right',key:'d',dx:1,dz:0,icon:'→'}];
 const keyMap:Record<string,string>={arrowup:'w',arrowleft:'a',arrowdown:'s',arrowright:'d',w:'w',a:'a',s:'s',d:'d'};
 export default function DivineVerse(){
  const {data,status}=useSession();
@@ -21,7 +21,8 @@ function MapView({p,completed,night}:{p:Vec;completed:string[];night:boolean}){
   <rect x="-52" y="-52" width="104" height="104" rx="4" fill={night?'#203b3c':'#3d6855'}/>
   <path d="M-50 0H50M0-50V50" stroke="#304250" strokeWidth="10"/>
   <path d="M-50 0H50M0-50V50" stroke="#9b9f93" strokeWidth=".3" strokeDasharray="3 3"/>
-  <rect x="-13" y="-13" width="26" height="26" rx="3" fill="#869e96"/>
+  <path d="M-25 -16V16M25 -16V16M-25 -14H25M-25 14H25" stroke="#435665" strokeWidth="5" fill="none"/>
+  <rect x="-11.5" y="-11.5" width="23" height="23" rx="3" fill="#869e96"/>
   <circle r="5" fill="#c8d6cf"/><circle r="3.6" fill="#439bb7"/>
   {landmarks.map((b,i)=><g key={b.id}><rect x={b.x-b.w/2-1} y={b.z-b.d/2-1} width={b.w+2} height={b.d+2} rx="1.5" fill="#132a36"/>
   <rect x={b.x-b.w/2} y={b.z-b.d/2} width={b.w} height={b.d} rx="1" fill={b.color} fillOpacity=".9"/>
@@ -35,6 +36,9 @@ function World({storage,member}:{storage:string|null;member:boolean}){
  const [mode,setMode]=useState<'map'|'3d'>('map');const [error,setError]=useState('');
  const [position,setPosition]=useState<Vec>(spawn);const pos=useRef<Vec>({...spawn});
  const movement=useRef<Input>({dx:0,dz:0}),keys=useRef(new Set<string>()),fast=useRef(false),night=useRef(false);
+ const cart=useRef(false),yaw=useRef(0),overview=useRef(false);
+ const [driving,setDriving]=useState(false),[highView,setHighView]=useState(false),[cameraHeading,setCameraHeading]=useState(0);
+ const drag=useRef<{id:number;x:number}|null>(null);
  const [isNight,setNight]=useState(false);const [sprint,setSprint]=useState(false);
  const [done,setDone]=useState<string[]>([]);const [ready,setReady]=useState(false);const [storageError,setStorageError]=useState(false);
  const [active,setActive]=useState<string|null>(null);const [choice,setChoice]=useState<number|null>(null);const [feedback,setFeedback]=useState('');
@@ -42,7 +46,8 @@ function World({storage,member}:{storage:string|null;member:boolean}){
  const viewport=useRef<HTMLDivElement>(null);const missionPanel=useRef<HTMLElement>(null);
  const target=nearby(position);const mission=landmarks.find(b=>b.id===active);
  const stop=useCallback(()=>{keys.current.clear();movement.current={dx:0,dz:0};},[]);
- const failure=useCallback(()=>{stop();setMode('map');setError('3D graphics are unavailable on this device. Explore all missions using the 2D campus map.');},[stop]);
+ const leaveCart=useCallback(()=>{cart.current=false;setDriving(false);},[]);
+ const failure=useCallback(()=>{stop();leaveCart();setMode('map');setError('3D graphics are unavailable on this device. Explore all missions using the 2D campus map.');},[stop,leaveCart]);
  const onPosition=useCallback((p:Vec)=>setPosition(prev=>prev.x===p.x&&prev.z===p.z?prev:p),[]);
  useEffect(()=>{
   try{setDone(storage?readCompleted(localStorage.getItem(storage)):[]);setStorageError(!storage);}catch{setStorageError(true);}
@@ -59,10 +64,12 @@ function World({storage,member}:{storage:string|null;member:boolean}){
   const k=keys.current;
   movement.current={dx:Number(k.has('d'))-Number(k.has('a')),dz:Number(k.has('s'))-Number(k.has('w'))};
  }
+ function turnCamera(delta:number){yaw.current=(yaw.current+delta)%(2*Math.PI);setCameraHeading((Math.round(yaw.current*180/Math.PI)+360)%360);}
+ function toggleCart(){stop();if(cart.current){leaveCart();}else if(canBoard(pos.current)){cart.current=true;setDriving(true);}viewport.current?.focus();}
  function travel(id:string){
-  const b=landmarks.find(l=>l.id===id);if(!b)return;stop();pos.current={...b.gate};setPosition(pos.current);setActive(id);setChoice(null);setFeedback('');
+  const b=landmarks.find(l=>l.id===id);if(!b)return;stop();leaveCart();pos.current={...b.gate};setPosition(pos.current);setActive(id);setChoice(null);setFeedback('');
  }
- function openMission(id:string){stop();setActive(id);setChoice(null);setFeedback('');}
+ function openMission(id:string){stop();leaveCart();setActive(id);setChoice(null);setFeedback('');}
  function submit(){
   if(!mission||choice===null||!ready)return;
   let previous=done;
@@ -85,19 +92,23 @@ function World({storage,member}:{storage:string|null;member:boolean}){
   <header className={css.hero}><div><small>DIVINEVERSE / CHAPTER 01</small><h1>Welcome to the <span>learning district.</span></h1><p>Explore an original virtual university, meet mentors, complete knowledge missions and move directly into real coding practice.</p></div><div className={css.badge}><span>EXPLORER XP</span><strong>{xp(done)}</strong><progress value={done.length} max={landmarks.length} aria-label="Campus knowledge missions completed"/><small>{done.length} / {landmarks.length} missions · local game progress</small></div></header>
   <section className={css.world} aria-label="Campus explorer">
    <div className={css.toolbar}><div><strong>{isNight?'NIGHT':'DAY'} · ENGINEERING DISTRICT</strong><small>Single-player · fictional world</small></div><div className={css.buttons}>
-    <button aria-pressed={mode==='map'} onClick={()=>{setMode('map');stop();}}>2D map</button><button aria-pressed={mode==='3d'} onClick={()=>{setError('');setMode('3d');}}>Enter 3D</button><button aria-pressed={isNight} onClick={()=>{night.current=!isNight;setNight(!isNight);}}>{isNight?'Day mode':'Night mode'}</button>
+    <button aria-pressed={mode==='map'} onClick={()=>{setMode('map');stop();leaveCart();}}>2D map</button><button aria-pressed={mode==='3d'} onClick={()=>{setError('');setMode('3d');}}>Enter 3D</button><button aria-pressed={isNight} onClick={()=>{night.current=!isNight;setNight(!isNight);}}>{isNight?'Day mode':'Night mode'}</button>
    </div></div>
    {error&&<p role="alert" className={css.notice}>{error}</p>}
    <div className={css.play}>
     <div className={css.viewport} ref={viewport} tabIndex={mode==='3d'?0:-1} aria-label="Campus movement area" onBlur={stop}
-      onKeyDown={e=>{if(mode!=='3d')return;const key=keyMap[e.key.toLowerCase()];if(key){e.preventDefault();changeControl(key,true);}else if(e.key.toLowerCase()==='e'){e.preventDefault();const b=nearby(pos.current);if(b)openMission(b.id);}}}
-      onKeyUp={e=>{const key=keyMap[e.key.toLowerCase()];if(key)changeControl(key,false);}}>
-      {mode==='3d'?<Scene position={pos} input={movement} fast={fast} night={night} onPosition={onPosition} onFailure={failure}/>:<MapView p={position} completed={done} night={isNight}/>}
+      onKeyDown={e=>{if(mode!=='3d')return;const key=keyMap[e.key.toLowerCase()];if(key){e.preventDefault();changeControl(key,true);}else if(e.key.toLowerCase()==='q'||e.key.toLowerCase()==='r'){e.preventDefault();turnCamera(e.key.toLowerCase()==='q'?-Math.PI/8:Math.PI/8);}else if(e.key.toLowerCase()==='f'){e.preventDefault();if(!e.repeat)toggleCart();}else if(e.key.toLowerCase()==='e'){e.preventDefault();const b=nearby(pos.current);if(b)openMission(b.id);}}}
+      onKeyUp={e=>{const key=keyMap[e.key.toLowerCase()];if(key)changeControl(key,false);}}
+      onPointerDown={e=>{if(mode==='3d'&&e.target instanceof HTMLCanvasElement){drag.current={id:e.pointerId,x:e.clientX};e.currentTarget.setPointerCapture(e.pointerId);viewport.current?.focus();}}}
+      onPointerMove={e=>{if(drag.current?.id===e.pointerId){const dx=e.clientX-drag.current.x;drag.current.x=e.clientX;turnCamera(-dx*.009);}}}
+      onPointerUp={()=>{drag.current=null;}} onPointerCancel={()=>{drag.current=null;}} onLostPointerCapture={()=>{drag.current=null;}}>
+      {mode==='3d'?<Scene position={pos} input={movement} fast={fast} night={night} cart={cart} yaw={yaw} overview={overview} onPosition={onPosition} onFailure={failure}/>:<MapView p={position} completed={done} night={isNight}/>}
       <div className={css.coords}>VIRTUAL POSITION · {Math.round(position.x)}, {Math.round(position.z)}</div>
+      {mode==='3d'&&<div className={css.hud}><strong>{driving?'CAMPUS CART':'ON FOOT'}</strong><span>CAM {cameraHeading}°</span></div>}
     </div>
     <aside className={css.radar}><h2>District map</h2><MapView p={position} completed={done} night={isNight}/><p>White: you · Gold: mission · Green: cleared</p><p>{target?target.name+' nearby':'Explore or fast travel to a landmark.'}</p><button disabled={!target} onClick={()=>target&&openMission(target.id)}>Talk to mentor (E)</button></aside>
    </div>
-   {mode==='3d'&&<div className={css.controls}><div><strong>Movement</strong><p>WASD / arrow keys when the scene is focused. E at a gate. Touch arrows work on mobile.</p></div><div className={css.dpad}>{directions.map(d=><button key={d.key} aria-label={d.label} onPointerDown={e=>{e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);changeControl(d.key,true);}} onPointerUp={()=>changeControl(d.key,false)} onPointerCancel={()=>changeControl(d.key,false)} onLostPointerCapture={()=>changeControl(d.key,false)} onClick={e=>{if(e.detail===0){pos.current=step(pos.current,d,.05,sprint);setPosition(pos.current);}}}>{d.icon}</button>)}</div><button aria-pressed={sprint} onClick={()=>{fast.current=!sprint;setSprint(!sprint);}}>{sprint?'Running':'Walk / run'}</button><button onClick={()=>{stop();pos.current={...spawn};setPosition(pos.current);viewport.current?.focus();}}>Return to plaza</button></div>}
+   {mode==='3d'&&<div className={css.controls}><div><strong>Movement</strong><p>WASD / arrows move relative to the camera. Drag the scene or use Q / R to look. E meets a mentor; F boards or exits the cart.</p></div><div className={css.dpad}>{directions.map(d=><button key={d.key} aria-label={d.label} onPointerDown={e=>{e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);changeControl(d.key,true);}} onPointerUp={()=>changeControl(d.key,false)} onPointerCancel={()=>changeControl(d.key,false)} onLostPointerCapture={()=>changeControl(d.key,false)} onClick={e=>{if(e.detail===0){pos.current=step(pos.current,cameraInput(d,yaw.current),.05,sprint,cart.current);setPosition(pos.current);}}}>{d.icon}</button>)}</div><button disabled={driving} aria-pressed={sprint} onClick={()=>{fast.current=!sprint;setSprint(!sprint);}}>{sprint?'Running':'Walk / run'}</button><button aria-pressed={driving} disabled={!driving&&!canBoard(position)} onClick={toggleCart}>{driving?'Exit campus cart':'Drive campus cart'}</button><button aria-label="Look left" onClick={()=>turnCamera(-Math.PI/4)}>↶ Look</button><button aria-label="Look right" onClick={()=>turnCamera(Math.PI/4)}>Look ↷</button><button aria-pressed={highView} onClick={()=>{overview.current=!highView;setHighView(!highView);}}>{highView?'Third person':'Overview camera'}</button><button onClick={()=>{stop();leaveCart();pos.current={...spawn};setPosition(pos.current);viewport.current?.focus();}}>Return to plaza</button></div>}
   </section>
   <section className={css.district} aria-label="Campus landmarks">
     <div className={css.sectionHeader}><div><small>CHOOSE YOUR NEXT MISSION</small><h2>Five places to learn.</h2></div><p>Fast travel is available in both modes.</p></div>
