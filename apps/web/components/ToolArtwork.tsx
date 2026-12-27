@@ -2,6 +2,7 @@ import styles from './ToolArtwork.module.css';
 
 // Original static scenes. No asset requests, scripts, or generated claims/ratings.
 export const toolArtwork = {
+  '/divineverse': ['#133c43','#294d68','#8eeed6','verse'],
   '/motivation': ['#2c1d45','#5c3c59','#f9c897','story'],
   '/career': ['#1a1944','#342c68','#c7b8ff','compass'],
   '/studio': ['#102c47','#164458','#7ee3f5','studio'],
@@ -28,6 +29,7 @@ function Panel({x,y,w,h}:{x:number;y:number;w:number;h:number}) {return <g><rect
 function Person({x,y}:{x:number;y:number}){return <g transform={'translate('+x+' '+y+')'}><circle r="7" fill="currentColor" fillOpacity=".7"/><path d="M-13 23v-7q0-7 7-7H6q7 0 7 7v7" fill="currentColor" fillOpacity=".15"/><path d="M-8 18h16" opacity=".55"/></g>}
 function ArtScene({scene}:{scene:Scene}){
   switch(scene){
+    case 'verse':return <g><path d="M30 67 105 24l85 41-75 18Z" fill="#182f41"/><path d="m40 61 65-33 63 30M80 46l77 32" opacity=".55"/><path d="M56 47 82 33l18 9v18L75 73 56 63ZM56 47l19 10 25-15M75 57v16M112 33l24-12 25 13v25l-24 13-25-13ZM112 33l25 13 24-12M137 46v26" fill="currentColor" fillOpacity=".18"/><path d="M62 52v8m7-4v7m54-25v13m8-9v13m13-8v15"/><circle cx="104" cy="67" r="5" fill="#f6ca7d" stroke="none"/><path d="M104 61V47l12 4-12 4" stroke="#f6ca7d"/></g>;
     case 'story':return <g><rect x="47" y="14" width="96" height="61" rx="6" fill="#0f2031"/><path d="M54 63 87 38l20 14 27-37" fill="none" opacity=".67"/><path d="M82 16h42v12h-42" fill="currentColor" fillOpacity=".15" opacity=".55"/><circle cx="93" cy="47" r="14" fill="#243140"/><path d="M89 40l12 7-12 7Z" fill="currentColor" stroke="none"/><path d="M145 58q15-26 33-31M158 60q18-4 27-14M160 60v13"/><path d="M173 27q-10-8-16 1 8 9 16-1ZM178 45q9-2 13-8-12-4-13 8Z" fill="currentColor"/></g>;
     case 'compass':return <g><circle cx="90" cy="44" r="30" fill="#111e36"/><circle cx="90" cy="44" r="23" opacity=".36"/><path d="m104 27-8 22-20 12 8-23 20-11Z" fill="currentColor" fillOpacity=".28"/><path d="m104 27-8 22-12-11Z" fill="currentColor"/><path d="M90 17v5M90 67v6M63 44h5M112 44h5"/><path d="M130 69h43V29h-23v14h-20" strokeDasharray="3 4"/><circle cx="130" cy="69" r="4" fill="currentColor"/><circle cx="173" cy="29" r="5" fill="currentColor"/><path d="M173 18v-7l17 5-17 5" fill="currentColor" fillOpacity=".3"/></g>;
     case 'studio':return <g><Panel x={46} y={12} w={98} h={62}/><rect x="54" y="29" width="42" height="35" rx="3" fill="currentColor" fillOpacity=".13"/><path d="M68 39l12 7-12 7Z" fill="currentColor"/><path d="M109 37h24M109 46h17M109 55h24" opacity=".75"/><path d="M145 43h17v-18h16M162 43v18h16"/><rect x="178" y="18" width="15" height="14" rx="3" fill="currentColor" fillOpacity=".2"/><rect x="178" y="54" width="15" height="14" rx="3" fill="currentColor" fillOpacity=".2"/></g>;

@@ -1,0 +1,117 @@
+import {useCallback,useEffect,useRef,useState} from 'react';
+import dynamic from 'next/dynamic';
+import {useSession} from 'next-auth/react';
+import {planKey,validateEvidence,type Evidence} from '../lib/careerCompass';
+import {fetchApi} from '../lib/api';
+import {landmarks,spawn,nearby,step,readCompleted,completeMission,xp,type Vec,type Input} from '../lib/divineVerse';
+import css from '../components/DivineVerse.module.css';
+const Scene=dynamic(()=>import('../components/VerseScene'),{ssr:false,loading:()=> <p className={css.loading}>Loading the 3D district…</p>});
+const directions=[{label:'Move north',key:'w',dx:0,dz:-1,icon:'↑'},{label:'Move west',key:'a',dx:-1,dz:0,icon:'←'},{label:'Move south',key:'s',dx:0,dz:1,icon:'↓'},{label:'Move east',key:'d',dx:1,dz:0,icon:'→'}];
+const keyMap:Record<string,string>={arrowup:'w',arrowleft:'a',arrowdown:'s',arrowright:'d',w:'w',a:'a',s:'s',d:'d'};
+export default function DivineVerse(){
+ const {data,status}=useSession();
+ if(status==='loading')return <main className={css.shell} role="status">Opening DivineVerse…</main>;
+ const scope=planKey(data?.user as {id?:string;email?:string|null},!!data);
+ const key=scope?scope.replace('dc:career:v1','dc:divineverse:v1'):null;
+ const email=data?.user?.email||'';
+ return <World key={key||'unidentified'} storage={key} member={!!data&&!email.endsWith('@guest.invalid')}/>;
+}
+function MapView({p,completed,night}:{p:Vec;completed:string[];night:boolean}){
+ return <svg className={css.map} viewBox="-52 -52 104 104" role="img" aria-label="Virtual campus map showing your avatar">
+  <rect x="-52" y="-52" width="104" height="104" rx="4" fill={night?'#203b3c':'#3d6855'}/>
+  <path d="M-50 0H50M0-50V50" stroke="#304250" strokeWidth="10"/>
+  <path d="M-50 0H50M0-50V50" stroke="#9b9f93" strokeWidth=".3" strokeDasharray="3 3"/>
+  <rect x="-13" y="-13" width="26" height="26" rx="3" fill="#869e96"/>
+  <circle r="5" fill="#c8d6cf"/><circle r="3.6" fill="#439bb7"/>
+  {landmarks.map((b,i)=><g key={b.id}><rect x={b.x-b.w/2-1} y={b.z-b.d/2-1} width={b.w+2} height={b.d+2} rx="1.5" fill="#132a36"/>
+  <rect x={b.x-b.w/2} y={b.z-b.d/2} width={b.w} height={b.d} rx="1" fill={b.color} fillOpacity=".9"/>
+  <path d={'M'+(b.x-b.w/2+2)+' '+(b.z-2)+'h'+(b.w-4)} stroke="#eefbff" strokeWidth="1" opacity=".65"/>
+  <circle cx={b.gate.x} cy={b.gate.z} r="2.3" fill={completed.includes(b.id)?'#95fbc8':'#f6c75a'}/>
+  <text x={b.x} y={b.z+2} textAnchor="middle" fill="#172b3b" fontSize="4.5" fontWeight="900">{i+1}</text></g>)}
+  <circle cx={p.x} cy={p.z} r="2.4" fill="#f3fdff" stroke="#083d59" strokeWidth=".8"/><text x="-47" y="-44" fontSize="4" fill="white">N ↑</text>
+ </svg>;
+}
+function World({storage,member}:{storage:string|null;member:boolean}){
+ const [mode,setMode]=useState<'map'|'3d'>('map');const [error,setError]=useState('');
+ const [position,setPosition]=useState<Vec>(spawn);const pos=useRef<Vec>({...spawn});
+ const movement=useRef<Input>({dx:0,dz:0}),keys=useRef(new Set<string>()),fast=useRef(false),night=useRef(false);
+ const [isNight,setNight]=useState(false);const [sprint,setSprint]=useState(false);
+ const [done,setDone]=useState<string[]>([]);const [ready,setReady]=useState(false);const [storageError,setStorageError]=useState(false);
+ const [active,setActive]=useState<string|null>(null);const [choice,setChoice]=useState<number|null>(null);const [feedback,setFeedback]=useState('');
+ const [evidence,setEvidence]=useState<Evidence>();const [evidenceError,setEvidenceError]=useState('');const [busy,setBusy]=useState(false);const read=useRef<AbortController>();
+ const viewport=useRef<HTMLDivElement>(null);const missionPanel=useRef<HTMLElement>(null);
+ const target=nearby(position);const mission=landmarks.find(b=>b.id===active);
+ const stop=useCallback(()=>{keys.current.clear();movement.current={dx:0,dz:0};},[]);
+ const failure=useCallback(()=>{stop();setMode('map');setError('3D graphics are unavailable on this device. Explore all missions using the 2D campus map.');},[stop]);
+ const onPosition=useCallback((p:Vec)=>setPosition(prev=>prev.x===p.x&&prev.z===p.z?prev:p),[]);
+ useEffect(()=>{
+  try{setDone(storage?readCompleted(localStorage.getItem(storage)):[]);setStorageError(!storage);}catch{setStorageError(true);}
+  setReady(true);
+  const sync=(e:StorageEvent)=>{if(storage&&(e.key===storage||e.key===null))setDone(readCompleted(e.newValue));};
+  window.addEventListener('storage',sync);window.addEventListener('blur',stop);
+  const hidden=()=>{if(document.hidden)stop();};document.addEventListener('visibilitychange',hidden);
+  return()=>{stop();window.removeEventListener('blur',stop);document.removeEventListener('visibilitychange',hidden);window.removeEventListener('storage',sync);read.current?.abort();read.current=undefined;};
+ },[storage,stop]);
+ useEffect(()=>{if(mode==='3d')viewport.current?.focus();else stop();},[mode,stop]);
+ useEffect(()=>{if(active){missionPanel.current?.scrollIntoView({block:'nearest'});missionPanel.current?.focus({preventScroll:true});}},[active]);
+ function changeControl(key:string,pressed:boolean){
+  if(pressed)keys.current.add(key);else keys.current.delete(key);
+  const k=keys.current;
+  movement.current={dx:Number(k.has('d'))-Number(k.has('a')),dz:Number(k.has('s'))-Number(k.has('w'))};
+ }
+ function travel(id:string){
+  const b=landmarks.find(l=>l.id===id);if(!b)return;stop();pos.current={...b.gate};setPosition(pos.current);setActive(id);setChoice(null);setFeedback('');
+ }
+ function openMission(id:string){stop();setActive(id);setChoice(null);setFeedback('');}
+ function submit(){
+  if(!mission||choice===null||!ready)return;
+  let previous=done;
+  if(storage)try{previous=readCompleted(localStorage.getItem(storage));}catch{}
+  const result=completeMission(previous,mission.id,choice);
+  setFeedback(result.correct?'Mission complete! '+mission.explanation:'Not quite. Think it through and try again.');
+  if(result.correct){
+   setDone(result.completed);
+   try{if(!storage)throw Error();localStorage.setItem(storage,JSON.stringify(result.completed));setStorageError(false);}catch{setStorageError(true);}
+  }
+ }
+ async function loadEvidence(){
+  if(!member||read.current)return;const ctrl=new AbortController();read.current=ctrl;setBusy(true);setEvidence(undefined);setEvidenceError('');
+  const timer=setTimeout(()=>ctrl.abort(),20000);
+  try{const data=validateEvidence(await fetchApi('/api/v2/training/evidence',{signal:ctrl.signal,cache:'no-store',requireVerifiedAuth:true}));if(!data)throw Error('Evidence unavailable.');if(read.current===ctrl)setEvidence(data);}
+  catch{if(read.current===ctrl)setEvidenceError('Could not load your private evidence. Try again later.');}
+  finally{clearTimeout(timer);if(read.current===ctrl){read.current=undefined;setBusy(false);}}
+ }
+ return <main className={css.shell}>
+  <header className={css.hero}><div><small>DIVINEVERSE / CHAPTER 01</small><h1>Welcome to the <span>learning district.</span></h1><p>Explore an original virtual university, meet mentors, complete knowledge missions and move directly into real coding practice.</p></div><div className={css.badge}><span>EXPLORER XP</span><strong>{xp(done)}</strong><progress value={done.length} max={landmarks.length} aria-label="Campus knowledge missions completed"/><small>{done.length} / {landmarks.length} missions · local game progress</small></div></header>
+  <section className={css.world} aria-label="Campus explorer">
+   <div className={css.toolbar}><div><strong>{isNight?'NIGHT':'DAY'} · ENGINEERING DISTRICT</strong><small>Single-player · fictional world</small></div><div className={css.buttons}>
+    <button aria-pressed={mode==='map'} onClick={()=>{setMode('map');stop();}}>2D map</button><button aria-pressed={mode==='3d'} onClick={()=>{setError('');setMode('3d');}}>Enter 3D</button><button aria-pressed={isNight} onClick={()=>{night.current=!isNight;setNight(!isNight);}}>{isNight?'Day mode':'Night mode'}</button>
+   </div></div>
+   {error&&<p role="alert" className={css.notice}>{error}</p>}
+   <div className={css.play}>
+    <div className={css.viewport} ref={viewport} tabIndex={mode==='3d'?0:-1} aria-label="Campus movement area" onBlur={stop}
+      onKeyDown={e=>{if(mode!=='3d')return;const key=keyMap[e.key.toLowerCase()];if(key){e.preventDefault();changeControl(key,true);}else if(e.key.toLowerCase()==='e'){e.preventDefault();const b=nearby(pos.current);if(b)openMission(b.id);}}}
+      onKeyUp={e=>{const key=keyMap[e.key.toLowerCase()];if(key)changeControl(key,false);}}>
+      {mode==='3d'?<Scene position={pos} input={movement} fast={fast} night={night} onPosition={onPosition} onFailure={failure}/>:<MapView p={position} completed={done} night={isNight}/>}
+      <div className={css.coords}>VIRTUAL POSITION · {Math.round(position.x)}, {Math.round(position.z)}</div>
+    </div>
+    <aside className={css.radar}><h2>District map</h2><MapView p={position} completed={done} night={isNight}/><p>White: you · Gold: mission · Green: cleared</p><p>{target?target.name+' nearby':'Explore or fast travel to a landmark.'}</p><button disabled={!target} onClick={()=>target&&openMission(target.id)}>Talk to mentor (E)</button></aside>
+   </div>
+   {mode==='3d'&&<div className={css.controls}><div><strong>Movement</strong><p>WASD / arrow keys when the scene is focused. E at a gate. Touch arrows work on mobile.</p></div><div className={css.dpad}>{directions.map(d=><button key={d.key} aria-label={d.label} onPointerDown={e=>{e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);changeControl(d.key,true);}} onPointerUp={()=>changeControl(d.key,false)} onPointerCancel={()=>changeControl(d.key,false)} onLostPointerCapture={()=>changeControl(d.key,false)} onClick={e=>{if(e.detail===0){pos.current=step(pos.current,d,.05,sprint);setPosition(pos.current);}}}>{d.icon}</button>)}</div><button aria-pressed={sprint} onClick={()=>{fast.current=!sprint;setSprint(!sprint);}}>{sprint?'Running':'Walk / run'}</button><button onClick={()=>{stop();pos.current={...spawn};setPosition(pos.current);viewport.current?.focus();}}>Return to plaza</button></div>}
+  </section>
+  <section className={css.district} aria-label="Campus landmarks">
+    <div className={css.sectionHeader}><div><small>CHOOSE YOUR NEXT MISSION</small><h2>Five places to learn.</h2></div><p>Fast travel is available in both modes.</p></div>
+    <div className={css.cards}>{landmarks.map((b,i)=><article key={b.id} className={css.card} style={{'--district-color':b.color} as React.CSSProperties}><div className={css.number}>{String(i+1).padStart(2,'0')} <span>{done.includes(b.id)?'✓ CLEARED':'100 XP'}</span></div><h3>{b.name}</h3><p>{b.detail}</p><button onClick={()=>travel(b.id)}>Travel to {b.name}</button><a href={b.href}>Open tool ↗</a></article>)}</div>
+  </section>
+  {mission&&<section ref={missionPanel} tabIndex={-1} className={css.mission} aria-label="Mentor mission" key={mission.id}><div className={css.sectionHeader}><div><small>{mission.mentor}</small><h2>{mission.name} mission</h2></div><button onClick={()=>{setActive(null);setChoice(null);setFeedback('');}}>Close mission</button></div>
+    <p>{mission.challenge}</p><fieldset><legend>Choose your answer</legend>{mission.choices.map((option,i)=><label key={option}><input type="radio" name="mission-answer" checked={choice===i} onChange={()=>{setChoice(i);setFeedback('');}}/>{option}</label>)}</fieldset><button disabled={choice===null||!ready} onClick={submit}>Check answer</button> <a href={mission.href}>Continue to real practice ↗</a><p role="status">{feedback}</p>
+  </section>}
+  <section className={css.mission} aria-label="Actual learning evidence"><small>SEPARATE FROM GAME XP</small><h2>Your real learning evidence</h2><p>Campus XP is local knowledge-check progress, not a contest rating, coin, or hiring credential. Your actual internal judged submissions remain private.</p>
+   {member?<button onClick={()=>void loadEvidence()} disabled={busy}>{busy?'Loading evidence…':'Load my judged evidence'}</button>:<a href="/signin">Sign in to view your judged evidence ↗</a>}
+   {evidenceError&&<p role="alert">{evidenceError}</p>}
+   {evidence&&<div className={css.evidence}><div><strong>{evidence.uniqueSolved}</strong>distinct solved</div><div><strong>{evidence.distinctProblems}</strong>distinct tried</div><div><strong>{evidence.attempts}</strong>judged attempts</div><p>Recent {evidence.days} days · internal judge · no automatic sharing. <a href="/training#skill-passport">Full Skill Passport →</a></p></div>}
+   {storageError&&<p role="alert">Browser storage unavailable. Your game progress lasts only while this page is open.</p>}
+   <p className={css.foot}>Game progress stays on this browser, separated by account where identified. No GPS, real-world tracking, public rankings, or multiplayer in this first district.</p>
+  </section>
+ </main>;
+}

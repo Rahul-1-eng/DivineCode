@@ -7,6 +7,7 @@ export interface PageMetadata {
 }
 
 const PAGE_METADATA: Record<string, { title: string; description: string; indexable?: boolean }> = {
+  '/divineverse':{title:'DivineVerse · Interactive learning campus',description:'Explore a fictional university district, solve original knowledge missions and visit real DivineCode practice tools.'},
   '/motivation':{title:'Daily motivation · Small stories, lasting courage',description:'Watch original illustrated motivational films and reflect on one practical step for sustainable coding practice.'},
   '/career':{title:'Career Compass · Private Preparation',description:'Prepare for software, AI and platform engineering interviews using a role-based checklist and private coding evidence.',indexable:false},
   '/studio':{title:'Engineering Studio · Visual System Design and AI',description:'Watch original narrated micro-lessons, explore interactive system design and AI diagrams, and practise recruiter-aligned interview skills.'},

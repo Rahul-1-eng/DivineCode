@@ -1,0 +1,79 @@
+import {test,expect} from '@playwright/test';
+test.use({launchOptions:{args:['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']}});
+const headers={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'content-type,authorization','Access-Control-Allow-Methods':'GET,POST,OPTIONS'};
+test.beforeEach(async({page})=>{
+ await page.addInitScript(()=>Reflect.deleteProperty(Navigator.prototype,'serviceWorker'));
+ await page.route('**/api/auth/session',r=>r.fulfill({json:{}}));
+ await page.route('**/api/auth/api-token',r=>r.fulfill({status:401,json:{}}));
+ await page.route('http://localhost:4000/**',r=>r.fulfill({headers,json:{}}));
+});
+test('2D map, real tool links, quiz feedback, local XP and no duplicate award',async({page})=>{
+ let evidenceRequests=0;await page.route('**/api/v2/training/evidence',r=>{evidenceRequests++;return r.fulfill({headers,json:{}})});
+ await page.goto('/divineverse');
+ await expect(page.getByRole('heading',{name:'Welcome to the learning district.'})).toBeVisible();
+ await expect(page.getByRole('region',{name:'Campus landmarks'}).getByRole('article')).toHaveCount(5);
+ await page.getByRole('button',{name:'Travel to Algorithm Academy'}).click();
+ let mission=page.getByRole('region',{name:'Mentor mission'});
+ await expect(mission).toContainText('Algorithm Academy mission');
+ await mission.getByLabel('Linear scan').check();
+ await mission.getByRole('button',{name:'Check answer'}).click();
+ await expect(mission.getByRole('status')).toContainText('Not quite');
+ await expect(page.getByRole('progressbar',{name:'Campus knowledge missions completed'})).toHaveAttribute('value','0');
+ await mission.getByLabel('Binary search').check();
+ await mission.getByRole('button',{name:'Check answer'}).click();
+ await expect(mission.getByRole('status')).toContainText('Mission complete');
+ await expect(page.getByRole('progressbar',{name:'Campus knowledge missions completed'})).toHaveAttribute('value','1');
+ await expect(mission.getByRole('link',{name:'Continue to real practice'})).toHaveAttribute('href','/training');
+ await mission.getByRole('button',{name:'Check answer'}).click();
+ await expect(page.getByRole('progressbar',{name:'Campus knowledge missions completed'})).toHaveAttribute('value','1');
+ await page.reload();await expect(page.getByRole('progressbar',{name:'Campus knowledge missions completed'})).toHaveAttribute('value','1');
+ expect(evidenceRequests).toBe(0);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+});
+test('3D canvas renders, avatar moves using keyboard controls, night and map mode work',async({page})=>{
+ await page.goto('/divineverse');
+ await page.getByRole('button',{name:'Enter 3D'}).click();
+ await expect(page.locator('canvas[aria-label="3D campus scene"]')).toBeVisible({timeout:20000});
+ const area=page.getByLabel('Campus movement area');
+ await area.focus();
+ const coords=area.getByText('VIRTUAL POSITION');
+ const before=await coords.textContent();
+ await page.keyboard.down('w');
+ try{await expect(coords).not.toHaveText(before!,{timeout:8000});}finally{await page.keyboard.up('w');}
+ const east=page.getByRole('button',{name:'Move east'});await east.scrollIntoViewIfNeeded();
+ const box=await east.boundingBox();expect(box).not.toBeNull();
+ const after=await coords.textContent();
+ await page.mouse.move(box!.x+box!.width/2,box!.y+box!.height/2);await page.mouse.down();
+ try{await expect(coords).not.toHaveText(after!,{timeout:8000});}finally{await page.mouse.up();}
+ await page.getByRole('button',{name:'Night mode'}).click();
+ await expect(page.getByRole('button',{name:'Day mode'})).toHaveAttribute('aria-pressed','true');
+ await page.getByRole('button',{name:'2D map'}).click();
+ await expect(page.locator('canvas[aria-label="3D campus scene"]')).toHaveCount(0);
+ await expect(area.getByRole('img',{name:'Virtual campus map showing your avatar'})).toBeVisible();
+});
+test('if WebGL is unavailable 2D missions remain functional',async({page})=>{
+ await page.addInitScript(()=>{const original=HTMLCanvasElement.prototype.getContext;HTMLCanvasElement.prototype.getContext=function(type:any,...args:any[]){if(String(type).startsWith('webgl'))return null;return (original as any).call(this,type,...args);};});
+ await page.goto('/divineverse');await page.getByRole('button',{name:'Enter 3D'}).click();
+ await expect(page.getByRole('alert')).toContainText('3D graphics are unavailable');
+ await page.getByRole('button',{name:'Travel to Career Centre'}).click();
+ await expect(page.getByRole('region',{name:'Mentor mission'})).toContainText('Career Centre mission');
+});
+
+test('member judged evidence loads only on request, separate from game XP',async({page})=>{
+ await page.route('**/api/auth/session',r=>r.fulfill({json:{user:{id:'member-fixture',email:'member@example.invalid'},expires:'2099-01-01T00:00:00Z'}}));
+ await page.route('**/api/auth/api-token',r=>r.fulfill({json:{token:'fixture-member'}}));
+ let requests=0;
+ await page.route('**/api/v2/training/evidence',r=>{
+  if(r.request().method()==='OPTIONS')return r.fulfill({headers,status:204});
+  requests++;expect(r.request().headers()['authorization']).toBe('Bearer fixture-member');
+  return r.fulfill({headers,json:{source:'DivineCode internal judge',period:{days:30,from:'2026-11-27T00:00:00Z',to:'2026-12-27T00:00:00Z'},attempts:9,uniqueSolved:4,distinctProblems:6,sampleLimit:100,truncated:false,focus:[]}});
+ });
+ await page.goto('/divineverse');
+ const evidence=page.getByRole('region',{name:'Actual learning evidence'});
+ await expect(evidence.getByRole('button',{name:'Load my judged evidence'})).toBeVisible();
+ expect(requests).toBe(0);
+ await evidence.getByRole('button',{name:'Load my judged evidence'}).click();
+ await expect(evidence).toContainText(/4\s*distinct solved/);
+ expect(requests).toBe(1);
+ await expect(page.getByRole('progressbar',{name:'Campus knowledge missions completed'})).toHaveAttribute('value','0');
+});

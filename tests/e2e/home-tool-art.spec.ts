@@ -9,9 +9,9 @@ test('guest can explore distinct inline artwork, filter, change theme and favori
   await page.goto('/');
   const directory=page.locator('section[aria-labelledby="explore-title"]');
   const art=directory.locator('[data-tool-art]');
-  await expect(art).toHaveCount(19);
+  await expect(art).toHaveCount(20);
   const scenes=await art.evaluateAll(nodes=>nodes.map(el=>el.getAttribute('data-art-scene')));
-  expect(new Set(scenes).size).toBe(19);
+  expect(new Set(scenes).size).toBe(20);
   for(const item of await art.all()){
     await expect(item.locator('svg')).toBeVisible();
     await expect(item).toHaveAttribute('aria-hidden','true');
@@ -27,7 +27,7 @@ test('guest can explore distinct inline artwork, filter, change theme and favori
   await expect(page.getByRole('navigation',{name:'Your shortcuts'}).getByRole('link',{name:'Résumé review'})).toHaveAttribute('href','/resume');
   await directory.getByLabel('Find a tool').fill('nomatches');
   await directory.getByRole('button',{name:'Clear filters'}).click();
-  await expect(art).toHaveCount(19);
+  await expect(art).toHaveCount(20);
   await page.getByLabel('Appearance settings',{exact:true}).click();
   await page.getByLabel('Color mode').selectOption('light');
   await expect(page.locator('html')).toHaveAttribute('data-theme','light');
