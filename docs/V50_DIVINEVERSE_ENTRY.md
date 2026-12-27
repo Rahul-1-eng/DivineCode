@@ -1,0 +1,4 @@
+# V50 — Building entry recovery
+V49 offered indoor entrances only through a proximity-dependent radar button and only at two buildings; users on phones could miss these controls and collide with closed-looking doors.
+
+V50 puts six direct room buttons before the 3D view (working from the default map), offers visible nearby door controls on the canvas, and lets walking to an accessible marked doorway enter the default interior. Fast travel and entering rooms cancel active dispatches; automatic door entry is disabled during dispatch or while driving. Exits return to a safe gate. All five campus buildings now have original walkable indoor spaces. New contest/interview/career board rooms have distinct four-step lessons. No external assets, dependencies, services, costs, or storage changes. Accessibility: 44px touch targets, keyboard E, existing 2D fallback, and normal entry buttons.

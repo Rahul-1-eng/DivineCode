@@ -146,3 +146,29 @@ test('walkable classroom, cinema and dance studio have real indoor interactions'
  await expect(area.locator('canvas[aria-label="3D campus scene"]')).toBeVisible({timeout:20000});
  await expect(page.getByRole('progressbar',{name:'Campus knowledge missions completed'})).toHaveAttribute('value','0');
 });
+
+test('mobile-friendly direct entry works from default map and every building has a room',async({page})=>{
+ test.setTimeout(90000);await page.goto('/divineverse');
+ const area=page.getByLabel('Campus movement area');
+ const entry=page.getByLabel('Quick building entry');
+ for(const name of ['contest training room','interview practice room','career briefing room']){
+  await entry.getByRole('button',{name:'Go inside '+name}).click();
+  await expect(area.locator('canvas[aria-label="3D '+name.charAt(0).toUpperCase()+name.slice(1)+'"]')).toBeVisible({timeout:20000});
+  await expect(page.getByRole('region',{name:'Indoor activity'})).toContainText(new RegExp(name,'i'));
+  await page.getByRole('region',{name:'Indoor activity'}).getByRole('button',{name:'Exit room to campus'}).click();
+ }
+ await expect(entry.getByRole('button')).toHaveCount(6);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1)).toBe(true);
+});
+
+test('walking toward the golden Academy doorway enters the room without a second click',async({page})=>{
+ await page.goto('/divineverse');await page.getByRole('button',{name:'Enter 3D'}).click();
+ const area=page.getByLabel('Campus movement area');
+ await page.getByRole('button',{name:'Travel to Algorithm Academy'}).click();
+ await expect(area.getByRole('button',{name:'Open door: Algorithm classroom'})).toBeVisible();
+ await area.focus();await page.keyboard.down('w');
+ try{await expect(area.locator('canvas[aria-label="3D Algorithm classroom"]')).toBeVisible({timeout:22000});}finally{await page.keyboard.up('w');}
+ await page.getByRole('region',{name:'Indoor activity'}).getByRole('button',{name:'Exit room to campus'}).click();
+ await expect(area.locator('canvas[aria-label="3D campus scene"]')).toBeVisible({timeout:20000});
+ await expect(area.getByText('VIRTUAL POSITION')).toContainText('-26, -14');
+});

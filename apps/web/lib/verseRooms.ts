@@ -1,9 +1,12 @@
-import {cameraInput,type Input,type Vec} from './divineVerse';
-export type RoomId='classroom'|'cinema'|'dance';
+import {cameraInput,landmarks,type Input,type Vec} from './divineVerse';
+export type RoomId='classroom'|'cinema'|'dance'|'arena'|'interview'|'career';
 export const rooms:Record<RoomId,{title:string;place:string;accent:string;description:string}>={
  classroom:{title:'Algorithm classroom',place:'academy',accent:'#52dccc',description:'Walk to the blackboard and study binary search.'},
  cinema:{title:'Engineering cinema',place:'studio',accent:'#aebaff',description:'Watch an original animated lesson on how a request moves through a queue.'},
- dance:{title:'Campus dance studio',place:'studio',accent:'#e3a3f4',description:'Walk onto the floor and try an original silent dance animation.'}
+ dance:{title:'Campus dance studio',place:'studio',accent:'#e3a3f4',description:'Walk onto the floor and try an original silent dance animation.'},
+ arena:{title:'Contest training room',place:'arena',accent:'#f6bc6a',description:'Walk to the board and practise estimating algorithm complexity.'},
+ interview:{title:'Interview practice room',place:'interview',accent:'#df9dff',description:'Walk to the board and rehearse a technical design response.'},
+ career:{title:'Career briefing room',place:'career',accent:'#9ee9a9',description:'Walk to the board and prepare a project evidence checklist.'}
 };
 export const roomSpawn:Vec={x:0,z:6};
 export const lessons=[
@@ -12,6 +15,30 @@ export const lessons=[
  {title:'NARROW THE RANGE',body:'Remaining indices 4 to 6',line:'Middle index 5 → 23 · move left'},
  {title:'TARGET FOUND',body:'Index 4 → value 16',line:'O(log n) time · O(1) iterative space'}
 ];
+export const isBoardRoom=(room:RoomId)=>room!=='cinema'&&room!=='dance';
+export function roomLessons(room:RoomId){
+ if(room==='arena')return [
+  {title:'COMPLEXITY CHECK',body:'n = 100,000 · nested loops',line:'Estimate the number of pair operations.'},
+  {title:'QUADRATIC GROWTH',body:'n × n = 10,000,000,000',line:'Usually too slow for a short contest time limit.'},
+  {title:'LOOK FOR STRUCTURE',body:'Sort, hash, or use a prefix sum',line:'Choose a method using the problem constraints.'},
+  {title:'TEST THE EDGE CASES',body:'Minimum, maximum, duplicates, negatives',line:'Explain complexity before submitting.'}];
+ if(room==='interview')return [
+  {title:'CLARIFY FIRST',body:'What must the API do?',line:'Ask about users, scale, constraints and failures.'},
+  {title:'DESIGN THE CONTRACT',body:'Inputs, output, permissions and errors',line:'Choose a small, clear interface.'},
+  {title:'EXPLAIN TRADE-OFFS',body:'Caching, consistency and reliability',line:'State where the design may fail.'},
+  {title:'VALIDATE',body:'Test normal cases and failure paths',line:'Summarize the design and next steps.'}];
+ if(room==='career')return [
+  {title:'PROJECT EVIDENCE',body:'Choose a reproducible feature',line:'Show the problem and what you built.'},
+  {title:'TEST AND MEASURE',body:'Document tests and actual results',line:'Avoid claims you cannot verify.'},
+  {title:'WRITE THE STORY',body:'Problem → approach → result',line:'Explain your contribution clearly.'},
+  {title:'PREPARE TO DEMO',body:'Live link, source and limitations',line:'Keep private judged evidence separate.'}];
+ return lessons;
+}
+export function roomsAt(place:string){return (Object.keys(rooms) as RoomId[]).filter(id=>rooms[id].place===place);}
+export function doorwayRoom(p:Vec):RoomId|undefined{
+ const b=landmarks.find(b=>Math.abs(p.x-b.x)<=1.7&&Math.abs(p.z-(b.z+Math.sign(b.gate.z-b.z)*(b.d/2+1)))<=1.35);
+ return b?roomsAt(b.id)[0]:undefined;
+}
 export const desks=[-2.8,2.8].flatMap(x=>[-1,2,4].map(z=>({x,z,w:2.3,d:1.1})));
 export function obstacles(room:RoomId){return room==='dance'?[]:desks;}
 export function roomWalkable(p:Vec,room:RoomId){
