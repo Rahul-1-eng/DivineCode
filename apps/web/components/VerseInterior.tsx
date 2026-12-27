@@ -1,6 +1,6 @@
 import {useEffect,useRef} from 'react';
 import * as THREE from 'three';
-import {rooms,lessons,obstacles,roomStep,type RoomId} from '../lib/verseRooms';
+import {rooms,roomLessons,isBoardRoom,obstacles,roomStep,type RoomId} from '../lib/verseRooms';
 import type {Vec,Input} from '../lib/divineVerse';
 type Props={room:RoomId;position:React.MutableRefObject<Vec>;input:React.MutableRefObject<Input>;yaw:React.MutableRefObject<number>;slide:React.MutableRefObject<number>;playing:React.MutableRefObject<boolean>;dancing:React.MutableRefObject<boolean>;onPosition:(p:Vec)=>void;onFailure:()=>void};
 export default function VerseInterior({room,position,input,yaw,slide,playing,dancing,onPosition,onFailure}:Props){
@@ -14,7 +14,7 @@ export default function VerseInterior({room,position,input,yaw,slide,playing,dan
   scene.add(new THREE.HemisphereLight('#e5fcff','#435367',2.1));const light=new THREE.DirectionalLight('#fff3d7',2.6);light.position.set(3,8,3);scene.add(light);
   const cube=new THREE.BoxGeometry(1,1,1),materials=new Map<string,THREE.MeshStandardMaterial>();
   function box(x:number,y:number,z:number,w:number,h:number,d:number,color:string,parent:THREE.Object3D=scene){let mat=materials.get(color);if(!mat){mat=new THREE.MeshStandardMaterial({color,roughness:.78});materials.set(color,mat);}const m=new THREE.Mesh(cube,mat);m.position.set(x,y,z);m.scale.set(w,h,d);parent.add(m);return m;}
-  const accent=rooms[room].accent;
+  const accent=rooms[room].accent,lessons=roomLessons(room),board=isBoardRoom(room);
   box(0,-.17,0,15,.34,16,room==='cinema'?'#283149':'#96795d');box(0,2.35,-8,15,4.7,.35,'#c0d4db');
   box(-7.5,2.35,0,.35,4.7,16,'#93adb7');box(7.5,2.35,0,.35,4.7,16,'#93adb7');
   box(-4.25,2.35,8,6.5,4.7,.35,'#93adb7');box(4.25,2.35,8,6.5,4.7,.35,'#93adb7');
@@ -28,9 +28,9 @@ export default function VerseInterior({room,position,input,yaw,slide,playing,dan
   const reduce=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   let frame=0,last=performance.now(),report=0,film=0,drawn='',disposed=false;
   function draw(){if(!ctx)return;const stage=Math.min(3,Math.floor(film/3));const key=room+':'+slide.current+':'+stage+':'+playing.current+':'+dancing.current;if(key===drawn)return;drawn=key;
-   ctx.fillStyle=room==='classroom'?'#163b37':'#182842';ctx.fillRect(0,0,1024,512);ctx.fillStyle=accent;ctx.fillRect(0,0,1024,12);ctx.font='bold 42px sans-serif';ctx.textAlign='center';ctx.fillText(room==='classroom'?lessons[slide.current].title:room==='cinema'?'FROM REQUEST TO WORKER':'DIVINEVERSE DANCE STUDIO',512,84);
+   ctx.fillStyle=board?'#163b37':'#182842';ctx.fillRect(0,0,1024,512);ctx.fillStyle=accent;ctx.fillRect(0,0,1024,12);ctx.font='bold 42px sans-serif';ctx.textAlign='center';ctx.fillText(board?lessons[slide.current].title:room==='cinema'?'FROM REQUEST TO WORKER':'DIVINEVERSE DANCE STUDIO',512,84);
    ctx.fillStyle='#f0fbff';ctx.font='32px sans-serif';
-   if(room==='classroom'){const lesson=lessons[slide.current];ctx.fillText(lesson.body,512,220,950);ctx.fillText(lesson.line,512,330,950);ctx.font='24px sans-serif';ctx.fillText('BLACKBOARD · '+(slide.current+1)+' / '+lessons.length,512,450);}
+   if(board){const lesson=lessons[slide.current];ctx.fillText(lesson.body,512,220,950);ctx.fillText(lesson.line,512,330,950);ctx.font='24px sans-serif';ctx.fillText('BLACKBOARD · '+(slide.current+1)+' / '+lessons.length,512,450);}
    else if(room==='cinema'){const steps=['REQUEST','QUEUE','WORKER','RESULT'];steps.forEach((s,i)=>{ctx.fillStyle=i<=stage?'#557aa0':'#33445a';ctx.fillRect(42+i*245,180,205,105);ctx.fillStyle='#fff';ctx.font='bold 28px sans-serif';ctx.fillText(s,144+i*245,240);if(i<3){ctx.fillStyle=accent;ctx.fillText('→',267+i*245,240);}});ctx.fillStyle='#e7f5ff';ctx.font='26px sans-serif';ctx.fillText(['Accept a request quickly','Persist a durable job','Process independently','Return the result'][stage],512,395);ctx.fillText(playing.current?'Playing original silent lesson':'Paused · press Play',512,455);}
    else{ctx.fillText('An original dance emote',512,215);ctx.fillText(dancing.current?'DANCING':'ENTER THE DANCE FLOOR',512,330);}
    texture.needsUpdate=true;

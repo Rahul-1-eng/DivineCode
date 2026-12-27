@@ -49,6 +49,9 @@ export default function VerseScene({position,input,fast,night,cart,yaw,overview,
     box(b.x+i*1.65,y,b.z-b.d/2*side,1.05,1.35,.12,'#456982');
    }
    box(b.x,1.3,b.z+b.d/2*side,2.1,2.6,.18,'#26445d');
+   const doorZ=b.z+(b.d/2+.23)*side;
+   box(b.x-1.16,1.4,doorZ,.17,2.8,.17,'#ffe49b');box(b.x+1.16,1.4,doorZ,.17,2.8,.17,'#ffe49b');box(b.x,2.8,doorZ,2.5,.16,.17,'#ffe49b');
+   box(b.x,.08,b.z+(b.d/2+1.15)*side,3,.13,2.2,'#edc46e');
    box(b.x,3,b.z+(b.d/2+0.5)*side,4,.32,1.5,b.color);
    box(b.gate.x,.1,b.gate.z,4,.2,3,b.color);
    box(b.gate.x+1.5,1.4,b.gate.z,.42,2.7,.42,b.color);

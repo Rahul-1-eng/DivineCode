@@ -16,3 +16,19 @@ describe('walkable interiors',()=>{
   expect(rooms.cinema.place).toBe('studio');
  });
 });
+
+import {doorwayRoom,roomsAt,roomLessons,isBoardRoom} from './verseRooms';
+import {landmarks,isWalkable} from './divineVerse';
+test('each building has an accessible doorway and an interior, not triggered by its gate',()=>{
+ for(const b of landmarks){
+  expect(roomsAt(b.id).length).toBeGreaterThan(0);
+  expect(doorwayRoom(b.gate)).toBeUndefined();
+  const p={x:b.x,z:b.z+Math.sign(b.gate.z-b.z)*(b.d/2+1)};
+  expect(isWalkable(p)).toBe(true);
+  expect(doorwayRoom(p)).toBe(roomsAt(b.id)[0]);
+ }
+});
+test('all board rooms have separate four-step lessons',()=>{
+ for(const id of ['classroom','arena','interview','career'] as const){expect(isBoardRoom(id)).toBe(true);expect(roomLessons(id)).toHaveLength(4);}
+ expect(roomLessons('arena')[0].title).not.toBe(roomLessons('classroom')[0].title);
+});
