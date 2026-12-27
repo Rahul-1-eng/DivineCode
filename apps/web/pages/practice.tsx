@@ -11,6 +11,7 @@ import toast, { Toaster } from 'react-hot-toast';
 import { fetchApi, fetchApiWithRetry, guestDemosEnabled, phase0RecoveryEnabled } from '../lib/api';
 import ContestShortlist from '../components/ContestShortlist';
 import {problemDifficultyDisplay} from '../lib/problemDifficultyDisplay';
+import {dailyPracticePicks} from '../lib/dailyPracticePicks';
 import {appendSelection,catalogCandidate} from '../lib/contestSelection';
 import type {CatalogProblem} from '../components/ProblemCatalog';
 import ProblemCatalog from '../components/ProblemCatalog';
@@ -166,33 +167,9 @@ export default function PracticePage() {
   };
 
   // --- QUESTION OF THE DAY LOGIC ---
-  const dailyChallenges = useMemo(() => {
-    if (!problems || problems.length < 3) return [];
-
-    // Seeded Fisher-Yates keyed on the calendar date: a genuinely different
-    // trio every midnight (the old parity-comparator barely reordered anything).
-    const today = new Date().toDateString();
-    let seed = 0;
-    for (let i = 0; i < today.length; i++) seed = ((seed * 31 + today.charCodeAt(i)) >>> 0);
-    const rng = () => { seed = ((seed * 1664525 + 1013904223) >>> 0); return seed / 4294967296; };
-    const shuffled = [...problems];
-    for (let i = shuffled.length - 1; i > 0; i--) {
-      const j = Math.floor(rng() * (i + 1));
-      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
-    }
-
-    const easy = shuffled.find(p => p.difficulty === 'Easy') || shuffled[0];
-    const medium = shuffled.find(p => p.difficulty === 'Medium' && p.id !== easy?.id) || shuffled[1];
-    const hard = shuffled.find(p => p.difficulty === 'Hard' && p.id !== easy?.id && p.id !== medium?.id) || shuffled[2];
-
-    // Label with the problem's REAL platform — an AtCoder task must never
-    // wear a "Codeforces" badge.
-    return [
-      { ...easy, dayLabel: `${easy.platform || 'DivineCode'} Warm-up (Easy)`, dColor: '#4ade80' },
-      { ...medium, dayLabel: `${medium.platform || 'DivineCode'} Builder (Medium)`, dColor: '#fbbf24' },
-      { ...hard, dayLabel: `${hard.platform || 'DivineCode'} Arena (Hard)`, dColor: '#f87171' }
-    ].filter(Boolean);
-  }, [problems]);
+  const dailyChallenges = useMemo(
+    () => dailyPracticePicks(problems, new Date().toDateString()), [problems]
+  );
 
   // Dynamically uses backend dataset for daily MCQs — a seeded shuffle keyed
   // on the day picks 5 fresh puzzles every midnight.
@@ -616,24 +593,25 @@ export default function PracticePage() {
             {/* Dynamic QOTD Display */}
             {contestSelection.length>0&&<ContestShortlist problems={contestSelection} onRemove={id=>setContestSelection(prev=>prev.filter(p=>p.id!==id))} onClear={()=>setContestSelection([])}/>}
             {dailyChallenges.length > 0 && (
-              <div style={{ marginBottom: 40 }}>
+              <section aria-label="Daily question picks" style={{ marginBottom: 40 }}>
                 <h2 style={{ color: 'var(--accent-primary)', margin: '0 0 16px', fontSize: 20, fontWeight: 800 }}>⚡ Dynamic Questions of the Day</h2>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 16 }}>
-                  {dailyChallenges.map((q) => (
-                    <div key={q.id} onClick={() => window.location.href = `/practice/${q.id}`} style={{ background: 'var(--bg-panel)', padding: 24, borderRadius: 16, border: '1px solid var(--border-color)', cursor: 'pointer', transition: '0.2s' }} onMouseEnter={e => e.currentTarget.style.borderColor = 'var(--accent-primary)'} onMouseLeave={e => e.currentTarget.style.borderColor = 'var(--border-color)'}>
-                      <div style={{ color: q.dColor, fontSize: 12, fontWeight: 800, textTransform: 'uppercase', marginBottom: 8 }}>{q.dayLabel}</div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))', gap: 16 }}>
+                  {dailyChallenges.map(({problem: q, title}) => (
+                    <a key={q.id} href={`/practice/${encodeURIComponent(q.id)}`} style={{ background: 'var(--bg-panel)', padding: 'clamp(14px, 4vw, 24px)', borderRadius: 16, border: '1px solid var(--border-color)', minWidth: 0, overflowWrap: 'anywhere', textDecoration: 'none', display: 'block' }}>
+                      <div style={{ color: 'var(--accent-primary)', fontSize: 12, fontWeight: 800, textTransform: 'uppercase', marginBottom: 8 }}>{q.platform || 'DivineCode'} · {title}</div>
                       <h3 style={{ margin: '0 0 12px', color: 'var(--text-main)', fontSize: 18 }}>{q.title}</h3>
-                      <div style={{ display: 'flex', gap: 8 }}>
+                      <p style={{margin: '0 0 12px', color: 'var(--text-muted)', fontSize: 13}}>{problemDifficultyDisplay(q).label}</p>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                         {q.tags?.slice(0, 2).map((t: string) => <span key={t} style={{ background: 'var(--bg-panel-solid)', border: '1px solid var(--border-color)', padding: '4px 10px', borderRadius: 6, fontSize: 11, color: 'var(--text-muted)' }}>{t}</span>)}
                       </div>
-                    </div>
+                    </a>
                   ))}
                 </div>
-              </div>
+              </section>
             )}
 
             <div style={{ display: 'flex', gap: 12, marginBottom: 20, flexWrap: 'wrap' }}>
-              <input aria-label="Search problems or topics" placeholder="Search problems or topics…" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} style={{ ...filterInput, flex: 1, minWidth: 250 }} />
+              <input aria-label="Search problems or topics" placeholder="Search problems or topics…" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} style={{ ...filterInput, flex: 1, minWidth: 'min(100%, 250px)', maxWidth: '100%' }} />
               <select aria-label="Difficulty" value={difficultyFilter} onChange={(e) => setDifficultyFilter(e.target.value)} style={filterInput}>
                 <option value="All">All Difficulties</option>
                 <option value="Easy">Easy</option>
@@ -686,7 +664,7 @@ export default function PracticePage() {
                           >
                             <td style={{ padding: '16px 20px', verticalAlign: 'top' }}><div style={{ width: 18, height: 18, borderRadius: '50%', border: '2px solid var(--border-color)', marginTop: 4 }} /></td>
                             <td style={{ padding: '16px 20px', verticalAlign: 'top' }}>
-                              <div style={{ fontWeight: 'bold', color: 'var(--text-main)', marginBottom: 8 }}>{p.title}</div>
+                              <a href={`/practice/${encodeURIComponent(p.id)}`} onClick={e=>e.stopPropagation()} style={{ display:'inline-block', fontWeight: 'bold', color: 'var(--text-main)', marginBottom: 8, textDecoration:'underline', textUnderlineOffset: 3 }}>{p.title}</a>
                               <div style={{ color: 'var(--text-muted)', fontSize: 13, lineHeight: 1.5 }}>
                                 {hasDescription ? (
                                   <div>{previewText.slice(0,120)}{previewText.length>120?'…':''}</div>
