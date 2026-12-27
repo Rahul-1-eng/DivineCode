@@ -358,7 +358,7 @@ export default function InterviewPage() {
                       )}
                     </>
                   ) : (
-                    <VoiceInterviewer currentQuestion={currentQ} onSuccess={handleAiSuccess} />
+                    <VoiceInterviewer key={currentQ.id} currentQuestion={currentQ} onSuccess={handleAiSuccess} />
                   )}
 
                   <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 35, borderTop: '1px solid var(--border-color)', paddingTop: 25, flexWrap: 'wrap', gap: 15 }}>

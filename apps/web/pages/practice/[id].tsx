@@ -453,7 +453,7 @@ export default function ProblemWorkspace() {
           )}
 
           {workspaceTab === 'voice' && problem?.id && (
-             <VoiceInterviewer
+             <VoiceInterviewer key={problem.id}
                 currentQuestion={{ ...problem, id: problem.id }}
                 code={code}
                 onSuccess={() => playSuccessAudio()}

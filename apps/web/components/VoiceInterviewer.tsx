@@ -9,6 +9,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import toast from 'react-hot-toast';
 import { fetchApi } from '../lib/api';
 import { speakText, stopSpeaking, primeVoices } from '../lib/voice';
+import InterviewFaceRoom from './InterviewFaceRoom';
 
 // --- Structural Types ---
 interface QuestionPayload {
@@ -69,6 +70,8 @@ export default function VoiceInterviewer({ currentQuestion, code, onSuccess }: V
   // Application State
   const [isListening, setIsListening] = useState(false);
   const [isAiSpeaking, setIsAiSpeaking] = useState(false);
+  const [spoken,setSpoken]=useState(false),[micConsent,setMicConsent]=useState(false);
+  const live=useRef(true),evaluation=useRef<AbortController>(),successTimer=useRef<ReturnType<typeof setTimeout>>();
   const [transcript, setTranscript] = useState('');
   const [chatLog, setChatLog] = useState<ChatTranscript[]>([]);
   const [isSupported, setIsSupported] = useState(true);
@@ -80,6 +83,7 @@ export default function VoiceInterviewer({ currentQuestion, code, onSuccess }: V
   // Hardware Interface Refs
   const recognitionRef = useRef<any>(null);
   const transcriptBuffer = useRef('');
+  const capture=useRef(false);
 
   const activeVideoUrl = buildReferenceVideoUrl(currentQuestion);
   const referenceSearchUrl = buildReferenceSearchUrl(currentQuestion);
@@ -93,13 +97,14 @@ export default function VoiceInterviewer({ currentQuestion, code, onSuccess }: V
   useEffect(() => {
     if (typeof window === 'undefined') return;
 
+    live.current=true;
     // Warm the shared TTS engine (async voice list + first-gesture audio unlock)
     primeVoices();
 
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRecognition) {
       setIsSupported(false);
-      return;
+      return ()=>{live.current=false;evaluation.current?.abort();if(successTimer.current)clearTimeout(successTimer.current);stopSpeaking();};
     }
 
     const recognition = new SpeechRecognition();
@@ -109,16 +114,18 @@ export default function VoiceInterviewer({ currentQuestion, code, onSuccess }: V
     recognition.lang = 'en-IN'; 
     
     recognition.onresult = (event: any) => {
+      if(!capture.current)return;
       let currentTranscript = '';
       for (let i = 0; i < event.results.length; i++) {
         currentTranscript += event.results[i][0].transcript;
       }
       // Mutate ref directly to avoid dependency cycle re-renders during high-frequency audio polling
-      transcriptBuffer.current = currentTranscript;
-      setTranscript(currentTranscript);
+      transcriptBuffer.current = currentTranscript.slice(0,5000);
+      setTranscript(transcriptBuffer.current);
     };
 
     recognition.onerror = (event: any) => {
+      capture.current=false;setIsListening(false);if(transcriptBuffer.current.trim())setTypedAnswer(transcriptBuffer.current);
       // Safely ignore no-speech timeouts, but alert on hard hardware/permission faults
       if (event.error === 'not-allowed') {
         toast.error("Hardware constraint: Microphone access denied.");
@@ -129,6 +136,7 @@ export default function VoiceInterviewer({ currentQuestion, code, onSuccess }: V
     };
 
     recognition.onend = () => {
+      if(capture.current&&transcriptBuffer.current.trim())setTypedAnswer(transcriptBuffer.current);capture.current=false;
       // The Web Speech API natively stops on long pauses. 
       // Only UI state is updated here to prevent prematurely submitting incomplete algorithmic thoughts.
       setIsListening(false);
@@ -136,8 +144,12 @@ export default function VoiceInterviewer({ currentQuestion, code, onSuccess }: V
 
     recognitionRef.current = recognition;
 
+    const hidden=()=>{if(document.hidden){capture.current=false;recognition.abort();setIsListening(false);if(transcriptBuffer.current.trim())setTypedAnswer(transcriptBuffer.current);stopSpeaking();setSpoken(false);setIsAiSpeaking(false);}};
+    document.addEventListener('visibilitychange',hidden);
     // Critical cleanup: ensure no hanging audio hardware allocations survive unmount
     return () => {
+      live.current=false;capture.current=false;document.removeEventListener('visibilitychange',hidden);evaluation.current?.abort();if(successTimer.current)clearTimeout(successTimer.current);
+      recognition.onresult=null;recognition.onend=null;recognition.onerror=null;
       if (recognitionRef.current) recognitionRef.current.abort();
       stopSpeaking();
     };
@@ -152,6 +164,7 @@ export default function VoiceInterviewer({ currentQuestion, code, onSuccess }: V
     }
 
     requestInFlight.current = true;
+    const ctrl=new AbortController();evaluation.current=ctrl;const timeout=setTimeout(()=>ctrl.abort(),30000);
     setMetrics(null);
     setChatLog(prev => [...prev, { role: 'candidate', text: userText }]);
     setTranscript('');
@@ -161,6 +174,7 @@ export default function VoiceInterviewer({ currentQuestion, code, onSuccess }: V
     try {
       const data = await fetchApi(`/api/v2/interview/questions/${currentQuestion.id}/mock`, {
         method: 'POST',
+        signal:ctrl.signal,
         body: JSON.stringify({ 
             userResponse: userText, 
             history: chatLog, 
@@ -168,6 +182,7 @@ export default function VoiceInterviewer({ currentQuestion, code, onSuccess }: V
         })
       });
       
+      if (!live.current)return;
       if (data?.evaluation) {
         const aiResponseText = `${data.evaluation.feedback} ${data.evaluation.followUpQuestion || ""}`;
         setChatLog(prev => [...prev, { role: 'interviewer', text: aiResponseText }]);
@@ -181,7 +196,7 @@ export default function VoiceInterviewer({ currentQuestion, code, onSuccess }: V
         // Trigger upstream success callback if algorithmic thresholds are satisfied
         if (data.evaluation.isPassed) {
           toast.success("Technical Module Resolved Successfully", { icon: '🏆' });
-          setTimeout(() => onSuccess(), 2000);
+          successTimer.current=setTimeout(() => {if(live.current)onSuccess();}, 2000);
         }
         
         executeSpeechSynthesis(aiResponseText);
@@ -192,25 +207,28 @@ export default function VoiceInterviewer({ currentQuestion, code, onSuccess }: V
         executeSpeechSynthesis(fallbackText);
       }
     } catch (err) {
+      if(!live.current)return;
       const fallbackText = 'The evaluation service is temporarily unavailable. Your answer is available in the text box for retry. Please summarize your thought process and time complexity.';
       setChatLog(prev => [...prev, { role: 'interviewer', text: fallbackText }]);
       setTypedAnswer(userText);
       executeSpeechSynthesis(fallbackText); // onEnd clears isAiSpeaking
-    } finally { requestInFlight.current = false; }
+    } finally { clearTimeout(timeout);requestInFlight.current = false;if(evaluation.current===ctrl)evaluation.current=undefined; }
   }, [chatLog, currentQuestion.id, code, onSuccess]);
 
   // 3. Audio Synthesis Execution — delegated to the shared lib/voice.ts engine
   // (chunking, voice-list loading, cancel/speak race, keep-alive all handled there)
   const executeSpeechSynthesis = (text: string) => {
     // Halt input stream while AI is broadcasting to prevent recursive microphone feedback loops
-    if (recognitionRef.current) recognitionRef.current.abort();
-
+    capture.current=false;if (recognitionRef.current) recognitionRef.current.abort();
+    if(document.hidden){setIsAiSpeaking(false);return;}
+    setIsAiSpeaking(true);
     speakText(text, {
       rate: 1.0,
       pitch: 1.05,
-      onEnd: () => setIsAiSpeaking(false),
+      onStart:()=>setSpoken(true),
+      onEnd: () => {setIsAiSpeaking(false);setSpoken(false);},
       onBlocked: () => {
-        setIsAiSpeaking(false);
+        setIsAiSpeaking(false);setSpoken(false);
         toast('Tap anywhere on the page to enable the interviewer voice.', { icon: '🔊' });
       }
     });
@@ -219,23 +237,24 @@ export default function VoiceInterviewer({ currentQuestion, code, onSuccess }: V
   // 4. Hardware Input Toggle
   const toggleMic = () => {
     if (isListening) {
-      // User explicitly stopped. Finalize buffer and route to neural screening.
+      // Review transcript first; no automatic submission.
       recognitionRef.current?.stop();
-      setIsListening(false);
-      processAudioToAi(transcriptBuffer.current);
+      if(transcriptBuffer.current.trim())setTypedAnswer(transcriptBuffer.current);
+      // Keep the review submission disabled until recognition's final onend.
     } else {
       // Clear previous states and engage microphone hardware
+      if(!micConsent||!recognitionRef.current||requestInFlight.current||capture.current)return;
       stopSpeaking();
-      setIsAiSpeaking(false);
+      setIsAiSpeaking(false);setSpoken(false);
       setTranscript('');
       transcriptBuffer.current = '';
       
       try {
-        recognitionRef.current?.start();
+        capture.current=true;recognitionRef.current?.start();
         setIsListening(true);
       } catch (e) {
         // Handle cases where the mic is already silently listening in the background OS layer
-        console.warn("Hardware initialization overlapping:", e);
+        capture.current=false;console.warn("Hardware initialization overlapping:", e);
       }
     }
   };
@@ -255,56 +274,16 @@ export default function VoiceInterviewer({ currentQuestion, code, onSuccess }: V
       </AnimatePresence>
 
       <div style={STYLES.headerRow}>
-        <h3 style={{ color: 'var(--accent-primary)', margin: 0, fontSize: 20 }}>Neural Voice Screening</h3>
+        <h3 style={{ color: 'var(--accent-primary)', margin: 0, fontSize: 20 }}>AI Interview Practice</h3>
         <div style={STYLES.badge}>
-          <span style={{ color: '#fbbf24' }}>★</span> Fluency & Logic Evaluator
+          <span style={{ color: '#fbbf24' }}>★</span> Practice feedback
         </div>
       </div>
       
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px', position: 'relative', zIndex: 2 }}>
-        {/* Left Column: AI Avatar */}
-        <div style={STYLES.avatarWrapper}>
-          {isAiSpeaking ? (
-            <motion.div 
-              animate={{ scale: [1, 1.15, 1], opacity: [0.6, 1, 0.6] }} 
-              transition={{ repeat: Infinity, duration: 1.5 }} 
-              style={STYLES.aiAvatar}
-            >
-              🤖
-            </motion.div>
-          ) : (
-             <motion.div 
-               animate={isListening ? { scale: [1, 1.05, 1], borderColor: ['var(--border-color)', '#ef4444', 'var(--border-color)'] } : {}} 
-               transition={{ repeat: Infinity, duration: 2 }} 
-               style={{ ...STYLES.idleAvatar, boxShadow: isListening ? '0 0 30px rgba(239,68,68,0.3)' : 'none' }}
-             >
-               {isListening ? '🎙️' : '💼'}
-             </motion.div>
-          )}
-        </div>
-
-        {/* Right Column: Reference Video (only when a real video is linked) */}
-        <div style={STYLES.videoWrapper}>
-          {activeVideoUrl && !videoError ? (
-            <iframe
-              src={activeVideoUrl}
-              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-              allowFullScreen
-              style={{ width: '100%', height: '100%', border: 'none', borderRadius: '12px' }}
-              title="Reference Material"
-              onError={() => setVideoError(true)}
-            />
-          ) : (
-            <div style={{ padding: 20, textAlign: 'center', color: 'var(--text-main)' }}>
-              <div style={{ fontSize: 28, marginBottom: 8 }}>🎥</div>
-              <div style={{ fontWeight: 700, marginBottom: 6 }}>{videoError ? 'Reference video unavailable' : 'No editorial video linked yet'}</div>
-              <div style={{ color: 'var(--text-muted)', fontSize: 13, marginBottom: 12 }}>The voice coach still works; open a YouTube lesson instead.</div>
-              <a href={referenceSearchUrl} target="_blank" rel="noreferrer" style={STYLES.referenceLink}>Open matching lesson</a>
-            </div>
-          )}
-        </div>
-      </div>
-
+      <InterviewFaceRoom speaking={spoken} listening={isListening} disabled={isListening||isAiSpeaking||requestInFlight.current} onReadQuestion={()=>executeSpeechSynthesis(chatLog.length?chatLog.filter(x=>x.role==='interviewer').slice(-1)[0]?.text||currentQuestion.prompt||currentQuestion.title||'Explain your approach.':currentQuestion.prompt||currentQuestion.title||'Explain your approach.')}/>
+      <details style={STYLES.referenceBar}><summary>Optional reference video</summary>
+        {activeVideoUrl&&!videoError?<div style={STYLES.videoWrapper}><iframe src={activeVideoUrl} allow="accelerometer; autoplay; encrypted-media; gyroscope; picture-in-picture" allowFullScreen style={{width:'100%',height:'100%',border:'none'}} title="Reference Material" onError={()=>setVideoError(true)}/></div>:<a href={referenceSearchUrl} target="_blank" rel="noreferrer" style={STYLES.referenceLink}>Open matching lesson</a>}
+      </details>
       <div style={STYLES.referenceBar}>
         <span style={{ color: 'var(--text-muted)', fontSize: 13 }}>{hasQuestionContext ? 'Reference search ready for this topic.' : 'Reference material is being prepared for the selected practice problem.'}</span>
         <a href={referenceSearchUrl} target="_blank" rel="noreferrer" style={STYLES.referenceLink}>
@@ -317,22 +296,23 @@ export default function VoiceInterviewer({ currentQuestion, code, onSuccess }: V
 
       <div style={{ minHeight: 60, marginBottom: 20, position: 'relative', zIndex: 2 }}>
         <p style={{ color: isListening ? 'var(--text-main)' : 'var(--text-muted)', fontSize: 18, margin: 0, fontStyle: isListening ? 'normal' : 'italic', transition: 'color 0.3s' }}>
-          {isAiSpeaking ? "Executing response synthesis..." : isListening ? (transcript || "Awaiting audio input...") : "Initialize microphone to record matrix."}
+          {isAiSpeaking ? "Interviewer responding…" : isListening ? (transcript || "Listening…") : "Speak or type your answer, then review and submit."}
         </p>
       </div>
 
-      <button 
+      <label style={{display:'block',textAlign:'left',marginBottom:12,fontSize:13}}><input type="checkbox" checked={micConsent} onChange={e=>{setMicConsent(e.target.checked);if(!e.target.checked){capture.current=false;recognitionRef.current?.abort();setIsListening(false);}}}/> Allow browser microphone recognition for this session. Your browser may process speech remotely; review the transcript before sending it to the AI evaluator.</label>
+      <button
         onClick={toggleMic} 
-        disabled={isAiSpeaking || !isSupported}
+        disabled={isAiSpeaking || !isSupported || !micConsent}
         style={{ ...STYLES.toggleBtn, background: isListening ? '#ef4444' : 'var(--accent-primary)', color: isListening ? '#fff' : '#020617', boxShadow: isListening ? '0 10px 30px rgba(239,68,68,0.4)' : '0 10px 30px var(--accent-glow)', opacity: isAiSpeaking ? 0.5 : 1 }}
       >
-        {isListening ? '🛑 Finalize & Submit Transmission' : '🎤 Initialize Audio Stream'}
+        {isListening ? 'Stop and review answer' : 'Start speaking'}
       </button>
 
       <div style={{ marginTop: 20, textAlign: 'left', position: 'relative', zIndex: 2 }}>
         <label htmlFor="typed-interview-answer">Type or edit your answer {!isSupported ? '(microphone not supported)' : '(optional)'}</label>
         <textarea id="typed-interview-answer" value={typedAnswer} onChange={e => setTypedAnswer(e.target.value)} maxLength={5000} rows={4} style={{ width:'100%', boxSizing:'border-box', margin:'8px 0', padding:12, color:'var(--text-main)', background:'var(--bg-card)', border:'1px solid var(--border-color)', borderRadius:10 }} />
-        <button disabled={isAiSpeaking || isListening || typedAnswer.trim().length < 10} onClick={() => { const answer = typedAnswer; setTypedAnswer(''); void processAudioToAi(answer); }}>Submit written answer</button>
+        <button disabled={isAiSpeaking || isListening || requestInFlight.current || typedAnswer.trim().length < 10} onClick={() => { const answer = typedAnswer; setTypedAnswer(''); void processAudioToAi(answer); }}>Submit answer to AI</button>
       </div>
       {/* Post-Inference Telemetry */}
       {metrics && (

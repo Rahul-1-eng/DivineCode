@@ -172,3 +172,69 @@ test('walking toward the golden Academy doorway enters the room without a second
  await expect(area.locator('canvas[aria-label="3D campus scene"]')).toBeVisible({timeout:20000});
  await expect(area.getByText('VIRTUAL POSITION')).toContainText('-26, -14');
 });
+
+test('typed campus commands and consent-gated browser speech control the game',async({page})=>{
+ await page.addInitScript(()=>{class MockRecognition {
+  continuous=false;interimResults=false;lang='';onresult:any;onerror:any;onend:any;
+  start(){setTimeout(()=>this.onresult?.({results:[[{transcript:'enter classroom'}]]}),40);}
+  abort(){}
+ };Object.defineProperty(window,'SpeechRecognition',{configurable:true,value:MockRecognition});});
+ await page.goto('/divineverse');
+ await page.getByText('Voice & text controls',{exact:true}).click();
+ const listen=page.getByRole('button',{name:'Listen for command'});
+ await expect(listen).toBeDisabled();
+ const cmd=page.getByLabel('Campus command');
+ await cmd.fill('night mode');await page.getByRole('button',{name:'Run command'}).click();
+ await expect(page.getByRole('button',{name:'Day mode'})).toHaveAttribute('aria-pressed','true');
+ await cmd.fill('delete account');await page.getByRole('button',{name:'Run command'}).click();
+ await expect(page.getByText('Command not recognized. Use an exact example below.')).toBeVisible();
+ await page.getByLabel('Allow browser speech recognition for this session').check();
+ await listen.click();
+ await expect(page.locator('canvas[aria-label="3D Algorithm classroom"]')).toBeVisible({timeout:20000});
+ await expect(cmd).toHaveValue('enter classroom');
+ await page.getByRole('region',{name:'Indoor activity'}).getByRole('button',{name:'Exit room to campus'}).click();
+});
+
+test('face-to-face interview camera preview is opt-in and stops; spoken transcript requires review',async({page})=>{
+ await page.addInitScript(()=>{
+  (window as any).__cameraCalls=0;(window as any).__cameraStream=null;
+  Object.defineProperty(navigator.mediaDevices,'getUserMedia',{configurable:true,value:async(options:any)=>{
+   (window as any).__cameraCalls++;if(options.audio!==false)throw Error('Camera must not capture audio');
+   const c=document.createElement('canvas');c.width=320;c.height=220;const ctx=c.getContext('2d');ctx?.fillRect(0,0,320,220);const s=c.captureStream(1);(window as any).__cameraStream=s;return s;
+  }});
+  class MockRecognition{continuous=false;interimResults=false;lang='';onresult:any;onerror:any;onend:any;
+   start(){setTimeout(()=>this.onresult?.({results:[[{transcript:'Binary search halves the sorted range at each step.'}]]}),50);}
+   abort(){} stop(){setTimeout(()=>this.onend?.(),40);}
+  }
+  Object.defineProperty(window,'SpeechRecognition',{configurable:true,value:MockRecognition});
+ });
+ let submitted=0;
+ await page.route('http://localhost:4000/api/v2/interview/tracks',r=>r.fulfill({headers,json:[{id:'algo',title:'Algorithms'}]}));
+ await page.route('http://localhost:4000/api/v2/interview/questions',r=>r.fulfill({headers,json:[{id:'q1',trackId:'algo',prompt:'Explain binary search',options:['A','B','C','D']}]}));
+ await page.route('**/api/v2/interview/questions/q1/mock',r=>{
+  if(r.request().method()==='OPTIONS')return r.fulfill({headers,status:204});
+  submitted++;const body=r.request().postDataJSON();expect(body.userResponse).toBe('Binary search halves the sorted range at each step.');expect(Object.keys(body).sort()).toEqual(['code','history','userResponse']);return r.fulfill({headers,json:{evaluation:{feedback:'Good explanation.',technicalScore:80,fluencyScore:75,isPassed:false}}});
+ });
+ await page.goto('/interview');await page.getByRole('button',{name:/Voice Mock/}).click();
+ const room=page.getByRole('region',{name:'Face-to-face mock interview'});await expect(room).toBeVisible();
+ expect(await page.evaluate(()=>(window as any).__cameraCalls)).toBe(0);
+ await room.getByRole('button',{name:'Enable camera preview'}).click();
+ await expect(room.getByRole('button',{name:'Turn camera off'})).toBeVisible();
+ expect(await page.evaluate(()=>(window as any).__cameraCalls)).toBe(1);
+ await room.getByRole('button',{name:'Turn camera off'}).click();
+ expect(await page.evaluate(()=>(window as any).__cameraStream.getTracks().every((t:MediaStreamTrack)=>t.readyState==='ended'))).toBe(true);
+ const mic=page.getByRole('button',{name:'Start speaking'});await expect(mic).toBeDisabled();
+ await page.getByLabel(/Allow browser microphone recognition/).check();await mic.click();
+ await expect(page.getByText('Binary search halves the sorted range at each step.',{exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'Stop and review answer'}).click();
+ await expect(page.getByLabel(/Type or edit your answer/)).toHaveValue('Binary search halves the sorted range at each step.');
+ expect(submitted).toBe(0);
+ await page.getByRole('button',{name:'Submit answer to AI'}).click();
+ await expect(page.getByText('Good explanation.',{exact:false})).toBeVisible();
+ expect(submitted).toBe(1);
+ await room.getByRole('button',{name:'Enable camera preview'}).click();
+ await expect(room.getByRole('button',{name:'Turn camera off'})).toBeVisible();
+ await page.getByRole('button',{name:'MCQ Drill'}).click();
+ expect(await page.evaluate(()=>(window as any).__cameraStream.getTracks().every((t:MediaStreamTrack)=>t.readyState==='ended'))).toBe(true);
+ expect(submitted).toBe(1);
+});
