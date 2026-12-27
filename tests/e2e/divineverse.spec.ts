@@ -40,7 +40,7 @@ test('3D canvas renders, avatar moves using keyboard controls, night and map mod
  const before=await coords.textContent();
  await page.keyboard.down('w');
  try{await expect(coords).not.toHaveText(before!,{timeout:8000});}finally{await page.keyboard.up('w');}
- const east=page.getByRole('button',{name:'Move east'});await east.scrollIntoViewIfNeeded();
+ const east=page.getByRole('button',{name:'Move right'});await east.scrollIntoViewIfNeeded();
  const box=await east.boundingBox();expect(box).not.toBeNull();
  const after=await coords.textContent();
  await page.mouse.move(box!.x+box!.width/2,box!.y+box!.height/2);await page.mouse.down();
@@ -77,3 +77,24 @@ test('member judged evidence loads only on request, separate from game XP',async
  expect(requests).toBe(1);
  await expect(page.getByRole('progressbar',{name:'Campus knowledge missions completed'})).toHaveAttribute('value','0');
 });
+
+ test('third-person orbit and campus cart are playable, return to map dismounts',async({page})=>{
+  await page.goto('/divineverse');await page.getByRole('button',{name:'Enter 3D'}).click();
+  const area=page.getByLabel('Campus movement area');
+  await expect(area.locator('canvas[aria-label="3D campus scene"]')).toBeVisible({timeout:20000});
+  await page.getByRole('button',{name:'Drive campus cart'}).click();
+  await expect(area.getByText('CAMPUS CART',{exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Exit campus cart'})).toHaveAttribute('aria-pressed','true');
+  await page.getByRole('button',{name:'Look right'}).click();
+  await expect(area.getByText('CAM 45°')).toBeVisible();
+  const coords=area.getByText('VIRTUAL POSITION'),before=await coords.textContent();
+  await area.focus();await page.keyboard.down('w');
+  try{await expect(coords).not.toHaveText(before!,{timeout:8000});}finally{await page.keyboard.up('w');}
+  await page.getByRole('button',{name:'Overview camera'}).click();
+  await expect(page.getByRole('button',{name:'Third person'})).toHaveAttribute('aria-pressed','true');
+  await page.getByRole('button',{name:'2D map'}).click();
+  await page.getByRole('button',{name:'Enter 3D'}).click();
+  await expect(area.getByText('ON FOOT',{exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Return to plaza'}).click();
+  await expect(coords).toContainText('0, 10');
+ });

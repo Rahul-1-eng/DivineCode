@@ -1,9 +1,9 @@
 import {useEffect,useRef} from 'react';
 import * as THREE from 'three';
-import {landmarks,step,spawn,type Vec,type Input} from '../lib/divineVerse';
+import {landmarks,step,cameraInput,cameraDistance,type Vec,type Input} from '../lib/divineVerse';
 
-type Props={position:React.MutableRefObject<Vec>; input:React.MutableRefObject<Input>; fast:React.MutableRefObject<boolean>; night:React.MutableRefObject<boolean>; onPosition:(p:Vec)=>void;onFailure:()=>void;};
-export default function VerseScene({position,input,fast,night,onPosition,onFailure}:Props){
+type Props={position:React.MutableRefObject<Vec>; input:React.MutableRefObject<Input>; fast:React.MutableRefObject<boolean>; night:React.MutableRefObject<boolean>; cart:React.MutableRefObject<boolean>; yaw:React.MutableRefObject<number>; overview:React.MutableRefObject<boolean>; onPosition:(p:Vec)=>void;onFailure:()=>void;};
+export default function VerseScene({position,input,fast,night,cart,yaw,overview,onPosition,onFailure}:Props){
  const host=useRef<HTMLDivElement>(null);
  useEffect(()=>{
   const el=host.current;if(!el)return;
@@ -18,6 +18,7 @@ export default function VerseScene({position,input,fast,night,onPosition,onFailu
   const sun=new THREE.DirectionalLight('#ffe7bb',2.3);sun.position.set(-25,50,15);scene.add(sun);
   const materials=new Map<string,THREE.MeshStandardMaterial>();
   const geoms=new Set<THREE.BufferGeometry>();
+  const signTextures:THREE.Texture[]=[],signMaterials:THREE.Material[]=[];
   function material(color:string){let m=materials.get(color);if(!m){m=new THREE.MeshStandardMaterial({color,roughness:.82});materials.set(color,m);}return m;}
   const cube=new THREE.BoxGeometry(1,1,1);geoms.add(cube);
   function box(x:number,y:number,z:number,w:number,h:number,d:number,color:string,parent:THREE.Object3D=scene){
@@ -28,7 +29,9 @@ export default function VerseScene({position,input,fast,night,onPosition,onFailu
   }
   box(0,-.25,0,110,.5,110,'#527f65');
   box(0,.01,0,100,.08,10,'#464f5a');box(0,.02,0,10,.08,100,'#464f5a');
-  box(0,.03,0,30,.09,30,'#c0c9bd');
+  box(-25,.025,0,5,.08,32,'#586574');box(25,.025,0,5,.08,32,'#586574');
+  for(const z of [-14,14])box(0,.025,z,50,.08,5,'#586574');
+  box(0,.03,0,23,.09,23,'#c0c9bd');
   for(let i=-45;i<=45;i+=7){box(i,.08,0,2.8,.03,.16,'#e4dca8');box(0,.08,i,.16,.03,2.8,'#e4dca8');}
   cylinder(0,.2,0,5,.4,'#d8ddd2',32);cylinder(0,.48,0,3.8,.15,'#56adc4',32);
   cylinder(0,1.2,0,.5,1.6,'#e7e5dc');
@@ -49,11 +52,17 @@ export default function VerseScene({position,input,fast,night,onPosition,onFailu
    box(b.gate.x,.1,b.gate.z,4,.2,3,b.color);
    box(b.gate.x+1.5,1.4,b.gate.z,.42,2.7,.42,b.color);
    box(b.gate.x+1.5,2.9,b.gate.z,1.05,.4,1.05,b.color);
+   const sign=document.createElement('canvas');sign.width=512;sign.height=128;
+   const ctx=sign.getContext('2d');if(ctx){ctx.fillStyle='#102d3c';ctx.fillRect(0,0,512,128);ctx.fillStyle=b.color;ctx.fillRect(0,0,512,10);ctx.fillStyle='#f0fbff';ctx.font='bold 32px sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(b.name,256,68,475);
+    const tex=new THREE.CanvasTexture(sign);tex.colorSpace=THREE.SRGBColorSpace;signTextures.push(tex);
+    const mat=new THREE.MeshBasicMaterial({map:tex});signMaterials.push(mat);
+    const plane=new THREE.PlaneGeometry(6,1.5);geoms.add(plane);const label=new THREE.Mesh(plane,mat);label.position.set(b.x,4.1,b.z+(b.d/2+.06)*side);label.rotation.y=side===1?0:Math.PI;scene.add(label);
+   }
   }
   // Trees and lamps use deterministic original geometry, not external map assets.
   for(let i=0;i<22;i++){
    const x=(i%2===0?-1:1)*(12+((i*13)%32)),z=-44+((i*17)%88);
-   if(landmarks.some(b=>Math.abs(b.x-x)<b.w/2+5&&Math.abs(b.z-z)<b.d/2+5)||Math.abs(x)<7||Math.abs(z)<7)continue;
+   if(landmarks.some(b=>Math.abs(b.x-x)<b.w/2+5&&Math.abs(b.z-z)<b.d/2+5)||Math.abs(x)<7||Math.abs(z)<7||Math.abs(Math.abs(x)-25)<4||Math.abs(Math.abs(z)-14)<4)continue;
    cylinder(x,1,z,.28,2,'#85614c');
    const g=new THREE.ConeGeometry(1.6,3.8,7);geoms.add(g);const tree=new THREE.Mesh(g,material('#2d654c'));tree.position.set(x,3,z);scene.add(tree);
   }
@@ -65,25 +74,42 @@ export default function VerseScene({position,input,fast,night,onPosition,onFailu
   const right=box(.18,.5,0,.25,.82,.25,'#273745',avatar);
   box(0,1.38,.25,.49,.62,.28,'#f4b957',avatar);
   const leftArm=box(-.48,1.25,0,.22,.7,.24,'#2884a2',avatar),rightArm=box(.48,1.25,0,.22,.7,.24,'#2884a2',avatar);
+  // Original compact electric campus shuttle. Its driver shares the avatar transform.
+  const vehicle=new THREE.Group();scene.add(vehicle);vehicle.visible=false;
+  box(0,.62,0,1.65,.38,2.6,'#0d6476',vehicle);
+  box(0,1.03,.72,1.45,.42,1.05,'#1e8796',vehicle);
+  box(0,1.2,-.36,1.45,.24,.65,'#293a41',vehicle);
+  box(0,1.5,-.66,1.45,.65,.18,'#293a41',vehicle);
+  for(const x of [-.72,.72])for(const z of [-.96,.96])box(x,1.65,z,.10,1.8,.10,'#d6e0dc',vehicle);
+  box(0,2.5,0,1.92,.16,2.75,'#d3e9e3',vehicle);
+  box(0,1.72,1.02,1.3,.65,.07,'#97c5d4',vehicle);
+  box(-.34,1.48,-.25,.45,.55,.35,'#1f6b88',vehicle);box(-.34,1.95,-.22,.42,.43,.39,'#dca578',vehicle);box(-.34,2.17,-.22,.46,.14,.43,'#182840',vehicle);
+  for(const x of [-.55,.55]){box(x,.88,1.3,.42,.23,.08,'#fff0b4',vehicle);box(x,.68,-1.32,.35,.18,.07,'#d35751',vehicle);}
+  const wheelGeometry=new THREE.CylinderGeometry(.34,.34,.24,14);geoms.add(wheelGeometry);
+  const wheels:THREE.Group[]=[];
+  for(const x of [-.88,.88])for(const z of [-.87,.87]){const pivot=new THREE.Group();pivot.position.set(x,.38,z);vehicle.add(pivot);const tire=new THREE.Mesh(wheelGeometry,material('#24313b'));tire.rotation.z=Math.PI/2;pivot.add(tire);box(0,0,0,.26,.13,.13,'#879b9f',pivot);wheels.push(pivot);}
   let frame=0,last=performance.now(),report=0,disposed=false;
-  const look=new THREE.Vector3(),target=new THREE.Vector3(),cam=new THREE.Vector3();
+  const look=new THREE.Vector3(),target=new THREE.Vector3();
   function resize(){const w=el.clientWidth,h=el.clientHeight;if(!w||!h)return;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();}
   const observer=new ResizeObserver(resize);observer.observe(el);resize();
   function tick(now:number){
    if(disposed)return;frame=requestAnimationFrame(tick);
    const dt=Math.min((now-last)/1000,.05);last=now;
    if(document.hidden)return;
-   const prev=position.current,p=step(prev,input.current,dt,fast.current);position.current=p;
-   avatar.position.set(p.x,.05,p.z);
+   const prev=position.current,driving=cart.current,angle=yaw.current;
+   const p=step(prev,cameraInput(input.current,angle),dt,fast.current,driving);position.current=p;
+   avatar.position.set(p.x,.05,p.z);vehicle.position.set(p.x,.05,p.z);avatar.visible=!driving;vehicle.visible=driving;
    const moving=Math.hypot(p.x-prev.x,p.z-prev.z)>.001;
-   if(moving)avatar.rotation.y=Math.atan2(p.x-prev.x,p.z-prev.z);
+   if(moving){avatar.rotation.y=Math.atan2(p.x-prev.x,p.z-prev.z);vehicle.rotation.y=avatar.rotation.y;}
+   if(driving&&moving)for(const wheel of wheels)wheel.rotation.x+=Math.hypot(p.x-prev.x,p.z-prev.z)/.34;
    const stride=moving?Math.sin(now*.013)*.37:0;
    left.rotation.x=stride;right.rotation.x=-stride;leftArm.rotation.x=-stride;rightArm.rotation.x=stride;
    torso.position.y=1.35+(moving?Math.abs(stride)*.07:0);
-   // Fixed compass orientation, smooth chase camera; controls remain predictable.
-   target.set(p.x+10,16,p.z+20);
-   if(camera.position.lengthSq()===0)camera.position.copy(target);else camera.position.lerp(target,1-Math.exp(-12*dt));
-   look.set(p.x,1,p.z-5);camera.lookAt(look);
+   // Third-person orbit, with a shortened camera arm near buildings. Overhead is optional.
+   const distance=overview.current?23:driving?8.5:6.5,height=overview.current?17:driving?4.5:3.8;
+   const arm=cameraDistance(p,angle,distance,height);
+   target.set(p.x+Math.sin(angle)*arm,1.5+(height-1.5)*arm/distance,p.z+Math.cos(angle)*arm);
+   camera.position.copy(target);look.set(p.x,driving?1.3:1.45,p.z);camera.lookAt(look);
    scene.background=night.current?dark:day;
    (scene.fog as THREE.Fog).color.copy(night.current?dark:day);
    ambient.intensity=night.current ? .9 : 2;sun.intensity=night.current ? .6 : 2.3;
@@ -92,7 +118,7 @@ export default function VerseScene({position,input,fast,night,onPosition,onFailu
   }
   frame=requestAnimationFrame(tick);
   const lost=(e:Event)=>{e.preventDefault();onFailure();};renderer.domElement.addEventListener('webglcontextlost',lost);
-  return()=>{disposed=true;cancelAnimationFrame(frame);observer.disconnect();renderer.domElement.removeEventListener('webglcontextlost',lost);for(const g of Array.from(geoms))g.dispose();for(const m of Array.from(materials.values()))m.dispose();renderer.dispose();renderer.domElement.remove();};
- },[position,input,fast,night,onPosition,onFailure]);
+  return()=>{disposed=true;cancelAnimationFrame(frame);observer.disconnect();renderer.domElement.removeEventListener('webglcontextlost',lost);for(const g of Array.from(geoms))g.dispose();for(const m of Array.from(materials.values()))m.dispose();for(const t of signTextures)t.dispose();for(const m of signMaterials)m.dispose();renderer.dispose();renderer.domElement.remove();};
+ },[position,input,fast,night,cart,yaw,overview,onPosition,onFailure]);
  return <div ref={host} style={{height:'100%',width:'100%',overflow:'hidden'}}/>;
 }

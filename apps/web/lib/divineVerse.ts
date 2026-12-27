@@ -14,19 +14,20 @@ export const landmarks:Landmark[]=[
 export const spawn:Vec={x:0,z:10};
 export const bound=48;
 export type Input={dx:number;dz:number};
-export function isWalkable(p:Vec){
- return Number.isFinite(p.x)&&Number.isFinite(p.z)&&Math.abs(p.x)<=bound&&Math.abs(p.z)<=bound&&Math.hypot(p.x,p.z)>=5.6&&
- !landmarks.some(b=>Math.abs(p.x-b.x)<b.w/2+0.8&&Math.abs(p.z-b.z)<b.d/2+0.8);
+export function isWalkable(p:Vec,clearance=.8){
+ return Number.isFinite(p.x)&&Number.isFinite(p.z)&&Math.abs(p.x)<=bound-Math.max(0,clearance-.8)&&Math.abs(p.z)<=bound-Math.max(0,clearance-.8)&&Math.hypot(p.x,p.z)>=4.8+clearance&&
+ !landmarks.some(b=>Math.abs(p.x-b.x)<b.w/2+clearance&&Math.abs(p.z-b.z)<b.d/2+clearance);
 }
-export function step(p:Vec,input:Input,seconds:number,fast=false):Vec{
- if(!isWalkable(p))return {...spawn};
+export function step(p:Vec,input:Input,seconds:number,fast=false,cart=false):Vec{
+ const clearance=cart?2:.8;
+ if(!isWalkable(p,clearance))return {...spawn};
  if(!Number.isFinite(input.dx)||!Number.isFinite(input.dz)||!Number.isFinite(seconds))return p;
  const length=Math.hypot(input.dx,input.dz);if(!length||seconds<=0)return p;
- const dt=Math.min(seconds,0.05)*(fast?13:7);
+ const dt=Math.min(seconds,0.05)*(cart?18:fast?13:7);
  const dx=input.dx/Math.max(1,length)*dt,dz=input.dz/Math.max(1,length)*dt;
  let next=p;
- const x={x:p.x+dx,z:p.z};if(isWalkable(x))next=x;
- const z={x:next.x,z:next.z+dz};if(isWalkable(z))next=z;
+ const x={x:p.x+dx,z:p.z};if(isWalkable(x,clearance))next=x;
+ const z={x:next.x,z:next.z+dz};if(isWalkable(z,clearance))next=z;
  return next;
 }
 export function nearby(p:Vec){return landmarks.find(b=>Math.hypot(b.gate.x-p.x,b.gate.z-p.z)<=4);}
@@ -41,3 +42,18 @@ export function completeMission(completed:string[],id:string,answer:number){
  return {correct:true,completed:readCompleted([...completed,id])};
 }
 export function xp(completed:string[]){return readCompleted(completed).length*100;}
+
+// Camera-relative controls remain independent of the network and model rendering.
+export function cameraInput(input:Input,yaw:number):Input{
+ if(!Number.isFinite(yaw))return input;
+ const c=Math.cos(yaw),s=Math.sin(yaw);return {dx:input.dx*c+input.dz*s,dz:-input.dx*s+input.dz*c};
+}
+export function canBoard(p:Vec){return isWalkable(p,2);}
+export function cameraDistance(p:Vec,yaw:number,distance:number,height:number){
+ // Shorten the camera arm before it reaches architecture or the central fountain.
+ for(let d=.5;d<=distance;d+=.5){
+  const x=p.x+Math.sin(yaw)*d,z=p.z+Math.cos(yaw)*d,y=1.5+(height-1.5)*d/distance;
+  if(landmarks.some(b=>Math.abs(x-b.x)<b.w/2+.4&&Math.abs(z-b.z)<b.d/2+.4&&y<b.h+.6)||Math.hypot(x,z)<5.2&&y<3.2)return Math.max(.4,d-.5);
+ }
+ return distance;
+}
