@@ -274,3 +274,23 @@ test('cart accelerates and reverses with brakes and speed HUD',async({page})=>{
  await page.getByRole('button',{name:'Brake (Space)'}).click();await expect(speed).toHaveText('PARKED');
  await page.getByRole('button',{name:'Exit campus cart'}).click();await expect(area.getByText('ON FOOT',{exact:true})).toBeVisible();
 });
+
+test('Skylane carries a passenger from hostel to class with takeoff, altitude and landing',async({page})=>{
+ test.setTimeout(120000);await page.goto('/divineverse');
+ const air=page.getByRole('region',{name:'Skylane air shuttle'}),area=page.getByLabel('Campus movement area');
+ await air.getByRole('button',{name:'Go to hostel pad'}).click();
+ await expect(area.locator('canvas[aria-label="3D campus scene"]')).toBeVisible({timeout:20000});
+ const board=air.getByRole('button',{name:'Board Skylane (G)'});
+ await expect(board).toBeEnabled({timeout:10000});await board.click();
+ await expect(area.getByText('SKYLANE PASSENGER',{exact:true})).toBeVisible();
+ const exit=air.getByRole('button',{name:'Disembark Skylane (G)'});
+ await expect(exit).toBeDisabled({timeout:25000});
+ await expect(air.getByText('Flying to Academy Skylane',{exact:true})).toBeVisible({timeout:30000});
+ await expect(area.getByText('AIR POSITION')).toContainText('ALT 16',{timeout:10000});
+ await expect(page.getByRole('button',{name:'Move forward'})).toBeDisabled();
+ await expect(air.getByText('Landed at Academy Skylane',{exact:true})).toBeVisible({timeout:35000});
+ await expect(exit).toBeEnabled();await exit.click();
+ await expect(area.getByText('ON FOOT',{exact:true})).toBeVisible();
+ await expect(area.getByText('VIRTUAL POSITION')).toContainText('-12, -21');
+ await expect(page.getByRole('progressbar',{name:'Campus knowledge missions completed'})).toHaveAttribute('value','0');
+});
