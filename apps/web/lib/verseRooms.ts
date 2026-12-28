@@ -39,8 +39,19 @@ export function doorwayRoom(p:Vec):RoomId|undefined{
  const b=landmarks.find(b=>Math.abs(p.x-b.x)<=1.7&&Math.abs(p.z-(b.z+Math.sign(b.gate.z-b.z)*(b.d/2+1)))<=1.35);
  return b?roomsAt(b.id)[0]:undefined;
 }
-export const desks=[-2.8,2.8].flatMap(x=>[-1,2,4].map(z=>({x,z,w:2.3,d:1.1})));
-export function obstacles(room:RoomId){return room==='dance'?[]:desks;}
+export const desks=[-2.8,2.8].flatMap(x=>[-1,2,5].map(z=>({x,z,w:2.3,d:1.1})));
+export type RoomSeat={id:string;position:Vec;approach:Vec};
+export function roomSeats(room:RoomId):RoomSeat[]{
+ return room==='dance'?[]:desks.map((b,i)=>({id:'seat-'+i,position:{x:b.x,z:b.z+1.15},approach:{x:Math.sign(b.x)*1.25,z:b.z+1.15}}));
+}
+export function obstacles(room:RoomId){return room==='dance'?[]:[...(room==='cinema'?[]:desks),...roomSeats(room).map(s=>({...s.position,w:.8,d:.75}))];}
+export function nearbySeat(p:Vec,room:RoomId):RoomSeat|undefined{
+ if(!roomWalkable(p,room))return undefined;
+ return roomSeats(room).filter(s=>Math.hypot(p.x-s.approach.x,p.z-s.approach.z)<=.8).sort((a,b)=>Math.hypot(p.x-a.approach.x,p.z-a.approach.z)-Math.hypot(p.x-b.approach.x,p.z-b.approach.z))[0];
+}
+export function seatExit(seat:RoomSeat,room:RoomId):Vec{
+ return roomWalkable(seat.approach,room)?{...seat.approach}:{...roomSpawn};
+}
 export function roomWalkable(p:Vec,room:RoomId){
  return Number.isFinite(p.x)&&Number.isFinite(p.z)&&Math.abs(p.x)<=6.8&&Math.abs(p.z)<=7.1&&!obstacles(room).some(b=>Math.abs(p.x-b.x)<b.w/2+.35&&Math.abs(p.z-b.z)<b.d/2+.35);
 }

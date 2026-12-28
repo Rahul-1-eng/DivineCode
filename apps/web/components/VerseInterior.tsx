@@ -1,9 +1,9 @@
 import {useEffect,useRef} from 'react';
 import * as THREE from 'three';
-import {rooms,roomLessons,isBoardRoom,obstacles,roomStep,type RoomId} from '../lib/verseRooms';
+import {rooms,roomLessons,isBoardRoom,desks,roomSeats,roomStep,type RoomSeat,type RoomId} from '../lib/verseRooms';
 import type {Vec,Input} from '../lib/divineVerse';
-type Props={room:RoomId;position:React.MutableRefObject<Vec>;input:React.MutableRefObject<Input>;yaw:React.MutableRefObject<number>;slide:React.MutableRefObject<number>;playing:React.MutableRefObject<boolean>;dancing:React.MutableRefObject<boolean>;onPosition:(p:Vec)=>void;onFailure:()=>void};
-export default function VerseInterior({room,position,input,yaw,slide,playing,dancing,onPosition,onFailure}:Props){
+type Props={room:RoomId;position:React.MutableRefObject<Vec>;input:React.MutableRefObject<Input>;yaw:React.MutableRefObject<number>;slide:React.MutableRefObject<number>;playing:React.MutableRefObject<boolean>;dancing:React.MutableRefObject<boolean>;seated:React.MutableRefObject<RoomSeat|null>;onPosition:(p:Vec)=>void;onFailure:()=>void};
+export default function VerseInterior({room,position,input,yaw,slide,playing,dancing,seated,onPosition,onFailure}:Props){
  const host=useRef<HTMLDivElement>(null);
  useEffect(()=>{
   const el=host.current;if(!el)return;let renderer:THREE.WebGLRenderer;
@@ -20,7 +20,8 @@ export default function VerseInterior({room,position,input,yaw,slide,playing,dan
   box(-4.25,2.35,8,6.5,4.7,.35,'#93adb7');box(4.25,2.35,8,6.5,4.7,.35,'#93adb7');
   box(0,4.48,7.9,2,.34,.5,accent);
   for(const x of [-5,5])for(const z of [-5,0,5]){box(x,4.15,z,2.8,.13,.45,'#f6f5d7');box(x,.08,z,3,.15,3,room==='dance'?'#504a70':'#8d775f');}
-  for(const b of obstacles(room)){box(b.x,.82,b.z,b.w,.18,b.d,room==='cinema'?'#a04c65':'#d0ae80');for(const x of [-.9,.9])box(b.x+x,.36,b.z,.11,.72,.65,'#3b4655');if(room==='cinema')box(b.x,1.25,b.z+.42,b.w,.8,.20,'#713a56');}
+  if(board)for(const b of desks){box(b.x,.82,b.z,b.w,.18,b.d,'#d0ae80');for(const x of [-.9,.9])box(b.x+x,.36,b.z,.11,.72,.65,'#3b4655');}
+  for(const s of roomSeats(room)){const {x,z}=s.position,color=room==='cinema'?'#a04c65':'#527e8d';box(x,.48,z,.8,.16,.75,color);box(x,.95,z+.33,.8,.82,.15,color);for(const dx of [-.29,.29])for(const dz of [-.24,.24])box(x+dx,.2,z+dz,.1,.4,.1,'#3b4655');box(s.approach.x,.09,s.approach.z,.56,.04,.56,'#d7b66d');}
   if(room==='dance'){for(let x=-3;x<=3;x++)for(let z=-3;z<=3;z++)box(x,.06,z,.96,.12,.96,(x+z)%2?'#645092':'#4a7095');box(0,1.7,-7.7,10,3,.14,'#a3c7d8');for(const x of [-6.5,6.5])box(x,1,-6,.7,2,.7,'#323950');}
   const canvas=document.createElement('canvas');canvas.width=1024;canvas.height=512;const ctx=canvas.getContext('2d');const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;const screenMat=new THREE.MeshBasicMaterial({map:texture});const plane=new THREE.PlaneGeometry(10,5);const screen=new THREE.Mesh(plane,screenMat);screen.position.set(0,2.6,-7.67);scene.add(screen);
   const avatar=new THREE.Group();scene.add(avatar);box(0,1.25,0,.54,.72,.36,'#267c91',avatar);box(0,1.85,0,.42,.45,.4,'#dca578',avatar);box(0,2.09,0,.48,.12,.45,'#182840',avatar);
@@ -38,16 +39,17 @@ export default function VerseInterior({room,position,input,yaw,slide,playing,dan
   function resize(){if(!el.clientWidth||!el.clientHeight)return;renderer.setSize(el.clientWidth,el.clientHeight,false);camera.aspect=el.clientWidth/el.clientHeight;camera.updateProjectionMatrix();}
   const observer=new ResizeObserver(resize);observer.observe(el);resize();
   function tick(now:number){if(disposed)return;frame=requestAnimationFrame(tick);const dt=Math.min(.05,(now-last)/1000);last=now;if(document.hidden)return;
-   const prev=position.current,p=roomStep(prev,input.current,yaw.current,dt,room);position.current=p;
-   const moving=Math.hypot(p.x-prev.x,p.z-prev.z)>.001,dance=room==='dance'&&dancing.current&&!moving&&!reduce;avatar.position.set(p.x,0,p.z);
+   const prev=position.current,sitting=seated.current,p=sitting?sitting.position:roomStep(prev,input.current,yaw.current,dt,room);position.current=p;
+   const moving=!sitting&&Math.hypot(p.x-prev.x,p.z-prev.z)>.001,dance=room==='dance'&&dancing.current&&!moving&&!reduce;avatar.position.set(p.x,0,p.z);
    if(moving)avatar.rotation.y=Math.atan2(p.x-prev.x,p.z-prev.z);if(dance)avatar.rotation.y+=dt*1.3;
-   const stride=moving?Math.sin(now*.013)*.36:0;l.rotation.x=stride;r.rotation.x=-stride;a.rotation.x=-stride;b.rotation.x=stride;a.rotation.z=dance?Math.sin(now*.008)*.8+.7:0;b.rotation.z=dance?-Math.cos(now*.008)*.8-.7:0;avatar.position.y=dance?Math.abs(Math.sin(now*.008))*.18:0;
+   const stride=moving?Math.sin(now*.013)*.36:0;l.rotation.x=stride;r.rotation.x=-stride;a.rotation.x=-stride;b.rotation.x=stride;a.rotation.z=dance?Math.sin(now*.008)*.8+.7:0;b.rotation.z=dance?-Math.cos(now*.008)*.8-.7:0;avatar.position.y=sitting?-.56:dance?Math.abs(Math.sin(now*.008))*.18:0;
+   if(sitting){avatar.rotation.y=Math.PI;l.position.set(-.16,1.15,.27);r.position.set(.16,1.15,.27);l.rotation.x=r.rotation.x=Math.PI/2;a.rotation.x=b.rotation.x=-.55;}else{l.position.set(-.16,.46,0);r.position.set(.16,.46,0);}
    if(room==='cinema'&&playing.current)film=(film+dt)%12;draw();
-   const angle=yaw.current,dist=4.3;camera.position.set(THREE.MathUtils.clamp(p.x+Math.sin(angle)*dist,-7,7),3.5,THREE.MathUtils.clamp(p.z+Math.cos(angle)*dist,-7.4,7.75));camera.lookAt(p.x,1.55,p.z);renderer.render(scene,camera);
+   const angle=yaw.current,dist=sitting?2.8:4.3;camera.position.set(THREE.MathUtils.clamp(p.x+Math.sin(angle)*dist,-7,7),sitting?2.35:3.5,THREE.MathUtils.clamp(p.z+Math.cos(angle)*dist,-7.4,7.75));camera.lookAt(p.x,sitting?1.1:1.55,p.z);renderer.render(scene,camera);
    if(now-report>100){report=now;onPosition({...p});}
   }
   frame=requestAnimationFrame(tick);const lost=(e:Event)=>{e.preventDefault();onFailure();};renderer.domElement.addEventListener('webglcontextlost',lost);
   return()=>{disposed=true;cancelAnimationFrame(frame);observer.disconnect();renderer.domElement.removeEventListener('webglcontextlost',lost);cube.dispose();plane.dispose();texture.dispose();screenMat.dispose();materials.forEach(m=>m.dispose());renderer.dispose();renderer.domElement.remove();};
- },[room,position,input,yaw,slide,playing,dancing,onPosition,onFailure]);
+ },[room,position,input,yaw,slide,playing,dancing,seated,onPosition,onFailure]);
  return <div ref={host} style={{width:'100%',height:'100%',overflow:'hidden'}}/>;
 }

@@ -294,3 +294,25 @@ test('Skylane carries a passenger from hostel to class with takeoff, altitude an
  await expect(area.getByText('VIRTUAL POSITION')).toContainText('-12, -21');
  await expect(page.getByRole('progressbar',{name:'Campus knowledge missions completed'})).toHaveAttribute('value','0');
 });
+
+test('walk to a gold seat marker, sit, learn and stand in classroom and cinema',async({page})=>{
+ test.setTimeout(90000);
+ await page.goto('/divineverse');
+ const area=page.getByLabel('Campus movement area'),indoors=page.getByRole('region',{name:'Indoor activity'});
+ for(const [name,canvas,action] of [['algorithm classroom','Algorithm classroom','Next board step'],['engineering cinema','Engineering cinema','Play lesson']]){
+  await page.getByRole('button',{name:'Go inside '+name}).click();
+  await expect(area.locator('canvas[aria-label="3D '+canvas+'"]')).toBeVisible({timeout:20000});
+  const sit=indoors.getByRole('button',{name:'Sit down (C)',exact:true});
+  await expect(sit).toBeDisabled();
+  await area.focus();await page.keyboard.down('d');
+  try{await expect(sit).toBeEnabled({timeout:12000});}finally{await page.keyboard.up('d');}
+  await sit.click();await expect(area.getByText('SEATED · '+canvas,{exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Move right'})).toBeDisabled();
+  const activity=indoors.getByRole('button',{name:action,exact:true});
+  await expect(activity).toBeEnabled();await activity.click();
+  await indoors.getByRole('button',{name:'Stand up (C)',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Move right'})).toBeEnabled();
+  await expect(area.getByText('SEATED · '+canvas,{exact:true})).toHaveCount(0);
+  await indoors.getByRole('button',{name:'Exit room to campus'}).click();
+ }
+});

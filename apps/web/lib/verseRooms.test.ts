@@ -32,3 +32,18 @@ test('all board rooms have separate four-step lessons',()=>{
  for(const id of ['classroom','arena','interview','career'] as const){expect(isBoardRoom(id)).toBe(true);expect(roomLessons(id)).toHaveLength(4);}
  expect(roomLessons('arena')[0].title).not.toBe(roomLessons('classroom')[0].title);
 });
+
+import {roomSeats,nearbySeat,seatExit} from './verseRooms';
+test('seats are reached on foot from walkable markers and stand safely',()=>{
+ for(const room of ['classroom','cinema','arena','interview','career'] as const){
+  expect(roomSeats(room)).toHaveLength(6);
+  expect(nearbySeat(roomSpawn,room)).toBeUndefined();
+  for(const s of roomSeats(room)){
+   expect(roomWalkable(s.approach,room)).toBe(true);
+   expect(roomWalkable(s.position,room)).toBe(false);
+   expect(nearbySeat(s.approach,room)?.id).toBe(s.id);
+   expect(seatExit(s,room)).toEqual(s.approach);
+  }
+ }
+ expect(roomSeats('dance')).toEqual([]);
+});
