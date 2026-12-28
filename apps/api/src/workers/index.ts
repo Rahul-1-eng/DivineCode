@@ -8,15 +8,16 @@ import { Job, Worker } from 'bullmq';
 import { Server } from 'socket.io';
 import { syncCodeforcesContest } from '../modules/external-sync/codeforcesSyncService';
 import { syncUserRatings } from '../modules/external-sync/profileSyncService';
+import { handleTerminalJudgeFailure } from './judgeFailure';
 import { judgeQueuedSubmission } from '../modules/judge/judge0Service';
 import { processContestRewards } from '../modules/ratings/ratingService';
 import { endContestV2 } from '../modules/contests/contestService';
 import { notifyParticipantsOfStartedContests } from '../modules/contests/contestStartNotifications';
-import { CodeforcesContestSyncJob, JudgeDeadLetterJob, JudgeSubmissionJob, ContestRewardsJob, PlagiarismCheckJob, QUEUE_NAMES } from '../queues/jobTypes';
+import { CodeforcesContestSyncJob, JudgeSubmissionJob, ContestRewardsJob, PlagiarismCheckJob, QUEUE_NAMES } from '../queues/jobTypes';
 import { getSharedRedisConnection } from '../queues/redis';
-import { startCronJobs, enqueuePlagiarismCheck, enqueueCodeforcesContestSync, getJudgeDeadLetterQueue } from '../queues/queues';
+import { startCronJobs, enqueuePlagiarismCheck, enqueueCodeforcesContestSync } from '../queues/queues';
 import { prisma } from '../prisma/client';
-import { ContestStatus, Platform, SubmissionStatus, Verdict } from '@prisma/client';
+import { ContestStatus, Platform } from '@prisma/client';
 // apps/api/src/workers/index.ts
 
 import { 
@@ -114,38 +115,6 @@ async function handleJudgeJob(job: Job<JudgeSubmissionJob>) {
   };
 }
 
-async function handleTerminalJudgeFailure(job: Job<JudgeSubmissionJob>, error: Error) {
-  const submissionId = job.data.submissionId;
-  const attempts = job.opts.attempts || 1;
-  if (job.attemptsMade < attempts) return;
-
-  const updated = await prisma.submission.updateMany({
-    where: { id: submissionId, status: { not: SubmissionStatus.FINISHED } },
-    data: {
-      status: SubmissionStatus.FINISHED,
-      verdict: Verdict.JUDGE_ERROR,
-      judgeMessage: 'The judging service failed after retrying. Please resubmit later.',
-      judgedAt: new Date()
-    }
-  });
-  if (!updated.count) return;
-
-  const failure = (error.message || 'Unknown judge worker failure').slice(0, 500);
-  try {
-    await getJudgeDeadLetterQueue().add('judge-dead-letter', {
-      submissionId,
-      originalJobId: String(job.id || `judge-${submissionId}`),
-      attemptsMade: job.attemptsMade,
-      failure
-    }, { jobId: `judge-dead-letter:${submissionId}` });
-  } catch (queueError) {
-    console.error(`[Judge DLQ] Could not record terminal failure for ${submissionId}:`, queueError);
-  }
-
-  const submission = await prisma.submission.findUnique({ where: { id: submissionId } });
-  if (!submission || !activeIoInstance) return;
-  activeIoInstance.to(`submission:${submissionId}`).emit('submission:judged', submission);
-}
 
 async function handleCodeforcesSyncJob(job: Job<CodeforcesContestSyncJob>) {
   const result = await syncCodeforcesContest(job.data.contestId);
@@ -286,7 +255,7 @@ export function startQueueWorkers(io?: Server) {
   judgeWorker.on('failed', (job, err) => {
     console.error(`Judge failed: ${job?.id}`, err);
     if (job && process.env.ASYNC_SUBMISSIONS_ENABLED === 'true') {
-      void handleTerminalJudgeFailure(job, err).catch((failureError) => {
+      void handleTerminalJudgeFailure(job, err, activeIoInstance).catch((failureError) => {
         console.error(`[Judge] Could not finalize exhausted job ${job.id}:`, failureError);
       });
     }
