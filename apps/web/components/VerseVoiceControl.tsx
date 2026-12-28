@@ -26,6 +26,6 @@ export default function VerseVoiceControl({onCommand}:{onCommand:(command:VoiceC
   <div style={{display:'flex',flexWrap:'wrap',gap:8,marginTop:8}}><button disabled={!supported||!consent||listening} onClick={listen}>Listen for command</button>{listening&&<button onClick={cancel}>Stop microphone</button>}</div>
   {!supported&&<p>Speech recognition is unavailable in this browser. Type a command instead.</p>}
   <form onSubmit={e=>{e.preventDefault();cancel();run(text);}} style={{display:'flex',flexWrap:'wrap',gap:8,marginTop:8}}><input aria-label="Campus command" value={text} onChange={e=>setText(e.target.value)} maxLength={100} placeholder="enter classroom" style={{minWidth:0,flex:'1 1 140px',padding:10,borderRadius:8,border:'1px solid var(--border-color)',background:'var(--bg-panel-solid)',color:'var(--text-main)'}}/><button type="submit">Run command</button></form>
-  <p role="status">{notice}</p><small>Examples: move forward, look left, enter classroom, enter cinema, enter dance studio, enter contest room, enter interview room, enter career room, interact, exit room, toggle cart, board shuttle, get off shuttle, stop, return to plaza, night mode.</small>
+  <p role="status">{notice}</p><small>Examples: move forward, look left, enter classroom, enter cinema, enter dance studio, enter contest room, enter interview room, enter career room, interact, exit room, toggle cart, board shuttle, get off shuttle, brake, stop, return to plaza, night mode.</small>
  </details>;
 }

@@ -258,3 +258,19 @@ test('campus shuttle boards at a stop, moves the passenger, and disembarks at ne
  await expect(coords).toContainText('-26, 14');
  await expect(page.getByRole('progressbar',{name:'Campus knowledge missions completed'})).toHaveAttribute('value','0');
 });
+
+test('cart accelerates and reverses with brakes and speed HUD',async({page})=>{
+ test.setTimeout(60000);await page.goto('/divineverse');await page.getByRole('button',{name:'Enter 3D'}).click();
+ const area=page.getByLabel('Campus movement area');await expect(area.locator('canvas[aria-label="3D campus scene"]')).toBeVisible({timeout:20000});
+ await page.getByRole('button',{name:'Drive campus cart'}).click();
+ const speed=area.getByLabel('Cart speed');await expect(speed).toHaveText('PARKED');
+ const coords=area.getByText('VIRTUAL POSITION'),initial=await coords.textContent();
+ await area.focus();await page.keyboard.down('w');
+ try{await expect(speed).toContainText('DRIVE',{timeout:10000});await expect(coords).not.toHaveText(initial!,{timeout:10000});}finally{await page.keyboard.up('w');}
+ await page.getByRole('button',{name:'Brake (Space)'}).click();await expect(speed).toHaveText('PARKED');
+ const before=await coords.textContent();
+ await area.focus();await page.keyboard.down('s');
+ try{await expect(speed).toContainText('REVERSE',{timeout:10000});await expect(coords).not.toHaveText(before!,{timeout:10000});}finally{await page.keyboard.up('s');}
+ await page.getByRole('button',{name:'Brake (Space)'}).click();await expect(speed).toHaveText('PARKED');
+ await page.getByRole('button',{name:'Exit campus cart'}).click();await expect(area.getByText('ON FOOT',{exact:true})).toBeVisible();
+});
