@@ -1,12 +1,13 @@
 import {useEffect,useRef} from 'react';
 import * as THREE from 'three';
+import {airPose,airStops,type AirPose} from '../lib/verseAir';
 import {driveCart,type CartMotion} from '../lib/verseDriving';
 import {shuttlePose,shuttleStops,type ShuttlePose} from '../lib/verseTransit';
 import {npcPaths,npcPose} from '../lib/divineTour';
-import {landmarks,step,cameraInput,cameraDistance,type Vec,type Input} from '../lib/divineVerse';
+import {landmarks,hostelBuilding,step,cameraInput,cameraDistance,type Vec,type Input} from '../lib/divineVerse';
 
-type Props={cartMotion:React.MutableRefObject<CartMotion>;onCartSpeed:(speed:number)=>void;transitClock:React.MutableRefObject<number>;riding:React.MutableRefObject<boolean>;onTransit:(p:ShuttlePose)=>void;position:React.MutableRefObject<Vec>; input:React.MutableRefObject<Input>; fast:React.MutableRefObject<boolean>; night:React.MutableRefObject<boolean>; cart:React.MutableRefObject<boolean>; yaw:React.MutableRefObject<number>; overview:React.MutableRefObject<boolean>; destination:React.MutableRefObject<Vec|null>; onPosition:(p:Vec)=>void;onFailure:()=>void;};
-export default function VerseScene({cartMotion,onCartSpeed,transitClock,riding,onTransit,position,input,fast,night,cart,yaw,overview,destination,onPosition,onFailure}:Props){
+type Props={airClock:React.MutableRefObject<number>;airRiding:React.MutableRefObject<boolean>;onAir:(p:AirPose)=>void;cartMotion:React.MutableRefObject<CartMotion>;onCartSpeed:(speed:number)=>void;transitClock:React.MutableRefObject<number>;riding:React.MutableRefObject<boolean>;onTransit:(p:ShuttlePose)=>void;position:React.MutableRefObject<Vec>; input:React.MutableRefObject<Input>; fast:React.MutableRefObject<boolean>; night:React.MutableRefObject<boolean>; cart:React.MutableRefObject<boolean>; yaw:React.MutableRefObject<number>; overview:React.MutableRefObject<boolean>; destination:React.MutableRefObject<Vec|null>; onPosition:(p:Vec)=>void;onFailure:()=>void;};
+export default function VerseScene({airClock,airRiding,onAir,cartMotion,onCartSpeed,transitClock,riding,onTransit,position,input,fast,night,cart,yaw,overview,destination,onPosition,onFailure}:Props){
  const host=useRef<HTMLDivElement>(null);
  useEffect(()=>{
   const el=host.current;if(!el)return;
@@ -65,6 +66,19 @@ export default function VerseScene({cartMotion,onCartSpeed,transitClock,riding,o
     const plane=new THREE.PlaneGeometry(6,1.5);geoms.add(plane);const label=new THREE.Mesh(plane,mat);label.position.set(b.x,4.1,b.z+(b.d/2+.06)*side);label.rotation.y=side===1?0:Math.PI;scene.add(label);
    }
   }
+  // Hostel, original fictional landing pads and decorative passenger air shuttle.
+  const hb=hostelBuilding;
+  box(hb.x,.15,hb.z,hb.w+2,.3,hb.d+2,'#b5c6bc');box(hb.x,hb.h/2,hb.z,hb.w,hb.h,hb.d,'#d9d2c3');box(hb.x,hb.h+.2,hb.z,hb.w+.4,.4,hb.d+.4,'#f6bd75');
+  for(let x=-5;x<=5;x+=2)for(let y=2;y<=6;y+=2)box(x,y,hb.z-hb.d/2-.07,1.3,1.2,.12,'#456982');box(0,1.2,hb.z-hb.d/2-.09,2.2,2.4,.18,'#2c5067');
+  for(const pad of airStops){box(pad.point.x,.10,pad.point.z,9,.15,7,'#344e6b');box(pad.point.x,.2,pad.point.z,6.5,.08,.28,'#f4dfa1');box(pad.point.x,.2,pad.point.z,.28,.08,4.8,'#f4dfa1');for(const x of [-4,4])for(const z of [-3,3])box(pad.point.x+x,.25,pad.point.z+z,.4,.35,.4,'#75e5db');}
+  const plane=new THREE.Group();scene.add(plane);
+  box(0,1.13,0,1.8,1.3,4.7,'#e9edf1',plane);box(0,.58,0,1.75,.38,4.75,'#3f89b1',plane);
+  box(0,1.67,1.25,1.55,.8,1.65,'#4d7f9d',plane);box(0,1.15,2.43,1.3,.65,.38,'#70cbd9',plane);
+  box(0,1.09,-.35,7.2,.22,1.75,'#e1e5e8',plane);box(0,1.15,-2.1,3.5,.20,.8,'#61c8c6',plane);box(0,1.9,-2.0,.20,1.3,.8,'#4c9aaa',plane);
+  for(const x of [-2.9,2.9]){box(x,1.22,-.2,.72,.52,1.45,'#385f7e',plane);box(x,1.72,-.2,2.0,.10,.14,'#273a4c',plane);}
+  for(const x of [-.7,.7]){box(x,.34,0,.16,.65,2.6,'#374656',plane);box(x*.9,1.42,-.5,.08,.48,.7,'#4d7f9d',plane);}
+  const airLabel=document.createElement('canvas');airLabel.width=512;airLabel.height=100;const ac=airLabel.getContext('2d');
+  if(ac){ac.fillStyle='#25425f';ac.fillRect(0,0,512,100);ac.font='bold 40px sans-serif';ac.fillStyle='#c3f8ff';ac.textAlign='center';ac.textBaseline='middle';ac.fillText('SKYLANE',256,51);const tex=new THREE.CanvasTexture(airLabel);tex.colorSpace=THREE.SRGBColorSpace;signTextures.push(tex);const mat=new THREE.MeshBasicMaterial({map:tex});signMaterials.push(mat);const geo=new THREE.PlaneGeometry(2.8,.54);geoms.add(geo);for(const side of [-1,1]){const mesh=new THREE.Mesh(geo,mat);mesh.rotation.y=side*Math.PI/2;mesh.position.set(side*.91,1.65,-.14);plane.add(mesh);}}
   // Trees and lamps use deterministic original geometry, not external map assets.
   for(let i=0;i<22;i++){
    const x=(i%2===0?-1:1)*(12+((i*13)%32)),z=-44+((i*17)%88);
@@ -118,16 +132,18 @@ export default function VerseScene({cartMotion,onCartSpeed,transitClock,riding,o
    if(disposed)return;frame=requestAnimationFrame(tick);
    const dt=Math.min((now-last)/1000,.05);last=now;
    if(document.hidden)return;
+   airClock.current+=dt;const flight=airPose(airClock.current),isAir=airRiding.current;
+   plane.position.set(flight.x,flight.altitude+.05,flight.z);plane.rotation.y=flight.heading;
    transitClock.current+=dt;const coach=shuttlePose(transitClock.current),isRiding=riding.current;
    bus.position.set(coach.x,.05,coach.z);bus.rotation.y=coach.heading;passenger.visible=isRiding;
    if(!coach.dwelling)for(const wheel of busWheels)wheel.rotation.x+=dt*10/.48;
    const prev=position.current,driving=cart.current;
    let p:Vec;
-   if(isRiding)p={x:coach.x,z:coach.z};
+   if(isAir)p={x:flight.x,z:flight.z};else if(isRiding)p={x:coach.x,z:coach.z};
    else if(driving){const result=driveCart(prev,cartMotion.current,input.current,dt);p=result.position;cartMotion.current=result.motion;}
    else p=step(prev,cameraInput(input.current,yaw.current),dt,fast.current,false);
    position.current=p;const angle=driving?cartMotion.current.heading+Math.PI+yaw.current:yaw.current;
-   avatar.position.set(p.x,.05,p.z);vehicle.position.set(p.x,.05,p.z);avatar.visible=!driving&&!isRiding;vehicle.visible=driving&&!isRiding;
+   avatar.position.set(p.x,.05,p.z);vehicle.position.set(p.x,.05,p.z);avatar.visible=!driving&&!isRiding&&!isAir;vehicle.visible=driving&&!isRiding&&!isAir;
    const moving=Math.hypot(p.x-prev.x,p.z-prev.z)>.001;
    if(moving&&!driving)avatar.rotation.y=Math.atan2(p.x-prev.x,p.z-prev.z);if(driving)vehicle.rotation.y=cartMotion.current.heading;
    if(driving&&moving)for(const wheel of wheels)wheel.rotation.x+=Math.sign(cartMotion.current.speed)*Math.hypot(p.x-prev.x,p.z-prev.z)/.34;
@@ -135,21 +151,21 @@ export default function VerseScene({cartMotion,onCartSpeed,transitClock,riding,o
    left.rotation.x=stride;right.rotation.x=-stride;leftArm.rotation.x=-stride;rightArm.rotation.x=stride;
    torso.position.y=1.35+(moving?Math.abs(stride)*.07:0);
    // Third-person orbit, with a shortened camera arm near buildings. Overhead is optional.
-   const distance=overview.current?23:isRiding?10:driving?8.5:6.5,height=overview.current?17:isRiding?5.6:driving?4.5:3.8;
-   const arm=cameraDistance(p,angle,distance,height);
-   target.set(p.x+Math.sin(angle)*arm,1.5+(height-1.5)*arm/distance,p.z+Math.cos(angle)*arm);
-   camera.position.copy(target);look.set(p.x,driving?1.3:1.45,p.z);camera.lookAt(look);
+   const distance=overview.current?23:isAir?13:isRiding?10:driving?8.5:6.5,height=overview.current?17:isAir?7:isRiding?5.6:driving?4.5:3.8;
+   const arm=isAir?distance:cameraDistance(p,angle,distance,height);const elevation=isAir?flight.altitude:0;
+   target.set(p.x+Math.sin(angle)*arm,elevation+1.5+(height-1.5)*arm/distance,p.z+Math.cos(angle)*arm);
+   camera.position.copy(target);look.set(p.x,elevation+(driving?1.3:1.45),p.z);camera.lookAt(look);
    for(let i=0;i<pedestrians.length;i++){const n=pedestrians[i],pose=npcPose(n.path,now/1000+i*11);n.person.position.set(pose.x,.05,pose.z);n.person.rotation.y=pose.heading;n.left.rotation.x=Math.sin(now*.009+i)*.27;n.right.rotation.x=-n.left.rotation.x;}
    const goal=destination.current;beacon.visible=!!goal;if(goal){beacon.position.set(goal.x,0,goal.z);diamond.position.y=3.5+Math.sin(now*.004)*.22;diamond.rotation.y=now*.002;}
    scene.background=night.current?dark:day;
    (scene.fog as THREE.Fog).color.copy(night.current?dark:day);
    ambient.intensity=night.current ? .9 : 2;sun.intensity=night.current ? .6 : 2.3;
    renderer.render(scene,camera);
-   if(now-report>100){report=now;onPosition({...p});onTransit(coach);onCartSpeed(driving?cartMotion.current.speed:0);}
+   if(now-report>100){report=now;onPosition({...p});onTransit(coach);onAir(flight);onCartSpeed(driving?cartMotion.current.speed:0);}
   }
   frame=requestAnimationFrame(tick);
   const lost=(e:Event)=>{e.preventDefault();onFailure();};renderer.domElement.addEventListener('webglcontextlost',lost);
   return()=>{disposed=true;cancelAnimationFrame(frame);observer.disconnect();renderer.domElement.removeEventListener('webglcontextlost',lost);for(const g of Array.from(geoms))g.dispose();for(const m of Array.from(materials.values()))m.dispose();for(const t of signTextures)t.dispose();for(const m of signMaterials)m.dispose();renderer.dispose();renderer.domElement.remove();};
- },[cartMotion,onCartSpeed,transitClock,riding,onTransit,position,input,fast,night,cart,yaw,overview,destination,onPosition,onFailure]);
+ },[airClock,airRiding,onAir,cartMotion,onCartSpeed,transitClock,riding,onTransit,position,input,fast,night,cart,yaw,overview,destination,onPosition,onFailure]);
  return <div ref={host} style={{height:'100%',width:'100%',overflow:'hidden'}}/>;
 }

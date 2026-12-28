@@ -1,5 +1,5 @@
 import type {RoomId} from './verseRooms';
-export type VoiceCommand={kind:'move';dx:number;dz:number}|{kind:'room';id:RoomId}|{kind:'look';delta:number}|{kind:'action'|'exit'|'stop'|'cart'|'plaza'|'night'|'day'|'boardBus'|'leaveBus'};
+export type VoiceCommand={kind:'move';dx:number;dz:number}|{kind:'room';id:RoomId}|{kind:'look';delta:number}|{kind:'action'|'exit'|'stop'|'cart'|'plaza'|'night'|'day'|'boardBus'|'leaveBus'|'boardAir'|'leaveAir'};
 const entries:Record<string,VoiceCommand>={
  'move forward':{kind:'move',dx:0,dz:-1},'walk forward':{kind:'move',dx:0,dz:-1},
  'move backward':{kind:'move',dx:0,dz:1},'move left':{kind:'move',dx:-1,dz:0},'move right':{kind:'move',dx:1,dz:0},
@@ -7,7 +7,7 @@ const entries:Record<string,VoiceCommand>={
  'enter classroom':{kind:'room',id:'classroom'},'enter cinema':{kind:'room',id:'cinema'},
  'enter dance studio':{kind:'room',id:'dance'},'enter contest room':{kind:'room',id:'arena'},
  'enter interview room':{kind:'room',id:'interview'},'enter career room':{kind:'room',id:'career'},
- 'board shuttle':{kind:'boardBus'},'get off shuttle':{kind:'leaveBus'},'interact':{kind:'action'},'exit room':{kind:'exit'},'brake':{kind:'stop'},'stop':{kind:'stop'},'toggle cart':{kind:'cart'},
+ 'board skylane':{kind:'boardAir'},'leave skylane':{kind:'leaveAir'},'board shuttle':{kind:'boardBus'},'get off shuttle':{kind:'leaveBus'},'interact':{kind:'action'},'exit room':{kind:'exit'},'brake':{kind:'stop'},'stop':{kind:'stop'},'toggle cart':{kind:'cart'},
  'return to plaza':{kind:'plaza'},'night mode':{kind:'night'},'day mode':{kind:'day'}
 };
 export function parseVerseCommand(text:string):VoiceCommand|null{
