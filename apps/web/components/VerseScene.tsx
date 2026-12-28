@@ -1,11 +1,12 @@
 import {useEffect,useRef} from 'react';
 import * as THREE from 'three';
+import {driveCart,type CartMotion} from '../lib/verseDriving';
 import {shuttlePose,shuttleStops,type ShuttlePose} from '../lib/verseTransit';
 import {npcPaths,npcPose} from '../lib/divineTour';
 import {landmarks,step,cameraInput,cameraDistance,type Vec,type Input} from '../lib/divineVerse';
 
-type Props={transitClock:React.MutableRefObject<number>;riding:React.MutableRefObject<boolean>;onTransit:(p:ShuttlePose)=>void;position:React.MutableRefObject<Vec>; input:React.MutableRefObject<Input>; fast:React.MutableRefObject<boolean>; night:React.MutableRefObject<boolean>; cart:React.MutableRefObject<boolean>; yaw:React.MutableRefObject<number>; overview:React.MutableRefObject<boolean>; destination:React.MutableRefObject<Vec|null>; onPosition:(p:Vec)=>void;onFailure:()=>void;};
-export default function VerseScene({transitClock,riding,onTransit,position,input,fast,night,cart,yaw,overview,destination,onPosition,onFailure}:Props){
+type Props={cartMotion:React.MutableRefObject<CartMotion>;onCartSpeed:(speed:number)=>void;transitClock:React.MutableRefObject<number>;riding:React.MutableRefObject<boolean>;onTransit:(p:ShuttlePose)=>void;position:React.MutableRefObject<Vec>; input:React.MutableRefObject<Input>; fast:React.MutableRefObject<boolean>; night:React.MutableRefObject<boolean>; cart:React.MutableRefObject<boolean>; yaw:React.MutableRefObject<number>; overview:React.MutableRefObject<boolean>; destination:React.MutableRefObject<Vec|null>; onPosition:(p:Vec)=>void;onFailure:()=>void;};
+export default function VerseScene({cartMotion,onCartSpeed,transitClock,riding,onTransit,position,input,fast,night,cart,yaw,overview,destination,onPosition,onFailure}:Props){
  const host=useRef<HTMLDivElement>(null);
  useEffect(()=>{
   const el=host.current;if(!el)return;
@@ -120,12 +121,16 @@ export default function VerseScene({transitClock,riding,onTransit,position,input
    transitClock.current+=dt;const coach=shuttlePose(transitClock.current),isRiding=riding.current;
    bus.position.set(coach.x,.05,coach.z);bus.rotation.y=coach.heading;passenger.visible=isRiding;
    if(!coach.dwelling)for(const wheel of busWheels)wheel.rotation.x+=dt*10/.48;
-   const prev=position.current,driving=cart.current,angle=yaw.current;
-   const p=isRiding?{x:coach.x,z:coach.z}:step(prev,cameraInput(input.current,angle),dt,fast.current,driving);position.current=p;
+   const prev=position.current,driving=cart.current;
+   let p:Vec;
+   if(isRiding)p={x:coach.x,z:coach.z};
+   else if(driving){const result=driveCart(prev,cartMotion.current,input.current,dt);p=result.position;cartMotion.current=result.motion;}
+   else p=step(prev,cameraInput(input.current,yaw.current),dt,fast.current,false);
+   position.current=p;const angle=driving?cartMotion.current.heading+Math.PI+yaw.current:yaw.current;
    avatar.position.set(p.x,.05,p.z);vehicle.position.set(p.x,.05,p.z);avatar.visible=!driving&&!isRiding;vehicle.visible=driving&&!isRiding;
    const moving=Math.hypot(p.x-prev.x,p.z-prev.z)>.001;
-   if(moving){avatar.rotation.y=Math.atan2(p.x-prev.x,p.z-prev.z);vehicle.rotation.y=avatar.rotation.y;}
-   if(driving&&moving)for(const wheel of wheels)wheel.rotation.x+=Math.hypot(p.x-prev.x,p.z-prev.z)/.34;
+   if(moving&&!driving)avatar.rotation.y=Math.atan2(p.x-prev.x,p.z-prev.z);if(driving)vehicle.rotation.y=cartMotion.current.heading;
+   if(driving&&moving)for(const wheel of wheels)wheel.rotation.x+=Math.sign(cartMotion.current.speed)*Math.hypot(p.x-prev.x,p.z-prev.z)/.34;
    const stride=moving?Math.sin(now*.013)*.37:0;
    left.rotation.x=stride;right.rotation.x=-stride;leftArm.rotation.x=-stride;rightArm.rotation.x=stride;
    torso.position.y=1.35+(moving?Math.abs(stride)*.07:0);
@@ -140,11 +145,11 @@ export default function VerseScene({transitClock,riding,onTransit,position,input
    (scene.fog as THREE.Fog).color.copy(night.current?dark:day);
    ambient.intensity=night.current ? .9 : 2;sun.intensity=night.current ? .6 : 2.3;
    renderer.render(scene,camera);
-   if(now-report>100){report=now;onPosition({...p});onTransit(coach);}
+   if(now-report>100){report=now;onPosition({...p});onTransit(coach);onCartSpeed(driving?cartMotion.current.speed:0);}
   }
   frame=requestAnimationFrame(tick);
   const lost=(e:Event)=>{e.preventDefault();onFailure();};renderer.domElement.addEventListener('webglcontextlost',lost);
   return()=>{disposed=true;cancelAnimationFrame(frame);observer.disconnect();renderer.domElement.removeEventListener('webglcontextlost',lost);for(const g of Array.from(geoms))g.dispose();for(const m of Array.from(materials.values()))m.dispose();for(const t of signTextures)t.dispose();for(const m of signMaterials)m.dispose();renderer.dispose();renderer.domElement.remove();};
- },[transitClock,riding,onTransit,position,input,fast,night,cart,yaw,overview,destination,onPosition,onFailure]);
+ },[cartMotion,onCartSpeed,transitClock,riding,onTransit,position,input,fast,night,cart,yaw,overview,destination,onPosition,onFailure]);
  return <div ref={host} style={{height:'100%',width:'100%',overflow:'hidden'}}/>;
 }

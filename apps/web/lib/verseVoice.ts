@@ -7,7 +7,7 @@ const entries:Record<string,VoiceCommand>={
  'enter classroom':{kind:'room',id:'classroom'},'enter cinema':{kind:'room',id:'cinema'},
  'enter dance studio':{kind:'room',id:'dance'},'enter contest room':{kind:'room',id:'arena'},
  'enter interview room':{kind:'room',id:'interview'},'enter career room':{kind:'room',id:'career'},
- 'board shuttle':{kind:'boardBus'},'get off shuttle':{kind:'leaveBus'},'interact':{kind:'action'},'exit room':{kind:'exit'},'stop':{kind:'stop'},'toggle cart':{kind:'cart'},
+ 'board shuttle':{kind:'boardBus'},'get off shuttle':{kind:'leaveBus'},'interact':{kind:'action'},'exit room':{kind:'exit'},'brake':{kind:'stop'},'stop':{kind:'stop'},'toggle cart':{kind:'cart'},
  'return to plaza':{kind:'plaza'},'night mode':{kind:'night'},'day mode':{kind:'day'}
 };
 export function parseVerseCommand(text:string):VoiceCommand|null{
