@@ -1,6 +1,7 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import dynamic from 'next/dynamic';
 import VerseVoiceControl from '../components/VerseVoiceControl';
+import {shuttleStops,shuttlePath,shuttlePose,canBoardShuttle,shuttleExit,type ShuttlePose} from '../lib/verseTransit';
 import type {VoiceCommand} from '../lib/verseVoice';
 import {useSession} from 'next-auth/react';
 import {planKey,validateEvidence,type Evidence} from '../lib/careerCompass';
@@ -21,7 +22,7 @@ export default function DivineVerse(){
  const email=data?.user?.email||'';
  return <World key={key||'unidentified'} storage={key} member={!!data&&!email.endsWith('@guest.invalid')}/>;
 }
-function MapView({p,completed,night,goal}:{p:Vec;completed:string[];night:boolean;goal?:Vec}){
+function MapView({p,completed,night,goal,bus}:{p:Vec;completed:string[];night:boolean;goal?:Vec;bus?:ShuttlePose}){
  return <svg className={css.map} viewBox="-52 -52 104 104" role="img" aria-label="Virtual campus map showing your avatar">
   <rect x="-52" y="-52" width="104" height="104" rx="4" fill={night?'#203b3c':'#3d6855'}/>
   <path d="M-50 0H50M0-50V50" stroke="#304250" strokeWidth="10"/>
@@ -34,6 +35,7 @@ function MapView({p,completed,night,goal}:{p:Vec;completed:string[];night:boolea
   <path d={'M'+(b.x-b.w/2+2)+' '+(b.z-2)+'h'+(b.w-4)} stroke="#eefbff" strokeWidth="1" opacity=".65"/>
   <circle cx={b.gate.x} cy={b.gate.z} r="2.3" fill={completed.includes(b.id)?'#95fbc8':'#f6c75a'}/>
   <text x={b.x} y={b.z+2} textAnchor="middle" fill="#172b3b" fontSize="4.5" fontWeight="900">{i+1}</text></g>)}
+  {bus&&<g><polyline points={shuttlePath.concat(shuttlePath[0]).map(p=>p.x+','+p.z).join(' ')} stroke="#63c9e7" strokeWidth=".6" strokeDasharray="2 1" fill="none" opacity=".75"/>{shuttleStops.map(s=><rect key={s.name} x={s.point.x-1.3} y={s.point.z-1.3} width="2.6" height="2.6" rx=".5" fill="#55ccdb"/>)}<rect x={bus.x-2} y={bus.z-1.3} width="4" height="2.6" rx=".6" fill="#f0f8ff" stroke="#0779ad" strokeWidth=".7"/></g>}
   {goal&&<g><path d={`M${p.x} ${p.z}L${goal.x} ${goal.z}`} stroke="#ffe38b" strokeWidth=".7" strokeDasharray="2 2"/><circle cx={goal.x} cy={goal.z} r="4" fill="none" stroke="#ffe38b" strokeWidth="1.3"/></g>}
   <circle cx={p.x} cy={p.z} r="2.4" fill="#f3fdff" stroke="#083d59" strokeWidth=".8"/><text x="-47" y="-44" fontSize="4" fill="white">N ↑</text>
  </svg>;
@@ -42,6 +44,10 @@ function World({storage,member}:{storage:string|null;member:boolean}){
  const [mode,setMode]=useState<'map'|'3d'>('map');const [error,setError]=useState('');
  const [position,setPosition]=useState<Vec>(spawn);const pos=useRef<Vec>({...spawn});
  const movement=useRef<Input>({dx:0,dz:0}),keys=useRef(new Set<string>()),fast=useRef(false),night=useRef(false);
+ const transitClock=useRef(0),riding=useRef(false);
+ const [onBus,setOnBus]=useState(false),[bus,setBus]=useState<ShuttlePose>(()=>shuttlePose(0));
+ const onTransit=useCallback((p:ShuttlePose)=>setBus(p),[]);
+ const leaveRide=useCallback(()=>{riding.current=false;setOnBus(false);},[]);
  const cart=useRef(false),yaw=useRef(0),overview=useRef(false);
  const [tour,setTour]=useState<Tour|null>(null),destination=useRef<Vec|null>(null);
  const goal=tour?.status==='active'?tourStops[tour.next]:undefined;
@@ -61,7 +67,7 @@ function World({storage,member}:{storage:string|null;member:boolean}){
  const target=nearby(position);const entries=target?roomsAt(target.id):[];const board=!!room&&isBoardRoom(room);const lessons=room?roomLessons(room):[];const mission=landmarks.find(b=>b.id===active);
  const stop=useCallback(()=>{keys.current.clear();movement.current={dx:0,dz:0};},[]);
  const leaveCart=useCallback(()=>{cart.current=false;setDriving(false);},[]);
- const failure=useCallback(()=>{stop();leaveCart();setRoom(null);playing.current=false;dancing.current=false;setPlaying(false);setDancing(false);setTour(cancelTour);setMode('map');setError('3D graphics are unavailable on this device. Explore all missions using the 2D campus map.');},[stop,leaveCart]);
+ const failure=useCallback(()=>{stop();leaveRide();leaveCart();setRoom(null);playing.current=false;dancing.current=false;setPlaying(false);setDancing(false);setTour(cancelTour);setMode('map');setError('3D graphics are unavailable on this device. Explore all missions using the 2D campus map.');},[stop,leaveCart,leaveRide]);
  const onPosition=useCallback((p:Vec)=>{setPosition(prev=>prev.x===p.x&&prev.z===p.z?prev:p);setTour(t=>t?moveTour(t,p,performance.now()):t);},[]);
  useEffect(()=>{
   try{setDone(storage?readCompleted(localStorage.getItem(storage)):[]);setStorageError(!storage);}catch{setStorageError(true);}
@@ -74,40 +80,47 @@ function World({storage,member}:{storage:string|null;member:boolean}){
  useEffect(()=>{if(mode==='3d')viewport.current?.focus();else stop();},[mode,stop]);
  useEffect(()=>{if(active){missionPanel.current?.scrollIntoView({block:'nearest'});missionPanel.current?.focus({preventScroll:true});}},[active]);
  function changeControl(key:string,pressed:boolean){
+  if(riding.current){stop();return;}
   if(pressed)keys.current.add(key);else keys.current.delete(key);
   const k=keys.current;
   movement.current={dx:Number(k.has('d'))-Number(k.has('a')),dz:Number(k.has('s'))-Number(k.has('w'))};
  }
  function turnCamera(delta:number){yaw.current=(yaw.current+delta)%(2*Math.PI);setCameraHeading((Math.round(yaw.current*180/Math.PI)+360)%360);}
- function leaveRoom(){stop();setRoom(null);playing.current=false;dancing.current=false;setPlaying(false);setDancing(false);viewport.current?.focus();}
+ function leaveRoom(){stop();leaveRide();setRoom(null);playing.current=false;dancing.current=false;setPlaying(false);setDancing(false);viewport.current?.focus();}
  function enterRoom(id:RoomId,direct=false){const building=landmarks.find(b=>b.id===rooms[id].place);if(!building)return;
-  if(!direct&&(mode!=='3d'||(nearby(pos.current)?.id!==building.id&&doorwayRoom(pos.current)!==id)))return;
+  if(riding.current&&!direct)return;
+  leaveRide();if(!direct&&(mode!=='3d'||(nearby(pos.current)?.id!==building.id&&doorwayRoom(pos.current)!==id)))return;
   if(direct){pos.current={...building.gate};setPosition(pos.current);setMode('3d');setError('');}
   else{pos.current={...building.gate};setPosition(pos.current);}
   stop();leaveCart();setTour(cancelTour);setActive(null);roomPos.current={...roomSpawn};setRoomPosition(roomPos.current);slide.current=0;setPage(0);playing.current=false;dancing.current=false;setPlaying(false);setDancing(false);yaw.current=0;setCameraHeading(0);setRoom(id);viewport.current?.scrollIntoView({block:'center'});viewport.current?.focus({preventScroll:true});}
  useEffect(()=>{
-  if(mode!=='3d'||room||driving||tour?.status==='active')return;
+  if(mode!=='3d'||room||driving||onBus||tour?.status==='active')return;
   const id=doorwayRoom(position);if(id)enterRoom(id);
- },[mode,room,driving,position,tour?.status]);
+ },[mode,room,driving,onBus,position,tour?.status]);
  function roomAction(){if(!room||!nearFeature(roomPos.current,room))return;if(board){slide.current=lessonStep(slide.current,1);setPage(slide.current);}else if(room==='cinema'){playing.current=!playing.current;setPlaying(playing.current);}else{dancing.current=!dancing.current;setDancing(dancing.current);}}
- function toggleCart(){if(room)return;stop();if(cart.current){leaveCart();}else if(canBoard(pos.current)){cart.current=true;setDriving(true);}viewport.current?.focus();}
+ function toggleCart(){if(room||riding.current)return;stop();if(cart.current){leaveCart();}else if(canBoard(pos.current)){cart.current=true;setDriving(true);}viewport.current?.focus();}
+ function goToShuttleStop(){leaveRoom();stop();leaveCart();setTour(cancelTour);pos.current={...shuttleStops[0].exit};setPosition(pos.current);setActive(null);setError('');setMode('3d');viewport.current?.scrollIntoView({block:'center'});}
+ function boardBus(){if(mode!=='3d'||room||cart.current||riding.current)return;const b=shuttlePose(transitClock.current);if(!canBoardShuttle(pos.current,b))return;stop();leaveCart();setTour(cancelTour);setActive(null);riding.current=true;setOnBus(true);pos.current={x:b.x,z:b.z};setPosition(pos.current);viewport.current?.focus();}
+ function leaveBus(){if(!riding.current)return;const p=shuttleExit(shuttlePose(transitClock.current));if(!p)return;stop();leaveRide();pos.current=p;setPosition(p);viewport.current?.focus();}
  function beginTour(timed:boolean){leaveRoom();stop();leaveCart();pos.current={...spawn};setPosition(pos.current);setActive(null);setTour(startTour(performance.now(),timed));setMode('3d');setError('');viewport.current?.focus();}
  function travel(id:string){
   const b=landmarks.find(l=>l.id===id);if(!b)return;leaveRoom();stop();leaveCart();setTour(cancelTour);pos.current={...b.gate};setPosition(pos.current);setActive(id);setChoice(null);setFeedback('');
  }
- function openMission(id:string){stop();leaveCart();setActive(id);setChoice(null);setFeedback('');}
+ function openMission(id:string){if(riding.current)return;stop();leaveCart();setActive(id);setChoice(null);setFeedback('');}
  function voiceCommand(command:VoiceCommand):string{
-  if(command.kind==='stop'){stop();return 'Movement stopped.';}
+  if(command.kind==='stop'){stop();return riding.current?'Wait for the next stop to get off.':'Movement stopped.';}
   if(command.kind==='room'){enterRoom(command.id,true);return 'Entering '+rooms[command.id].title+'.';}
   if(command.kind==='day'||command.kind==='night'){night.current=command.kind==='night';setNight(night.current);return 'Lighting updated.';}
   if(command.kind==='plaza'){leaveRoom();stop();leaveCart();setTour(cancelTour);pos.current={...spawn};setPosition(pos.current);setMode('3d');return 'Returning to plaza.';}
   if(mode!=='3d')return 'Enter 3D or choose a room first.';
+  if(command.kind==='boardBus'){if(room||cart.current||riding.current||!canBoardShuttle(pos.current,shuttlePose(transitClock.current)))return 'Get near a stopped shuttle on foot.';boardBus();return 'Boarding shuttle.';}
+  if(command.kind==='leaveBus'){if(!riding.current)return 'You are not riding the shuttle.';if(!shuttleExit(shuttlePose(transitClock.current)))return 'Wait until the shuttle stops.';leaveBus();return 'Leaving shuttle.';}
   if(command.kind==='exit'){if(!room)return 'You are already outside.';leaveRoom();return 'Returning to campus.';}
   if(command.kind==='look'){turnCamera(command.delta);return 'Camera turned.';}
-  if(command.kind==='cart'){if(room)return 'Exit the room first.';if(!cart.current&&!canBoard(pos.current))return 'Move to an open road to board.';toggleCart();return 'Cart mode changed.';}
-  if(command.kind==='action'){if(room){if(!nearFeature(roomPos.current,room))return 'Move closer to the activity.';roomAction();return 'Indoor activity updated.';}const b=nearby(pos.current);if(!b)return 'Move closer to a building.';const id=roomsAt(b.id)[0];if(id)enterRoom(id);else openMission(b.id);return 'Opening nearby building.';}
+  if(command.kind==='cart'){if(riding.current)return 'Get off the shuttle at a stop first.';if(room)return 'Exit the room first.';if(!cart.current&&!canBoard(pos.current))return 'Move to an open road to board.';toggleCart();return 'Cart mode changed.';}
+  if(command.kind==='action'){if(riding.current){if(!shuttleExit(shuttlePose(transitClock.current)))return 'Wait until the shuttle stops.';leaveBus();return 'Leaving shuttle.';}if(room){if(!nearFeature(roomPos.current,room))return 'Move closer to the activity.';roomAction();return 'Indoor activity updated.';}const b=nearby(pos.current);if(!b)return 'Move closer to a building.';const id=roomsAt(b.id)[0];if(id)enterRoom(id);else openMission(b.id);return 'Opening nearby building.';}
   if(command.kind==='move'){
-   stop();const input={dx:command.dx,dz:command.dz};for(let i=0;i<12;i++){if(room)roomPos.current=roomStep(roomPos.current,input,yaw.current,.05,room);else pos.current=step(pos.current,cameraInput(input,yaw.current),.05,fast.current,cart.current);}
+   if(riding.current)return 'You are a shuttle passenger.';stop();const input={dx:command.dx,dz:command.dz};for(let i=0;i<12;i++){if(room)roomPos.current=roomStep(roomPos.current,input,yaw.current,.05,room);else pos.current=step(pos.current,cameraInput(input,yaw.current),.05,fast.current,cart.current);}
    if(room)setRoomPosition({...roomPos.current});else onPosition({...pos.current});return 'Moved a short step.';}
   return 'Command unavailable.';
  }
@@ -140,20 +153,24 @@ function World({storage,member}:{storage:string|null;member:boolean}){
    {!room&&<div className={css.entryDesk} aria-label="Quick building entry"><strong>Go inside a building</strong><p>Tap any room to travel straight inside, or walk to the marked doorway in 3D.</p><div>{(Object.keys(rooms) as RoomId[]).map(id=><button key={id} onClick={()=>enterRoom(id,true)}>Go inside {rooms[id].title.toLowerCase()}</button>)}</div></div>}
    <div className={css.play}>
     <div className={css.viewport} ref={viewport} tabIndex={mode==='3d'?0:-1} aria-label="Campus movement area" onBlur={stop}
-      onKeyDown={e=>{if(mode!=='3d')return;const key=keyMap[e.key.toLowerCase()];if(key){e.preventDefault();changeControl(key,true);}else if(e.key.toLowerCase()==='q'||e.key.toLowerCase()==='r'){e.preventDefault();turnCamera(e.key.toLowerCase()==='q'?-Math.PI/8:Math.PI/8);}else if(e.key.toLowerCase()==='f'){e.preventDefault();if(!e.repeat)toggleCart();}else if(e.key.toLowerCase()==='e'){e.preventDefault();if(room){if(!e.repeat)roomAction();}else{const b=nearby(pos.current);if(b&&!e.repeat){const id=roomsAt(b.id)[0];if(id)enterRoom(id);else openMission(b.id);}}}}}
+      onKeyDown={e=>{if(mode!=='3d')return;const key=keyMap[e.key.toLowerCase()];if(key){e.preventDefault();changeControl(key,true);}else if(e.key.toLowerCase()==='q'||e.key.toLowerCase()==='r'){e.preventDefault();turnCamera(e.key.toLowerCase()==='q'?-Math.PI/8:Math.PI/8);}else if(e.key.toLowerCase()==='f'){e.preventDefault();if(!e.repeat)toggleCart();}else if(e.key.toLowerCase()==='b'){e.preventDefault();if(!e.repeat){if(riding.current)leaveBus();else boardBus();}}else if(e.key.toLowerCase()==='e'){e.preventDefault();if(riding.current)return;if(room){if(!e.repeat)roomAction();}else{const b=nearby(pos.current);if(b&&!e.repeat){const id=roomsAt(b.id)[0];if(id)enterRoom(id);else openMission(b.id);}}}}}
       onKeyUp={e=>{const key=keyMap[e.key.toLowerCase()];if(key)changeControl(key,false);}}
       onPointerDown={e=>{if(mode==='3d'&&e.target instanceof HTMLCanvasElement){drag.current={id:e.pointerId,x:e.clientX};e.currentTarget.setPointerCapture(e.pointerId);viewport.current?.focus();}}}
       onPointerMove={e=>{if(drag.current?.id===e.pointerId){const dx=e.clientX-drag.current.x;drag.current.x=e.clientX;turnCamera(-dx*.009);}}}
       onPointerUp={()=>{drag.current=null;}} onPointerCancel={()=>{drag.current=null;}} onLostPointerCapture={()=>{drag.current=null;}}>
-      {mode==='3d'&&room?<Interior key={room} room={room} position={roomPos} input={movement} yaw={yaw} slide={slide} playing={playing} dancing={dancing} onPosition={onRoomPosition} onFailure={failure}/>:mode==='3d'?<Scene position={pos} input={movement} fast={fast} night={night} cart={cart} yaw={yaw} overview={overview} destination={destination} onPosition={onPosition} onFailure={failure}/>:<MapView p={position} completed={done} night={isNight} goal={goal?.point}/>}
+      {mode==='3d'&&room?<Interior key={room} room={room} position={roomPos} input={movement} yaw={yaw} slide={slide} playing={playing} dancing={dancing} onPosition={onRoomPosition} onFailure={failure}/>:mode==='3d'?<Scene transitClock={transitClock} riding={riding} onTransit={onTransit} position={pos} input={movement} fast={fast} night={night} cart={cart} yaw={yaw} overview={overview} destination={destination} onPosition={onPosition} onFailure={failure}/>:<MapView p={position} completed={done} night={isNight} goal={goal?.point} bus={bus}/>}
       <div className={css.coords}>{room?'INDOOR POSITION':'VIRTUAL POSITION'} · {Math.round(room?roomPosition.x:position.x)}, {Math.round(room?roomPosition.z:position.z)}</div>
       {mode==='3d'&&goal&&<div className={css.objective}><small>CHECKPOINT {tour!.next+1}/{tourStops.length}</small><strong>{goal.name}</strong><span>{Math.round(Math.hypot(position.x-goal.point.x,position.z-goal.point.z))} virtual units · {tour!.timed?formatDuration(tourLimit-tour!.elapsed):'Free roam'}</span></div>}
-      {mode==='3d'&&!room&&entries.length>0&&<div className={css.doorPrompt}><strong>DOOR OPEN</strong>{entries.map(id=><button key={id} onClick={()=>enterRoom(id)}>Open door: {rooms[id].title}</button>)}</div>}
-      {mode==='3d'&&<div className={css.hud}><strong>{room?rooms[room].title:driving?'CAMPUS CART':'ON FOOT'}</strong><span>CAM {cameraHeading}°</span></div>}
+      {mode==='3d'&&!room&&!onBus&&entries.length>0&&<div className={css.doorPrompt}><strong>DOOR OPEN</strong>{entries.map(id=><button key={id} onClick={()=>enterRoom(id)}>Open door: {rooms[id].title}</button>)}</div>}
+      {mode==='3d'&&<div className={css.hud}><strong>{room?rooms[room].title:onBus?'SHUTTLE PASSENGER':driving?'CAMPUS CART':'ON FOOT'}</strong><span>CAM {cameraHeading}°</span></div>}
     </div>
-    <aside className={css.radar}><h2>District map</h2><MapView p={position} completed={done} night={isNight} goal={goal?.point}/><p>White: you · Gold: mission · Green: cleared</p><p>{goal?'Checkpoint: '+goal.name:target?target.name+' nearby':'Explore or fast travel to a landmark.'}</p>{room?<button onClick={leaveRoom}>Exit room to campus</button>:<><button disabled={!target} onClick={()=>target&&openMission(target.id)}>Talk to mentor</button>{mode==='3d'&&Object.entries(rooms).filter(([,r])=>r.place===target?.id).map(([id,r])=><button key={id} onClick={()=>enterRoom(id as RoomId)}>Enter {r.title.toLowerCase()}</button>)}</>}</aside>
+    <aside className={css.radar}><h2>District map</h2><MapView p={position} completed={done} night={isNight} goal={goal?.point} bus={bus}/><p>White: you · Gold: mission · Green: cleared</p><p>{goal?'Checkpoint: '+goal.name:target?target.name+' nearby':'Explore or fast travel to a landmark.'}</p>{room?<button onClick={leaveRoom}>Exit room to campus</button>:<><button disabled={!target||onBus} onClick={()=>target&&openMission(target.id)}>Talk to mentor</button>{mode==='3d'&&!onBus&&Object.entries(rooms).filter(([,r])=>r.place===target?.id).map(([id,r])=><button key={id} onClick={()=>enterRoom(id as RoomId)}>Enter {r.title.toLowerCase()}</button>)}</>}</aside>
    </div>
-   {mode==='3d'&&<div className={css.controls}><div><strong>Movement</strong><p>WASD / arrows move relative to the camera. Drag the scene or use Q / R to look. Walk to a doorway to enter, or tap Open door nearby. E enters the default room; F boards or exits the cart.</p></div><div className={css.dpad}>{directions.map(d=><button key={d.key} aria-label={d.label} onPointerDown={e=>{e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);changeControl(d.key,true);}} onPointerUp={()=>changeControl(d.key,false)} onPointerCancel={()=>changeControl(d.key,false)} onLostPointerCapture={()=>changeControl(d.key,false)} onClick={e=>{if(e.detail===0){if(room){roomPos.current=roomStep(roomPos.current,d,yaw.current,.05,room);setRoomPosition(roomPos.current);}else{pos.current=step(pos.current,cameraInput(d,yaw.current),.05,sprint,cart.current);setPosition(pos.current);}}}}>{d.icon}</button>)}</div><button disabled={driving||!!room} aria-pressed={sprint} onClick={()=>{fast.current=!sprint;setSprint(!sprint);}}>{sprint?'Running':'Walk / run'}</button><button aria-pressed={driving} disabled={!!room||(!driving&&!canBoard(position))} onClick={toggleCart}>{driving?'Exit campus cart':'Drive campus cart'}</button><button aria-label="Look left" onClick={()=>turnCamera(-Math.PI/4)}>↶ Look</button><button aria-label="Look right" onClick={()=>turnCamera(Math.PI/4)}>Look ↷</button><button disabled={!!room} aria-pressed={highView} onClick={()=>{overview.current=!highView;setHighView(!highView);}}>{highView?'Third person':'Overview camera'}</button><button onClick={()=>{leaveRoom();stop();leaveCart();setTour(cancelTour);pos.current={...spawn};setPosition(pos.current);viewport.current?.focus();}}>Return to plaza</button></div>}
+   {mode==='3d'&&<div className={css.controls}><div><strong>Movement</strong><p>WASD / arrows move relative to the camera. Drag the scene or use Q / R to look. Walk to a doorway to enter, or tap Open door nearby. E enters the default room; F boards or exits the cart. B boards or exits the shuttle at a stop.</p></div><div className={css.dpad}>{directions.map(d=><button key={d.key} aria-label={d.label} disabled={onBus} onPointerDown={e=>{e.preventDefault();e.currentTarget.setPointerCapture(e.pointerId);changeControl(d.key,true);}} onPointerUp={()=>changeControl(d.key,false)} onPointerCancel={()=>changeControl(d.key,false)} onLostPointerCapture={()=>changeControl(d.key,false)} onClick={e=>{if(e.detail===0&&!onBus){if(room){roomPos.current=roomStep(roomPos.current,d,yaw.current,.05,room);setRoomPosition(roomPos.current);}else{pos.current=step(pos.current,cameraInput(d,yaw.current),.05,sprint,cart.current);setPosition(pos.current);}}}}>{d.icon}</button>)}</div><button disabled={driving||!!room||onBus} aria-pressed={sprint} onClick={()=>{fast.current=!sprint;setSprint(!sprint);}}>{sprint?'Running':'Walk / run'}</button><button aria-pressed={driving} disabled={!!room||onBus||(!driving&&!canBoard(position))} onClick={toggleCart}>{driving?'Exit campus cart':'Drive campus cart'}</button><button aria-label="Look left" onClick={()=>turnCamera(-Math.PI/4)}>↶ Look</button><button aria-label="Look right" onClick={()=>turnCamera(Math.PI/4)}>Look ↷</button><button disabled={!!room} aria-pressed={highView} onClick={()=>{overview.current=!highView;setHighView(!highView);}}>{highView?'Third person':'Overview camera'}</button><button onClick={()=>{leaveRoom();stop();leaveCart();setTour(cancelTour);pos.current={...spawn};setPosition(pos.current);viewport.current?.focus();}}>Return to plaza</button></div>}
+   <section className={css.transit} aria-label="Campus shuttle">
+    <div><small>DIVINEVERSE TRANSIT · SIMULATED BUS</small><h2>Ride the campus shuttle.</h2><p>Board only when the bus is stopped nearby. The actual moving bus carries you along the route; get off at a stop. Riding or fast travel cancels dispatch challenges.</p><div className={css.stopList}>{shuttleStops.map((s,i)=><span key={s.name} className={i===bus.stop&&bus.dwelling?css.currentStop:undefined}>{i+1} · {s.name}</span>)}</div></div>
+    <div className={css.dispatchStats}><strong>{mode!=='3d'||room?'Enter outdoor 3D to see the shuttle':bus.dwelling?'Stopped at '+shuttleStops[bus.stop].name:'Next stop: '+shuttleStops[bus.next].name}</strong><span>{mode==='3d'&&!room?(bus.dwelling?'Departs in ':'Arrives in ')+Math.ceil(bus.remaining)+' virtual seconds':''}</span><span>{onBus?'You are riding the shuttle.':mode==='3d'&&!room?Math.round(Math.hypot(position.x-bus.x,position.z-bus.z))+' virtual units from bus.':'The route pauses outside 3D.'}</span>{onBus?<button disabled={!bus.dwelling} onClick={leaveBus}>Get off at this stop (B)</button>:<><button disabled={mode!=='3d'||!!room||driving||!canBoardShuttle(position,bus)} onClick={boardBus}>Board shuttle (B)</button><button onClick={goToShuttleStop}>Travel to south plaza stop</button></>}</div>
+   </section>
    {room&&<section className={css.dispatch} aria-label="Indoor activity"><div><small>WALKABLE INTERIOR</small><h2>{rooms[room].title}</h2><p>{rooms[room].description} Move close to the {room==='dance'?'dance floor':'front screen'} to interact. Press E or use the button.</p>{room==='interview'&&<p><a href="/interview">Open AI interview practice · choose Voice Mock ↗</a></p>}{board&&<p aria-live="polite">{lessons[page].body} — {lessons[page].line}</p>}{room==='cinema'&&<p>Original silent animated systems lesson. No external video or copyrighted content.</p>}</div><div className={css.dispatchStats}><span>{nearFeature(roomPosition,room)?'Ready to interact':'Walk closer to interact'}</span>{board&&<button disabled={!nearFeature(roomPosition,room)||page===0} onClick={()=>{slide.current=lessonStep(page,-1);setPage(slide.current);}}>Previous board step</button>}<button onClick={roomAction} disabled={!nearFeature(roomPosition,room)||(board&&page===lessons.length-1)}>{board?'Next board step':room==='cinema'?(isPlaying?'Pause lesson':'Play lesson'):(isDancing?'Stop dance':'Dance')}</button><button onClick={leaveRoom}>Exit room to campus</button></div></section>}
    <div className={css.dispatch} aria-label="Campus dispatch challenge"><div><small>LIVE GAMEPLAY · CAMPUS DISPATCH</small><h2>Visit every checkpoint.</h2><p>Travel on foot or by cart. Follow the golden beacon; reaching the checkpoints advances the route. Fast travel or switching to 2D cancels the run.</p></div>
     {tour?.status==='active'?<div className={css.dispatchStats}><strong>{tour.next} / {tourStops.length} checkpoints</strong><span>{goal?.name} · {goal?Math.round(Math.hypot(position.x-goal.point.x,position.z-goal.point.z)):0} virtual units away</span><span>{tour.timed?'Time left '+formatDuration(tourLimit-tour.elapsed):'Elapsed '+formatDuration(tour.elapsed)} · {Math.round(tour.distance)} units travelled</span><progress aria-label="Dispatch checkpoints completed" value={tour.next} max={tourStops.length}/><button onClick={()=>setTour(cancelTour)}>End run</button></div>:<div className={css.dispatchStats}>{tour&&<p role="status">{tour.status==='complete'?'Dispatch complete! '+formatDuration(tour.elapsed)+' · '+Math.round(tour.distance)+' virtual units travelled.':tour.status==='expired'?'Time expired. Try the untimed tour.':'Run ended. Start again whenever you like.'}</p>}<button onClick={()=>beginTour(false)}>Start free-roam tour</button><button onClick={()=>beginTour(true)}>Start timed dispatch · 3 min</button></div>}

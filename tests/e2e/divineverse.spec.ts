@@ -238,3 +238,23 @@ test('face-to-face interview camera preview is opt-in and stops; spoken transcri
  expect(await page.evaluate(()=>(window as any).__cameraStream.getTracks().every((t:MediaStreamTrack)=>t.readyState==='ended'))).toBe(true);
  expect(submitted).toBe(1);
 });
+
+test('campus shuttle boards at a stop, moves the passenger, and disembarks at next stop',async({page})=>{
+ test.setTimeout(90000);await page.goto('/divineverse');
+ const area=page.getByLabel('Campus movement area'),transit=page.getByRole('region',{name:'Campus shuttle'});
+ await transit.getByRole('button',{name:'Travel to south plaza stop'}).click();
+ await expect(area.locator('canvas[aria-label="3D campus scene"]')).toBeVisible({timeout:20000});
+ const board=transit.getByRole('button',{name:'Board shuttle (B)'});
+ await expect(board).toBeEnabled({timeout:10000});await board.click();
+ await expect(area.getByText('SHUTTLE PASSENGER',{exact:true})).toBeVisible();
+ const coords=area.getByText('VIRTUAL POSITION'),start=await coords.textContent();
+ const exit=transit.getByRole('button',{name:'Get off at this stop (B)'});
+ await expect(exit).toBeDisabled({timeout:20000});
+ await expect(coords).not.toHaveText(start!,{timeout:20000});
+ await expect(page.getByRole('button',{name:'Move forward'})).toBeDisabled();
+ await expect(transit.getByText('Stopped at Engineering Studio',{exact:true})).toBeVisible({timeout:30000});
+ await expect(exit).toBeEnabled();await exit.click();
+ await expect(area.getByText('ON FOOT',{exact:true})).toBeVisible();
+ await expect(coords).toContainText('-26, 14');
+ await expect(page.getByRole('progressbar',{name:'Campus knowledge missions completed'})).toHaveAttribute('value','0');
+});
