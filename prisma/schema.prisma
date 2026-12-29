@@ -225,6 +225,7 @@ model Submission {
   user           User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
   team           ContestTeam?           @relation(fields: [teamId], references: [id])
   testResults    SubmissionTestResult[]
+  isolatedJudgeBatch IsolatedJudgeBatch?
   isFlagged      Boolean                @default(false)
   manualPoints   Int?
   reports        SubmissionReport[]
@@ -1459,4 +1460,58 @@ model ContestReferralCredit {
   creditedAt            DateTime
 
   @@index([contestId])
+}
+
+model IsolatedJudgeBatch {
+  submissionId String @id
+  batchDigest String
+  caseCount Int
+  state String @default("OPEN")
+  verdict String?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  finishedAt DateTime? @db.Timestamptz(3)
+  submission Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  cases IsolatedJudgeCase[]
+  handoff IsolatedJudgeHandoff?
+}
+
+model IsolatedJudgeCase {
+  jobId String @id
+  submissionId String
+  position Int
+  request Json
+  expectedOutput String @db.Text
+  checker String
+  visibility String
+  state String @default("QUEUED")
+  workerId String?
+  leaseId String? @unique
+  expiresAt DateTime? @db.Timestamptz(3)
+  receiptDigest String?
+  result Json?
+  verdict String?
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  finishedAt DateTime? @db.Timestamptz(3)
+  batch IsolatedJudgeBatch @relation(fields: [submissionId], references: [submissionId], onDelete: Cascade)
+  @@unique([submissionId, position])
+  @@index([state, createdAt, jobId])
+  @@index([state, expiresAt])
+}
+
+// Review-only readiness records, scoped to an immutable trusted failover pool.
+model IsolatedJudgeReadiness {
+  poolKey String
+  workerId String
+  readyUntil DateTime @db.Timestamptz(3)
+
+  @@id([poolKey, workerId])
+}
+
+// Review-only handoff ownership and durable post-finalization effects.
+model IsolatedJudgeHandoff {
+  submissionId String @id
+  testcaseIds Json
+  finalizedAt DateTime? @db.Timestamptz(3)
+  effectsAt DateTime? @db.Timestamptz(3)
+  batch IsolatedJudgeBatch @relation(fields: [submissionId], references: [submissionId], onDelete: Cascade)
 }

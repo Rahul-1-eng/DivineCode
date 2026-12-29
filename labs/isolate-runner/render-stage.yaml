@@ -1,0 +1,39 @@
+# Separate disposable stage only; never use production render.yaml.
+services:
+  - type: web
+    name: divinecode-queue-stage
+    runtime: node
+    plan: free
+    region: singapore
+    branch: review/v32-isolate-lab
+    autoDeployTrigger: "off"
+    buildCommand: npm ci --include=dev && npm run prisma:generate && npx tsc -p apps/api/tsconfig.json
+    startCommand: node apps/api/dist/scripts/isolatedStageServer.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DIVINE_QUEUE_STAGE_HOST
+        value: "true"
+      - key: DIVINE_QUEUE_STAGE_ENABLED
+        value: "false"
+      - key: DIVINE_STAGE_DATABASE_URL
+        fromDatabase:
+          name: divinecode-queue-stage-db
+          property: connectionString
+      - key: DIVINE_STAGE_DB_NAME
+        fromDatabase:
+          name: divinecode-queue-stage-db
+          property: database
+      - key: DIVINE_STAGE_DB_USER
+        fromDatabase:
+          name: divinecode-queue-stage-db
+          property: user
+databases:
+  - name: divinecode-queue-stage-db
+    databaseName: divinecode_stage
+    user: divinecode_stage_user
+    postgresMajorVersion: "16"
+    plan: free
+    region: singapore
+    ipAllowList: []
